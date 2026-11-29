@@ -4,6 +4,12 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-11-30
+
+### Changed
+
+- The privacy notice default is `privasi-v3`, in force from 7 December 2026 00:00 WIB; until then the API keeps reporting and recording `privasi-v2`. `LegalChangeCatalog` gains the `privasi-v3` summary (managed buckets), so `legal:announce-change privasi-v3` can announce it, and `mail:preview legal-document-changed` shows it.
+
 ## [0.13.0] - 2026-11-29
 
 ### Added
@@ -404,7 +410,8 @@ All notable changes to Sakala API will be documented in this file. The format fo
 - A correctly signed GitHub webhook whose `X-GitHub-Delivery` is not a UUID gets `422` instead of a 500 from PostgreSQL.
 - A manual deployment of a commit whose first line is longer than 500 characters no longer gets a 500 from PostgreSQL. `commit_message` is now the first line without control characters, cut to 500 characters, for manual and push deployments alike; a push used to keep the whole multi-line message.
 
-[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/gmedia/sakala-api/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/gmedia/sakala-api/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/gmedia/sakala-api/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/gmedia/sakala-api/compare/v0.11.0...v0.11.1
