@@ -4,7 +4,7 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
-## [0.13.0] - 2026-11-30
+## [0.13.0] - 2026-11-29
 
 ### Added
 
