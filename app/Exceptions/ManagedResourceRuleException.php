@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -15,14 +16,20 @@ use RuntimeException;
  * concrete subclass declares CODE, STATUS, CONTEXT (field => OpenAPI type of
  * the extra fields), and DESCRIPTION, which
  * ManagedResourceRuleExceptionToResponseExtension documents.
+ *
+ * A refusal is an answer, not a fault, so it is never reported
+ * (ShouldntReport): no ERROR line and no stack trace in the log, which for
+ * campus verification would also carry part of the address. Every status
+ * a subclass declares, including the 503 of a feature not set up, is a
+ * documented state the response already explains.
  */
-abstract class ManagedResourceRuleException extends RuntimeException
+abstract class ManagedResourceRuleException extends RuntimeException implements ShouldntReport
 {
     public const CODE = '';
 
     public const STATUS = 409;
 
-    /** @var array<string, string> Extra field => `integer`, `string`, `nullable-string`, or `array`. */
+    /** @var array<string, string> Extra field => `integer`, `string`, `nullable-string`, `array`, or `string-list` (array of strings). */
     public const CONTEXT = [];
 
     /** What the response says about the code, for the OpenAPI document. */

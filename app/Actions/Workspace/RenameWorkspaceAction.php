@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Actions\Workspace;
 
-use App\Exceptions\Workspace\WorkspaceIsPersonalException;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Support\Workspace\WorkspaceAudit;
@@ -15,9 +14,7 @@ final class RenameWorkspaceAction
 {
     public function handle(User $actor, Workspace $workspace, string $name): Workspace
     {
-        if ($workspace->isPersonal()) {
-            throw new WorkspaceIsPersonalException;
-        }
+        WorkspaceOwnership::ensureTeam($workspace);
 
         return DB::transaction(function () use ($actor, $workspace, $name): Workspace {
             $previous = $workspace->name;

@@ -15,4 +15,7 @@ enum LimitProfileSource: string
 
     /** A verified campus email attached the campus profile. */
     case Institution = 'institution';
+
+    /** Joining a class attached the host's seat profile to a class seat (ADR-026). */
+    case Classroom = 'classroom';
 }

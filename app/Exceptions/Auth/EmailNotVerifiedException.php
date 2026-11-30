@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Auth;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -13,7 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
  * Thrown only after the password matched. Wrong passwords and unknown emails
  * keep the generic 401, so this response cannot reveal which emails exist.
  */
-final class EmailNotVerifiedException extends RuntimeException
+final class EmailNotVerifiedException extends RuntimeException implements ShouldntReport
 {
     public function __construct()
     {

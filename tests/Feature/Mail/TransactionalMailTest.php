@@ -9,6 +9,8 @@ use App\Enums\DeploymentStatus;
 use App\Enums\NotificationCategory;
 use App\Enums\ProjectAlert;
 use App\Enums\UserRole;
+use App\Models\Classroom;
+use App\Models\ClassroomEnrollment;
 use App\Models\EdgeToken;
 use App\Models\Project;
 use App\Models\User;
@@ -300,6 +302,34 @@ test('an owner invitation says only the invited verified address can accept it, 
     expectWellFormedMail($email, $link, [$invitation->token_hash, (string) $owner->password]);
 });
 
+test('a class invitation goes to the CSV address with its own token and nothing else from the row', function (): void {
+    config(['sakala.learn.enabled' => true]);
+    $teacher = User::factory()->create(['name' => 'Budi Santoso']);
+    $classroom = learnClassroom($teacher, learnHost($teacher), ['name' => 'Pemrograman Web A', 'asks_student_number' => true]);
+
+    $this->actingAs($teacher, 'web')
+        ->post("/api/v1/app/classrooms/{$classroom->id}/roster/import", ['file' => rosterUpload("nama,email,nim\nRani Rahasia,Rani@Example.test,NIM-RAHASIA\n")], ['Accept' => 'application/json'])
+        ->assertOk();
+
+    $invitation = ClassroomEnrollment::query()->sole();
+    $email = onlyMailTo('rani@example.test');
+    $link = (string) primaryLink($email);
+    $token = Str::after($link, MAIL_CONSOLE.'/kelas/gabung/');
+    $text = (string) $email->getTextBody();
+
+    expect($email->getSubject())->toBe('Undangan kelas Pemrograman Web A di Sakala')
+        ->and($link)->toStartWith(MAIL_CONSOLE.'/kelas/gabung/')
+        ->and(Classroom::hashToken($token))->toBe($invitation->invite_token_hash)
+        ->and($text)->toContain('Budi Santoso')
+        ->and($text)->toContain('berlaku 14 hari')
+        ->and($text)->toContain(SakalaMailMessage::wib($invitation->invite_expires_at))
+        ->and($text)->not->toContain('Rani Rahasia')
+        ->and($text)->not->toContain('NIM-RAHASIA')
+        ->and((string) $email->getHtmlBody())->not->toContain('Rani Rahasia');
+
+    expectWellFormedMail($email, $link, [(string) $invitation->invite_token_hash, (string) $teacher->password]);
+});
+
 test('a suspension reaches the owner with the reason, the contact, and a link to the project', function (): void {
     $owner = User::factory()->create(['email' => 'rani@example.test']);
     $project = Project::factory()->for($owner)->create(['name' => 'toko-saya']);
@@ -499,6 +529,7 @@ const MAIL_NAMES = [
     'project-app-crashed', 'project-auto-deploy-skipped', 'project-worker-crashed', 'project-schedule-failing', 'project-schedule-paused',
     'account-deleted', 'campus-verification-code', 'campus-email-in-use', 'campus-verification-reminder', 'campus-verification-grace',
     'campus-verification-released', 'campus-verification-expired', 'campus-verification-revoked', 'legal-document-changed',
+    'classroom-invitation',
 ];
 
 dataset('catalog', MAIL_NAMES);

@@ -1,0 +1,79 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Resources\Api\V1\Classroom;
+
+use App\Enums\ClassroomEnrollmentStatus;
+use App\Models\Classroom;
+use App\Models\User;
+use App\Services\Learn\ClassroomRules;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/**
+ * A class as a member of its host sees it. Staff see the state of the class
+ * link; others only the class itself and its participant count.
+ *
+ * @mixin Classroom
+ *
+ * @property Classroom $resource
+ */
+final class ClassroomResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        /** @var User $user */
+        $user = $request->user();
+        // Lists load the caller's staff row, the host, and the count up front (ClassroomController::index()).
+        $role = $this->resource->relationLoaded('staff')
+            ? $this->resource->staff->firstWhere('user_id', $user->id)?->role
+            : $this->resource->staffRoleOf($user);
+        $host = $this->resource->host ?? $this->resource->host()->firstOrFail();
+
+        if (! array_key_exists('participants_count', $this->resource->getAttributes())) {
+            $this->resource->loadCount([
+                'enrollments as participants_count' => fn (Builder $query) => $query->whereIn('status', ClassroomEnrollmentStatus::heldValues()),
+                'enrollments as invitations_count' => fn (Builder $query) => $query->where('status', ClassroomEnrollmentStatus::Invited)->where('invite_expires_at', '>', now()),
+            ]);
+        }
+
+        return [
+            'id' => $this->resource->id,
+            /** The team workspace the class belongs to. */
+            'host_workspace_id' => $this->resource->host_workspace_id,
+            'name' => $this->resource->name,
+            /** `active` for now; `archived` and `purged` arrive with the end-of-class sweep. */
+            'status' => $this->resource->status->value,
+            'ends_at' => $this->resource->ends_at->toAtomString(),
+            /** Days participant data is kept after the class ends (7 to 90). */
+            'archive_days' => $this->resource->archive_days,
+            /** Whether joining asks for a student number (NIM). */
+            'asks_student_number' => $this->resource->asks_student_number,
+            /** Active participants. */
+            'participants_count' => (int) $this->resource->participants_count,
+            /** Invitations from a CSV roster that are not accepted and not expired. They hold a place each. */
+            'invitations_count' => (int) $this->resource->invitations_count,
+            /**
+             * Places the class has, from the host's limit profile or the installation default: active participants
+             * and live invitations together stay at or below it.
+             *
+             * @var int
+             */
+            'max_participants' => app(ClassroomRules::class)->maxParticipantsFor($host),
+            /** The caller's role in the class: `teacher`, `mentor`, or null for a host member who is not staff. */
+            'role' => $role?->value,
+            /**
+             * When the current class link expires; null when there is none, it expired, or the caller is not staff.
+             * The link itself is only in the response that made it.
+             */
+            'join_link_expires_at' => $role !== null && $this->resource->hasActiveJoinLink()
+                ? $this->resource->join_expires_at?->toAtomString()
+                : null,
+            'created_at' => $this->resource->created_at?->toAtomString(),
+            'updated_at' => $this->resource->updated_at?->toAtomString(),
+        ];
+    }
+}

@@ -9,6 +9,7 @@ use App\Models\LimitProfile;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Institution\CampusProfileGrant;
+use App\Services\Learn\ClassroomRules;
 use App\Support\Workspace\WorkspaceAudit;
 use Illuminate\Support\Facades\DB;
 
@@ -25,6 +26,7 @@ final class AssignLimitProfileAction
 {
     public function __construct(
         private readonly CampusProfileGrant $campus,
+        private readonly ClassroomRules $classrooms,
     ) {}
 
     public function handle(?User $actor, Workspace $workspace, ?LimitProfile $profile, ?string $reason = null): Workspace
@@ -36,6 +38,14 @@ final class AssignLimitProfileAction
             if ($profile === null && ($fallback = $this->campus->fallbackFor($locked)) !== null) {
                 $profile = $fallback;
                 $source = LimitProfileSource::Institution;
+            }
+
+            // A class seat falls back to its class's seat profile, and
+            // without one to the class seat defaults, never the team ones
+            // (ADR-026).
+            if ($profile === null && $locked->isClassSeat() && ($fallback = $this->classrooms->seatProfileForSeat($locked)) !== null) {
+                $profile = $fallback;
+                $source = LimitProfileSource::Classroom;
             }
 
             // Shares the row lock that deleting a profile takes, so a profile
