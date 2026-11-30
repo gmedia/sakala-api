@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Runtime;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -15,7 +16,7 @@ use Symfony\Component\HttpFoundation\Response;
  * deployment would wait forever, so it is refused instead. A node of the
  * region that is only offline is waited for.
  */
-final class ProjectRegionUnavailableException extends RuntimeException
+final class ProjectRegionUnavailableException extends RuntimeException implements ShouldntReport
 {
     public function __construct(
         public readonly string $region,

@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Auth;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
 
 /** Projects kept appearing while the account was being deleted. Safe to retry. */
-final class AccountDeletionConflictException extends RuntimeException
+final class AccountDeletionConflictException extends RuntimeException implements ShouldntReport
 {
     public function __construct()
     {

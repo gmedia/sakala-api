@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Schedule;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
 
 /** Stop run on a run that already ended. */
-final class ScheduleRunNotOpenException extends RuntimeException
+final class ScheduleRunNotOpenException extends RuntimeException implements ShouldntReport
 {
     public const CODE = 'SCHEDULE_RUN_NOT_OPEN';
 

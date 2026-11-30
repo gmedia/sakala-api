@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Exceptions\Runtime;
 
 use App\Models\Project;
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -16,7 +17,7 @@ use Symfony\Component\HttpFoundation\Response;
  * more replicas or worker containers than it does now. Redeploying with the
  * same or fewer containers never hits this.
  */
-final class ActiveContainerLimitExceededException extends RuntimeException
+final class ActiveContainerLimitExceededException extends RuntimeException implements ShouldntReport
 {
     /** The limit name usage signals record for this rejection. */
     public const LIMIT_NAME = 'max_active_containers';

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Exceptions\Schedule;
 
 use App\Enums\ScheduleRunReason;
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -15,7 +16,7 @@ use Symfony\Component\HttpFoundation\Response;
  * (ScheduleRunLauncher::blockingReason()): nothing is recorded, and the
  * answer names the reason.
  */
-final class ScheduleRunRefusedException extends RuntimeException
+final class ScheduleRunRefusedException extends RuntimeException implements ShouldntReport
 {
     public const CODE = 'SCHEDULE_RUN_REFUSED';
 

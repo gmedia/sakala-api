@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Runtime;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -14,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
  * than the workspace's `max_worker_containers` allows (ADR-022). Worker
  * containers of sleeping projects do not count, like containers.
  */
-final class WorkerContainerLimitExceededException extends RuntimeException
+final class WorkerContainerLimitExceededException extends RuntimeException implements ShouldntReport
 {
     /** The limit name usage signals record for this rejection. */
     public const LIMIT_NAME = 'max_worker_containers';

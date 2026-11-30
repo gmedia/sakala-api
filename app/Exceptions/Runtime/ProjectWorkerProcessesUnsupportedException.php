@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Runtime;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -15,7 +16,7 @@ use Symfony\Component\HttpFoundation\Response;
  * agent would ignore the field and start the web process alone, so the
  * deployment is refused instead of reporting success without its workers.
  */
-final class ProjectWorkerProcessesUnsupportedException extends RuntimeException
+final class ProjectWorkerProcessesUnsupportedException extends RuntimeException implements ShouldntReport
 {
     public const CODE = 'PROJECT_WORKER_PROCESSES_UNSUPPORTED';
 

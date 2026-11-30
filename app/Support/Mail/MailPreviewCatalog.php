@@ -258,22 +258,22 @@ final class MailPreviewCatalog
             ],
             'campus-verification-grace' => [
                 'trigger' => 'Verifikasi kampus mencapai akhir masa berlaku dan masuk masa tenggang 30 hari',
-                'notification' => new CampusVerificationGraceNotification($campusUntil->addDays(30), false),
+                'notification' => new CampusVerificationGraceNotification($campusUntil->addDays(30), false, true),
                 'notifiable' => $user,
             ],
             'campus-verification-released' => [
                 'trigger' => 'Pengguna melepas verifikasi kampus; masa tenggang 30 hari dimulai',
-                'notification' => new CampusVerificationGraceNotification($campusUntil->addDays(30), true),
+                'notification' => new CampusVerificationGraceNotification($campusUntil->addDays(30), true, true),
                 'notifiable' => $user,
             ],
             'campus-verification-expired' => [
                 'trigger' => 'Masa tenggang verifikasi kampus habis; profil kampus dilepas dan database dikunci',
-                'notification' => new CampusVerificationEndedNotification(true),
+                'notification' => new CampusVerificationEndedNotification(true, true),
                 'notifiable' => $user,
             ],
             'campus-verification-revoked' => [
                 'trigger' => 'Admin mencabut verifikasi kampus',
-                'notification' => new CampusVerificationEndedNotification(true, 'Satu email kampus dipakai bergantian oleh beberapa orang.'),
+                'notification' => new CampusVerificationEndedNotification(true, true, 'Satu email kampus dipakai bergantian oleh beberapa orang.'),
                 'notifiable' => $user,
             ],
             'legal-document-changed' => [

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Runtime;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -13,7 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
  * Only a project that sleeps can be woken. Anything else (running, stopped,
  * deploying, crashed) has its own way back, which a wake would bypass.
  */
-final class ProjectNotSleepingException extends RuntimeException
+final class ProjectNotSleepingException extends RuntimeException implements ShouldntReport
 {
     public function __construct(
         public readonly string $runtimeStatus,

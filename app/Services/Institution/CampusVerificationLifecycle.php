@@ -17,6 +17,7 @@ use App\Notifications\Messages\SakalaMailMessage;
 use App\Services\Notification\UserNotifier;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Support\Database\DatabaseSize;
+use App\Support\Institution\CampusLimitsCopy;
 use App\Support\Institution\CampusMail;
 use App\Support\Institution\InstitutionAudit;
 use Carbon\CarbonImmutable;
@@ -29,6 +30,11 @@ use LogicException;
  *
  * - startGrace(): `verified` to `grace`. The profile still applies and the
  *   address stays held for GRACE_DAYS.
+ *
+ * What the user is told depends on whether the campus profile sets the
+ * personal workspace's limits: with an admin's profile there, the limits
+ * neither carry on nor fall back. A revocation always carries the admin's
+ * reason, in the email and in the app.
  * - end(): to `expired` or `revoked`. The campus profile is detached (only
  *   if a verification attached it), the address is cleared, and the database
  *   quota sweep locks the workspace's databases within a minute when they no
@@ -59,12 +65,19 @@ final class CampusVerificationLifecycle
 
         /** @var User $user */
         $user = $claim->user;
-        CampusMail::toUser($user, new CampusVerificationGraceNotification($graceEndsAt, $released));
+        // An admin's profile may set the workspace's limits: then the campus
+        // limits never applied and nothing about them changes.
+        $campusLimits = CampusProfileGrant::applies($this->grant->lockPersonalWorkspace($user));
+        $until = SakalaMailMessage::wib($graceEndsAt);
+
+        CampusMail::toUser($user, new CampusVerificationGraceNotification($graceEndsAt, $released, $campusLimits));
         $this->notifier->send(
             user: $user,
             category: NotificationCategory::Workspace,
             title: 'Verifikasi kampus berakhir',
-            message: sprintf('Batas "Kampus terverifikasi" masih berlaku sampai %s. Setelah itu workspace pribadimu kembali memakai batas akun biasa. Verifikasi lagi kapan saja untuk memperpanjangnya.', SakalaMailMessage::wib($graceEndsAt)),
+            message: $campusLimits
+                ? sprintf('Batas "Kampus terverifikasi" masih berlaku sampai %s. Setelah itu workspace pribadimu kembali memakai batas akun biasa. Verifikasi lagi kapan saja untuk memperpanjangnya.', $until)
+                : sprintf('Email kampusmu tetap tercatat di akunmu sampai %s, lalu dilepas. %s Verifikasi lagi kapan saja untuk memperpanjangnya.', $until, CampusLimitsCopy::UNCHANGED),
             mandatory: true,
         );
     }
@@ -107,16 +120,35 @@ final class CampusVerificationLifecycle
             return;
         }
 
-        CampusMail::toUser($user, new CampusVerificationEndedNotification($databasesLocked, $reason));
+        CampusMail::toUser($user, new CampusVerificationEndedNotification($released, $databasesLocked, $reason));
         $this->notifier->send(
             user: $user,
             category: NotificationCategory::Workspace,
-            title: $databasesLocked ? 'Batas kampus dilepas, database dikunci' : 'Batas kampus dilepas',
-            message: $databasesLocked
-                ? 'Database di workspace pribadimu dikunci karena tidak muat di batas akun biasa. Datanya tidak dihapus. Verifikasi email kampus lagi untuk membukanya.'
-                : 'Workspace pribadimu kembali memakai batas akun biasa. Verifikasi email kampus lagi kapan saja untuk memakai batas kampus.',
+            title: $this->endedTitle($status, $released, $databasesLocked),
+            message: implode(' ', [
+                ...($reason === null ? [] : [CampusLimitsCopy::revokedReason($reason)]),
+                match (true) {
+                    $databasesLocked => 'Database di workspace pribadimu dikunci karena tidak muat di batas akun biasa. Datanya tidak dihapus. Verifikasi email kampus lagi untuk membukanya.',
+                    $released => 'Workspace pribadimu kembali memakai batas akun biasa. Verifikasi email kampus lagi kapan saja untuk memakai batas kampus.',
+                    default => CampusLimitsCopy::UNCHANGED,
+                },
+            ]),
             mandatory: true,
         );
+    }
+
+    /** The in-app title: what ended, and what happened to the limits. */
+    private function endedTitle(InstitutionVerificationStatus $status, bool $released, bool $databasesLocked): string
+    {
+        if ($status === InstitutionVerificationStatus::Revoked) {
+            return $databasesLocked ? 'Verifikasi kampus dicabut, database dikunci' : 'Verifikasi kampus dicabut';
+        }
+
+        return match (true) {
+            $databasesLocked => 'Batas kampus dilepas, database dikunci',
+            $released => 'Batas kampus dilepas',
+            default => 'Verifikasi kampus berakhir',
+        };
     }
 
     /** Whether the database quota sweep will lock the workspace's databases under its limits now. */
