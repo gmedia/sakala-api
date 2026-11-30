@@ -12,6 +12,7 @@ use App\Data\Runtime\RuntimeTimeoutLimitsData;
 use App\Data\Runtime\ScheduleLimitsData;
 use App\Data\Runtime\WorkspaceLimitsData;
 use App\Enums\DeploymentBuildMode;
+use App\Enums\LimitProfileSource;
 use App\Enums\WorkspaceType;
 use App\Exceptions\Runtime\ActiveContainerLimitExceededException;
 use App\Exceptions\Runtime\ActiveDeploymentLimitExceededException;
@@ -110,26 +111,40 @@ class PilotRuntimeLimitService
         $profile = $workspace->limit_profile_id === null ? null : $workspace->limitProfile;
         $defaults = $this->defaultLimitsFor($workspace);
 
-        if ($profile !== null) {
-            return WorkspaceLimitsData::fromProfile(
-                $profile,
-                $defaults,
-                $this->idleSleepMinutesFor($profile),
-                $this->maxReplicasFor($profile),
-                $this->maxBuildsPerHourFor($profile),
-                $this->maxDatabasesFor($profile),
-                $this->maxDatabaseStorageMbFor($profile),
-                $this->maxBucketsFor($profile),
-                $this->maxBucketStorageMbFor($profile),
-                $this->scheduleLimitsFor($profile),
-                $this->maxValkeysFor($profile),
-                $this->maxValkeyMemoryMbFor($profile),
-                $this->maxCustomDomainsFor($profile),
-                $workspace->limit_profile_source,
-            );
-        }
+        return $profile === null ? $defaults : $this->limitsUnder($profile, $defaults, $workspace->limit_profile_source);
+    }
 
-        return $defaults;
+    /**
+     * The limits of an ordinary account's personal workspace under the given
+     * profile, saved or not, or without a profile when null. Resolved exactly
+     * as limitsFor() does, so an operator command can compare a profile with
+     * this installation's defaults before anyone runs under it (ADR-025).
+     */
+    public function personalLimitsUnder(?LimitProfile $profile): WorkspaceLimitsData
+    {
+        $defaults = $this->defaultLimitsFor(new Workspace(['type' => WorkspaceType::Personal]));
+
+        return $profile === null ? $defaults : $this->limitsUnder($profile, $defaults, null);
+    }
+
+    private function limitsUnder(LimitProfile $profile, WorkspaceLimitsData $defaults, ?LimitProfileSource $source): WorkspaceLimitsData
+    {
+        return WorkspaceLimitsData::fromProfile(
+            $profile,
+            $defaults,
+            $this->idleSleepMinutesFor($profile),
+            $this->maxReplicasFor($profile),
+            $this->maxBuildsPerHourFor($profile),
+            $this->maxDatabasesFor($profile),
+            $this->maxDatabaseStorageMbFor($profile),
+            $this->maxBucketsFor($profile),
+            $this->maxBucketStorageMbFor($profile),
+            $this->scheduleLimitsFor($profile),
+            $this->maxValkeysFor($profile),
+            $this->maxValkeyMemoryMbFor($profile),
+            $this->maxCustomDomainsFor($profile),
+            $source,
+        );
     }
 
     /**

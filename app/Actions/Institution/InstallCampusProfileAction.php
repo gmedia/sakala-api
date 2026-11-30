@@ -25,6 +25,25 @@ final class InstallCampusProfileAction
 
     public const MAX_DATABASE_STORAGE_MB = 256;
 
+    /**
+     * The fields the profile is created with; every field left out is null
+     * and follows the defaults of an ordinary account.
+     *
+     * @return array<string, string|int>
+     */
+    public static function values(): array
+    {
+        return [
+            'name' => self::NAME,
+            'max_databases' => self::MAX_DATABASES,
+            'max_database_storage_mb' => self::MAX_DATABASE_STORAGE_MB,
+            'max_valkeys' => 0,
+            'max_valkey_memory_mb' => 0,
+            'max_buckets' => 0,
+            'max_bucket_storage_mb' => 0,
+        ];
+    }
+
     /** @return array{profile: LimitProfile, created: bool} */
     public function handle(string $reason): array
     {
@@ -35,16 +54,7 @@ final class InstallCampusProfileAction
                 return ['profile' => $existing, 'created' => false];
             }
 
-            $values = [
-                'name' => self::NAME,
-                'max_databases' => self::MAX_DATABASES,
-                'max_database_storage_mb' => self::MAX_DATABASE_STORAGE_MB,
-                'max_valkeys' => 0,
-                'max_valkey_memory_mb' => 0,
-                'max_buckets' => 0,
-                'max_bucket_storage_mb' => 0,
-            ];
-
+            $values = self::values();
             $profile = new LimitProfile($values);
             $profile->automatic_grant = LimitProfileGrant::CampusEmail;
             $profile->save();

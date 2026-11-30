@@ -7,6 +7,13 @@ Fitur ini hanya aktif bila `SAKALA_CAMPUS_VERIFICATION_ENABLED=true` (default ma
 ## Menyalakan
 
 1. Pasang profilnya sekali: `php artisan institutions:install-campus-profile --reason="..."`. Perintah ini membuat profil "Kampus terverifikasi" dengan angka keputusan 30 November 2026: 1 database terkelola, total 256 MB, Valkey 0, bucket 0, dan field lain `null` (mengikuti akun biasa). Menjalankannya lagi tidak mengubah apa pun, termasuk angka yang sudah diubah admin. Profil ini ditandai `limit_profiles.automatic_grant = 'campus_email'` dan diubah lewat halaman profil admin seperti profil lain.
+
+   Angka profil ini tetap, tidak mengikuti setelan instalasi, jadi bisa lebih kecil dari batas akun biasa. Contohnya instalasi yang tidak mengisi `SAKALA_DATABASE_DEFAULT_*` (staging, self-host): akun biasa mendapat 2 database dan 512 MB dari bawaan kode, sehingga verifikasi kampus justru menurunkannya menjadi 1 database dan 256 MB. Karena itu perintah ini menolak memasang profil bila batas akun biasa (workspace pribadi tanpa profil, dibaca dari `PilotRuntimeLimitService` yang sama dengan runtime) lebih besar di salah satu field: database, penyimpanan database, Valkey, memori Valkey, bucket, penyimpanan bucket, atau field dasar yang diisi profil. Pesannya menyebut field, angka bawaan, dan angka profil, dan tidak ada yang berubah. Cara mengatasinya:
+
+   - Samakan atau turunkan batas akun biasa lewat env: `SAKALA_DATABASE_DEFAULT_MAX_COUNT` dan `SAKALA_DATABASE_DEFAULT_MAX_STORAGE_MB` (production memakai `0`), `SAKALA_VALKEY_DEFAULT_*`, atau `SAKALA_BUCKET_DEFAULT_*`, lalu jalankan lagi.
+   - Atau pasang dengan `--force` (peringatan dan daftar field tetap dicetak), lalu naikkan angka profil di halaman profil admin.
+
+   Bila profil sudah terpasang, perintah ini tetap tidak mengubahnya, tetapi mencetak peringatan yang sama kalau angkanya di bawah batas akun biasa. Perilaku runtime tidak berubah: workspace dengan profil kampus memakai angka profil, berapa pun bawaan instalasinya.
 2. Isi `SAKALA_CAMPUS_EMAIL_SUFFIXES` (hosted: `ac.id`) dan `SAKALA_CAMPUS_VERIFICATION_MAX_ACTIVE` (production awal `20`, staging `5`).
 3. Nyalakan `SAKALA_CAMPUS_VERIFICATION_ENABLED=true`. Pengiriman email harus aktif (`SAKALA_EMAIL_DELIVERY_ENABLED`).
 
