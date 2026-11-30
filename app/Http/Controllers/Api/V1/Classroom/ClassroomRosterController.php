@@ -21,7 +21,7 @@ final class ClassroomRosterController extends Controller
 {
     /**
      * Check a CSV roster without inviting anyone: every row's outcome, with its spreadsheet row number, and the
-     * places left. Values that start like a spreadsheet formula come back with a leading `'`.
+     * places left. Values come back as written; formula neutralizing is only for CSV exports.
      *
      * @scramble-return ClassroomRosterPreviewResource
      */
