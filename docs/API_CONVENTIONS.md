@@ -924,7 +924,7 @@ Setelah itu, menerima masih bisa dijawab `403 INVITATION_EMAIL_MISMATCH` (undang
 
 ### Batas Workspace
 
-Batas dihitung per workspace, tidak pernah per anggota, dan datang dari profil batas (`limit_profiles`) yang dipasang admin ke workspace. Workspace tanpa profil memakai default tipenya:
+Batas dihitung per workspace, tidak pernah per anggota, dan datang dari profil batas (`limit_profiles`) yang dipasang admin ke workspace, atau profil "Kampus terverifikasi" yang dipasang verifikasi email kampus ke workspace pribadi (ADR-025, lihat [Verifikasi Email Kampus](CAMPUS_VERIFICATION.md)). `workspaces.limit_profile_source` mencatat sumbernya, dan profil admin selalu menang. Field profil yang `null`, termasuk lima field dasar, mengikuti default di bawah. Workspace tanpa profil memakai default tipenya:
 
 | Batas | Workspace pribadi tanpa profil | Tim tanpa profil |
 | --- | --- | --- |

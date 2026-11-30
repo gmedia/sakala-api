@@ -41,6 +41,11 @@ final class AdminUserDetailResource extends JsonResource
             ])->values()->all(),
             /** Limits and usage of the personal workspace; null only for an account without one. */
             'personal_workspace_quota' => $data->personalQuota === null ? null : new WorkspaceQuotaResource($data->personalQuota),
+            /**
+             * The account's campus email verification (ADR-025): the active claim, else the newest one; null without
+             * any. `user` is null here.
+             */
+            'campus_verification' => $data->campusVerification === null ? null : new AdminInstitutionVerificationResource($data->campusVerification),
             /** The 20 newest audit events where this user is the actor or the subject. */
             'recent_audit_events' => AuditEventResource::collection($data->recentAuditEvents),
         ];

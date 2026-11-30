@@ -67,10 +67,15 @@ final class PilotLimitsResource extends JsonResource
             'workspace_id' => $this->resource->workspace_id,
             /**
              * The limit profile attached to the workspace, or null when it runs under the default for its type.
+             * `source` says who attached it: `admin`, or `institution` for the "Kampus terverifikasi" profile of a
+             * verified campus email (ADR-025).
+             *
+             * @var array{id: string, name: string, source: 'admin'|'institution'|null}|null
              */
             'limit_profile' => $limits->profile === null ? null : [
                 'id' => $limits->profile->id,
                 'name' => $limits->profile->name,
+                'source' => $limits->profile_source?->value,
             ],
             'quotas' => [
                 'max_projects_per_user' => $this->resource->max_projects_per_user,
@@ -253,6 +258,16 @@ final class PilotLimitsResource extends JsonResource
             'custom_domains' => [
                 'enabled' => RuntimeFeatures::customDomainsEnabled(),
                 'target' => app(CustomDomainPolicy::class)->target(),
+            ],
+            /**
+             * Campus email verification on this installation (ADR-025). `enabled` follows
+             * `SAKALA_CAMPUS_VERIFICATION_ENABLED`; while it is false `auth/institution-verification` answers 404 and
+             * the Console hides the Kampus tab.
+             *
+             * @var array{enabled: bool}
+             */
+            'campus_verification' => [
+                'enabled' => RuntimeFeatures::campusVerificationEnabled(),
             ],
         ];
     }

@@ -17,6 +17,11 @@ use App\Notifications\Auth\ResetPasswordNotification;
 use App\Notifications\Auth\VerifyEmailNotification;
 use App\Notifications\Edge\EdgeRecoveredNotification;
 use App\Notifications\Edge\EdgeUnhealthyNotification;
+use App\Notifications\Institution\CampusEmailInUseNotification;
+use App\Notifications\Institution\CampusVerificationCodeNotification;
+use App\Notifications\Institution\CampusVerificationEndedNotification;
+use App\Notifications\Institution\CampusVerificationGraceNotification;
+use App\Notifications\Institution\CampusVerificationReminderNotification;
 use App\Notifications\Legal\LegalDocumentChangedNotification;
 use App\Notifications\Messages\SakalaMailMessage;
 use App\Notifications\Project\ProjectAlertMailNotification;
@@ -51,6 +56,8 @@ final class MailPreviewCatalog
         $newAddress = (new AnonymousNotifiable)->route('mail', 'rani.baru@example.test');
         $expiry = now()->addMinutes((int) config('auth.verification.expire', 60));
         $edgeUnhealthySince = CarbonImmutable::parse('2026-11-18 07:05:00', 'UTC');
+        $campusAddress = (new AnonymousNotifiable)->route('mail', 'rani@mhs.kampus.ac.id');
+        $campusUntil = CarbonImmutable::parse('2027-11-30 05:00:00', 'UTC');
         $projectId = '019a0000-0000-7000-8000-000000000003';
         $deploymentId = '019a0000-0000-7000-8000-000000000004';
         $failedDeployment = new ProjectAlertMailData(
@@ -233,6 +240,41 @@ final class MailPreviewCatalog
                 'trigger' => 'Pengguna menghapus akunnya',
                 'notification' => new AccountDeletedNotification,
                 'notifiable' => $address,
+            ],
+            'campus-verification-code' => [
+                'trigger' => 'Verifikasi email kampus: kode dikirim ke alamat kampus (ADR-025)',
+                'notification' => new CampusVerificationCodeNotification('482915', CarbonImmutable::parse('2026-12-01 03:30:00', 'UTC')),
+                'notifiable' => $campusAddress,
+            ],
+            'campus-email-in-use' => [
+                'trigger' => 'Verifikasi email kampus: alamat sudah terverifikasi di akun lain, dikirim ke alamat itu sebagai ganti kode',
+                'notification' => new CampusEmailInUseNotification,
+                'notifiable' => $campusAddress,
+            ],
+            'campus-verification-reminder' => [
+                'trigger' => 'Verifikasi kampus berakhir 30 atau 7 hari lagi, ke email akun dan alamat kampus',
+                'notification' => new CampusVerificationReminderNotification($campusUntil, $campusUntil->addDays(30)),
+                'notifiable' => $user,
+            ],
+            'campus-verification-grace' => [
+                'trigger' => 'Verifikasi kampus mencapai akhir masa berlaku dan masuk masa tenggang 30 hari',
+                'notification' => new CampusVerificationGraceNotification($campusUntil->addDays(30), false),
+                'notifiable' => $user,
+            ],
+            'campus-verification-released' => [
+                'trigger' => 'Pengguna melepas verifikasi kampus; masa tenggang 30 hari dimulai',
+                'notification' => new CampusVerificationGraceNotification($campusUntil->addDays(30), true),
+                'notifiable' => $user,
+            ],
+            'campus-verification-expired' => [
+                'trigger' => 'Masa tenggang verifikasi kampus habis; profil kampus dilepas dan database dikunci',
+                'notification' => new CampusVerificationEndedNotification(true),
+                'notifiable' => $user,
+            ],
+            'campus-verification-revoked' => [
+                'trigger' => 'Admin mencabut verifikasi kampus',
+                'notification' => new CampusVerificationEndedNotification(true, 'Satu email kampus dipakai bergantian oleh beberapa orang.'),
+                'notifiable' => $user,
             ],
             'legal-document-changed' => [
                 'trigger' => 'Maintainer menjalankan legal:announce-change untuk versi dokumen hukum yang baru',

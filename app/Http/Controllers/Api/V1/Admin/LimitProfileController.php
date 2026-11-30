@@ -72,7 +72,8 @@ final class LimitProfileController extends Controller
     /**
      * Delete a limit profile no workspace uses.
      *
-     * Answers 409 `LIMIT_PROFILE_IN_USE` with `workspaces` while any workspace runs under it.
+     * Answers 409 `LIMIT_PROFILE_IN_USE` with `workspaces` while any workspace runs under it, and 409
+     * `LIMIT_PROFILE_AUTOMATIC` with `automatic_grant` for a profile the API attaches on its own (the campus profile).
      */
     public function destroy(AdminReasonRequest $request, LimitProfile $limitProfile, DeleteLimitProfileAction $action): Response
     {

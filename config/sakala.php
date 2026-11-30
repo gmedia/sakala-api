@@ -56,6 +56,10 @@ return [
         // Per minute per custom domain and, separately, per user: "check now"
         // asks the domain's name servers several questions each time (ADR-024).
         'custom_domain_check' => (int) env('SAKALA_CUSTOM_DOMAIN_CHECK_RATE_LIMIT', 6),
+        // Per minute per user: requesting, confirming, and releasing a campus
+        // verification (ADR-025). Code emails have their own limits in
+        // campus_verification.
+        'campus_verification' => (int) env('SAKALA_CAMPUS_VERIFICATION_RATE_LIMIT', 10),
     ],
 
     // Current versions of the published documents, stored per user on acceptance.
@@ -306,6 +310,35 @@ return [
         'disable_after_minutes' => env('SAKALA_CUSTOM_DOMAIN_DISABLE_AFTER_MINUTES'),
         'disabled_recheck_minutes' => env('SAKALA_CUSTOM_DOMAIN_DISABLED_RECHECK_MINUTES'),
         'reactivation_window_minutes' => env('SAKALA_CUSTOM_DOMAIN_REACTIVATION_WINDOW_MINUTES'),
+    ],
+
+    // Campus email verification (ADR-025): an account that proves it holds an
+    // address under an allowed suffix gets the "Kampus terverifikasi" limit
+    // profile on its personal workspace. Off by default; while off the
+    // endpoints answer 404 and the sweep does nothing.
+    'campus_verification' => [
+        'enabled' => (bool) env('SAKALA_CAMPUS_VERIFICATION_ENABLED', false),
+        // Verified and grace claims allowed at once across the installation.
+        // Empty means CampusVerificationPolicy::DEFAULT_MAX_ACTIVE; 0 allows none.
+        'max_active' => env('SAKALA_CAMPUS_VERIFICATION_MAX_ACTIVE'),
+        // Public suffixes (`ac.id`) or registrable domains (`kampus.ac.id`),
+        // comma separated. Empty allows no address. Matched with the ICANN
+        // section of the Public Suffix List.
+        'email_suffixes' => env('SAKALA_CAMPUS_EMAIL_SUFFIXES', ''),
+        // Host suffixes refused besides the admin's blocks in
+        // institution_domains, comma separated: `alumni.kampus.ac.id`.
+        'blocked_domains' => env('SAKALA_CAMPUS_EMAIL_BLOCKED_DOMAINS', ''),
+        // Code emails, so the feature cannot flood campus inboxes or use up
+        // the email quota shared with password resets. Empty means the
+        // defaults in CampusVerificationPolicy: 3 per account per hour, 3 per
+        // account and address per day, 10 per address per day from every
+        // account together (past it nothing is sent, the answer stays the
+        // same), 30 per institution per hour, 200 per day in total.
+        'codes_per_user_per_hour' => env('SAKALA_CAMPUS_CODES_PER_USER_PER_HOUR'),
+        'codes_per_user_address_per_day' => env('SAKALA_CAMPUS_CODES_PER_USER_ADDRESS_PER_DAY'),
+        'codes_per_address_per_day' => env('SAKALA_CAMPUS_CODES_PER_ADDRESS_PER_DAY'),
+        'codes_per_institution_per_hour' => env('SAKALA_CAMPUS_CODES_PER_INSTITUTION_PER_HOUR'),
+        'codes_per_day' => env('SAKALA_CAMPUS_CODES_PER_DAY'),
     ],
 
     'workspaces' => [

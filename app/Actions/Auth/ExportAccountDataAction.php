@@ -23,7 +23,7 @@ final class ExportAccountDataAction
     public function handle(User $user): AccountExportData
     {
         $max = (int) config('sakala.account.export_max_items');
-        $user->load(['legalAcceptances', 'oauthAccounts', 'githubInstallations']);
+        $user->load(['legalAcceptances', 'oauthAccounts', 'githubInstallations', 'institutionVerifications']);
 
         // The personal workspace's projects. Team projects belong to the team.
         $user->load('workspaces');
