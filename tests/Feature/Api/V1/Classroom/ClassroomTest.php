@@ -341,6 +341,7 @@ test('anyone reads a link without a session: names, the student number question,
             'host_name' => $this->host->name,
             'teacher_names' => ['Bu Rani'],
             'asks_student_number' => false,
+            'kind' => 'link',
             'expires_at' => now()->addDays(14)->toAtomString(),
         ]]);
 

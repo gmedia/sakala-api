@@ -13,7 +13,7 @@ final class ClassroomFullException extends ClassroomRuleException
 
     public const CONTEXT = ['limit' => 'integer'];
 
-    public const DESCRIPTION = 'The class has `limit` active participants, all its host allows. Counted under the class row lock, so two joins cannot both take the last place. Nothing was created.';
+    public const DESCRIPTION = 'The class has `limit` places taken, all its host allows: active participants and invitations that have not expired. Counted under the class row lock, so two joins or imports cannot both take the last place. Nothing was created.';
 
     public function __construct(
         public readonly int $limit,

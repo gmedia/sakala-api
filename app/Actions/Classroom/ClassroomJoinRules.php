@@ -26,7 +26,11 @@ final class ClassroomJoinRules
         private readonly ClassroomRules $rules,
     ) {}
 
-    public function refusal(User $user, Classroom $classroom): ?ClassroomRuleException
+    /**
+     * @param  bool  $holdsPlace  The account accepts an invitation that already holds its place, so the
+     *                            participant limit is not counted again.
+     */
+    public function refusal(User $user, Classroom $classroom, bool $holdsPlace = false): ?ClassroomRuleException
     {
         if (! $user->hasVerifiedEmail()) {
             return new ClassroomAccountUnverifiedException;
@@ -42,13 +46,15 @@ final class ClassroomJoinRules
             return new ClassroomAlreadyJoinedException($existing->seat_workspace_id);
         }
 
-        $limit = $this->rules->maxParticipantsFor($classroom->host()->firstOrFail());
-        $current = ClassroomEnrollment::query()
-            ->where('classroom_id', $classroom->id)
-            ->whereIn('status', ClassroomEnrollmentStatus::heldValues())
-            ->count();
+        if ($holdsPlace) {
+            return null;
+        }
 
-        if ($current >= $limit) {
+        // Live invitations hold their places: a link cannot take a place a
+        // CSV row was promised.
+        $limit = $this->rules->maxParticipantsFor($classroom->host()->firstOrFail());
+
+        if ($this->rules->heldPlacesIn($classroom) >= $limit) {
             return new ClassroomFullException($limit);
         }
 

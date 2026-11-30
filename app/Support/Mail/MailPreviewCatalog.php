@@ -15,6 +15,7 @@ use App\Notifications\Auth\EmailChangeNoticeNotification;
 use App\Notifications\Auth\ExistingAccountRegistrationNotification;
 use App\Notifications\Auth\ResetPasswordNotification;
 use App\Notifications\Auth\VerifyEmailNotification;
+use App\Notifications\Classroom\ClassroomInvitationNotification;
 use App\Notifications\Edge\EdgeRecoveredNotification;
 use App\Notifications\Edge\EdgeUnhealthyNotification;
 use App\Notifications\Institution\CampusEmailInUseNotification;
@@ -27,6 +28,7 @@ use App\Notifications\Messages\SakalaMailMessage;
 use App\Notifications\Project\ProjectAlertMailNotification;
 use App\Notifications\Project\ProjectSuspendedNotification;
 use App\Notifications\Workspace\WorkspaceInvitationNotification;
+use App\Services\Learn\ClassroomRules;
 use App\Support\Legal\LegalChangeCatalog;
 use Carbon\CarbonImmutable;
 use Illuminate\Mail\Markdown;
@@ -283,6 +285,17 @@ final class MailPreviewCatalog
                     effectiveAt: CarbonImmutable::parse('2026-12-07 00:00:00', SakalaMailMessage::TIMEZONE),
                 ),
                 'notifiable' => $user,
+            ],
+            'classroom-invitation' => [
+                'trigger' => 'Pengajar mengimpor CSV peserta kelas, atau mengirim ulang undangan (ADR-026)',
+                'notification' => new ClassroomInvitationNotification(
+                    token: 'contoh-token-undangan-kelas',
+                    classroomName: 'Pemrograman Web A',
+                    hostName: 'Prodi Informatika',
+                    teacherName: 'Budi Santoso',
+                    expiresAt: now()->addDays(ClassroomRules::INVITATION_TTL_DAYS),
+                ),
+                'notifiable' => $address,
             ],
         ];
     }

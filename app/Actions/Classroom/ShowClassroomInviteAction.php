@@ -11,10 +11,12 @@ use App\Exceptions\Classroom\ClassroomInviteInvalidException;
 use App\Models\ClassroomStaff;
 
 /**
- * Reads a class from its link, without a session (ADR-026): the class name,
- * the host's name, the teachers' names, whether it asks for a student number,
- * and when the link expires. Nothing about the reader, the participants, or
- * any ID. Opening it joins nobody, so a link scanner changes nothing.
+ * Reads a class from its link or from an invitation email's token, without a
+ * session (ADR-026): the class name, the host's name, the teachers' names,
+ * whether it asks for a student number, which kind of token it is, and when
+ * it expires. Nothing about the reader, the participants, the invited name
+ * or address, or any ID. Opening it joins nobody, so a link scanner changes
+ * nothing.
  */
 final class ShowClassroomInviteAction
 {
@@ -24,7 +26,8 @@ final class ShowClassroomInviteAction
      */
     public function handle(string $token): ClassroomInviteData
     {
-        $classroom = ClassroomJoinLinks::find($token);
+        $invitation = ClassroomInvitations::find($token);
+        $classroom = $invitation?->classroom()->first() ?? ClassroomJoinLinks::find($token);
 
         if (! $classroom->acceptsParticipants()) {
             throw new ClassroomArchivedException;
@@ -45,6 +48,8 @@ final class ShowClassroomInviteAction
             classroom: $classroom,
             hostName: $classroom->host()->firstOrFail()->name,
             teacherNames: array_values($teacherNames),
+            kind: $invitation === null ? ClassroomInviteData::KIND_LINK : ClassroomInviteData::KIND_INVITATION,
+            expiresAt: $invitation->invite_expires_at ?? $classroom->join_expires_at ?? throw new ClassroomInviteInvalidException,
         );
     }
 }

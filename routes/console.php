@@ -12,6 +12,7 @@ use App\Console\Commands\DispatchSchedulesCommand;
 use App\Console\Commands\EnforceDatabaseStorageQuotaCommand;
 use App\Console\Commands\ExpireAgentCommandsCommand;
 use App\Console\Commands\MarkOfflineAgentNodesCommand;
+use App\Console\Commands\PruneClassroomInvitationsCommand;
 use App\Console\Commands\PruneDeploymentLogsCommand;
 use App\Console\Commands\PruneNotificationsCommand;
 use App\Console\Commands\PruneUsageSignalsCommand;
@@ -137,6 +138,14 @@ Schedule::command(PurgeDeletedProjectsCommand::class)
 
 Schedule::command(PruneWorkspaceInvitationsCommand::class)
     ->daily()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// Class invitations expired more than 30 days ago go with their names,
+// addresses, and student numbers (ADR-026). Runs whether or not
+// SAKALA_LEARN_ENABLED is on: it only deletes personal data past retention.
+Schedule::command(PruneClassroomInvitationsCommand::class)
+    ->hourly()
     ->withoutOverlapping()
     ->onOneServer();
 

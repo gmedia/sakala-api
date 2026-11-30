@@ -69,6 +69,7 @@ final class ManagedResourceRuleExceptionToResponseExtension extends ExceptionToR
             'integer' => new IntegerType,
             'nullable-string' => (new StringType)->nullable(true),
             'array' => new ArrayType,
+            'string-list' => (new ArrayType)->setItems(new StringType),
             default => new StringType,
         };
     }

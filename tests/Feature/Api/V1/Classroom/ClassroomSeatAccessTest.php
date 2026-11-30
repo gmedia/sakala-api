@@ -81,6 +81,8 @@ test('regression: staff who are not in the host when someone joins do not become
 });
 
 test('regression: a teacher removed from the host loses every seat of its classes at once', function (): void {
+    // A second teacher, so the class keeps one (CLASSROOM_LAST_TEACHER otherwise).
+    addClassroomStaff($this->classroom, $this->owner, ClassroomStaffRole::Teacher);
     [, $seat, $project] = seatWithProject($this);
     $membership = WorkspaceMember::query()->where('workspace_id', $this->host->id)->where('user_id', $this->teacher->id)->sole();
     $this->actingAs($this->teacher, 'web')->getJson("/api/v1/app/projects/{$project->id}")->assertOk();
@@ -97,6 +99,8 @@ test('regression: a teacher removed from the host loses every seat of its classe
 });
 
 test('regression: a teacher who leaves the host loses its seats', function (): void {
+    // A second teacher, so the class keeps one (CLASSROOM_LAST_TEACHER otherwise).
+    addClassroomStaff($this->classroom, $this->owner, ClassroomStaffRole::Teacher);
     [, $seat] = seatWithProject($this);
 
     $this->actingAs($this->teacher, 'web')->postJson("/api/v1/app/workspaces/{$this->host->id}/leave")->assertNoContent();
@@ -106,6 +110,8 @@ test('regression: a teacher who leaves the host loses its seats', function (): v
 });
 
 test('regression: a teacher demoted to viewer loses its seats; a mentor demoted to viewer keeps them', function (): void {
+    // A second teacher, so the class keeps one (CLASSROOM_LAST_TEACHER otherwise).
+    addClassroomStaff($this->classroom, $this->owner, ClassroomStaffRole::Teacher);
     $mentor = User::factory()->create();
     addWorkspaceMember($this->host, $mentor, WorkspaceRole::Member);
     addClassroomStaff($this->classroom, $mentor, ClassroomStaffRole::Mentor);
@@ -123,12 +129,15 @@ test('regression: a teacher demoted to viewer loses its seats; a mentor demoted 
 });
 
 test('regression: a teacher who deletes the account leaves no seat access behind', function (): void {
+    // A second teacher, so the class keeps one (CLASSROOM_LAST_TEACHER otherwise).
+    addClassroomStaff($this->classroom, $this->owner, ClassroomStaffRole::Teacher);
     [, $seat] = seatWithProject($this);
 
     app(DeleteAccountAction::class)->handle($this->teacher);
 
-    expect(WorkspaceMember::query()->where('workspace_id', $seat->id)->where('role', WorkspaceRole::Viewer)->exists())->toBeFalse()
-        ->and(ClassroomStaff::query()->where('classroom_id', $this->classroom->id)->exists())->toBeFalse();
+    expect(WorkspaceMember::query()->where('workspace_id', $seat->id)->where('user_id', $this->teacher->id)->exists())->toBeFalse()
+        ->and(ClassroomStaff::query()->where('classroom_id', $this->classroom->id)->pluck('user_id')->all())->toBe([$this->owner->id])
+        ->and($seat->roleOf($this->owner))->toBe(WorkspaceRole::Viewer);
 });
 
 test('regression: a seat without a profile runs on the class seat defaults, not the team defaults', function (): void {

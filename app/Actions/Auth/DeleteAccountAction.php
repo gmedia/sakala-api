@@ -16,6 +16,7 @@ use App\Enums\WorkspaceRole;
 use App\Enums\WorkspaceType;
 use App\Exceptions\Auth\AccountDeletionConflictException;
 use App\Exceptions\Auth\AdminAccountDeletionException;
+use App\Exceptions\Classroom\ClassroomLastTeacherException;
 use App\Exceptions\Workspace\LastWorkspaceOwnerException;
 use App\Models\AuditEvent;
 use App\Models\Classroom;
@@ -29,6 +30,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Notifications\Account\AccountDeletedNotification;
+use App\Services\Learn\ClassroomStaffAccess;
 use App\Support\Learn\ClassroomAudit;
 use App\Support\Workspace\WorkspaceAudit;
 use Illuminate\Database\Eloquent\Builder;
@@ -49,8 +51,9 @@ use Throwable;
  * repeated a moment later.
  *
  * Class seats the account owns (ADR-026) go the same way as the personal
- * workspace, and its enrollments end: status `ended`, student number and
- * links cleared.
+ * workspace, and its enrollments end: status `ended`, student number, CSV
+ * name and address, and links cleared. The last teacher of a class is
+ * refused with CLASSROOM_LAST_TEACHER, like the sole owner of a team.
  *
  * Teams outlive the account. Projects it created on a team stay with the team
  * and lose only their creator. A team it solely owns is deleted with it when
@@ -83,8 +86,13 @@ final class DeleteAccountAction
         private readonly DeleteValkeyAction $deleteValkey,
         private readonly PurgeDeletedProjectsAction $purge,
         private readonly RemoveAvatarAction $removeAvatar,
+        private readonly ClassroomStaffAccess $classroomStaff,
     ) {}
 
+    /**
+     * @throws LastWorkspaceOwnerException
+     * @throws ClassroomLastTeacherException when the account is the last teacher of a class that is not purged
+     */
     public function handle(User $user): void
     {
         if ($user->isAdmin()) {
@@ -96,6 +104,7 @@ final class DeleteAccountAction
 
         // Before anything is deleted, so a refusal leaves the account untouched.
         $this->assertNoTeamLeftWithoutOwner($user, lock: false);
+        $this->assertNoClassLeftWithoutTeacher($user, lock: false);
 
         $personalId = $user->personalWorkspace()->value('id');
 
@@ -178,6 +187,7 @@ final class DeleteAccountAction
             }
 
             $emptyTeams = $this->assertNoTeamLeftWithoutOwner($user, lock: true);
+            $this->assertNoClassLeftWithoutTeacher($user, lock: true);
 
             $projects = $ownedIds === []
                 ? new Collection
@@ -282,6 +292,22 @@ final class DeleteAccountAction
     }
 
     /**
+     * A class always keeps a teacher (ADR-026): the last teacher of a class
+     * that is not purged hands it over, or deletes it, first. With $lock the
+     * hosts and then the classes are locked, the order removing staff and
+     * leaving a team keep, so two teachers deleting their accounts or leaving
+     * at the same moment cannot both go.
+     */
+    private function assertNoClassLeftWithoutTeacher(User $user, bool $lock): void
+    {
+        $orphaned = $this->classroomStaff->classroomsLeftWithoutTeacherBy($user, $lock);
+
+        if ($orphaned !== []) {
+            throw new ClassroomLastTeacherException($orphaned, accountDeletion: true);
+        }
+    }
+
+    /**
      * Class seats the account owns, in ID order (ADR-026).
      *
      * @return list<string>
@@ -301,8 +327,9 @@ final class DeleteAccountAction
     }
 
     /**
-     * The account's enrollments end with it: the student number and the
-     * links to the account and its seat are cleared, and the row stays for
+     * The account's enrollments end with it: the student number, the name
+     * and address from a CSV roster, and the links to the account and its
+     * seat are cleared, and the row stays for
      * the class's counts (ADR-026).
      *
      * @param  list<string>  $seatIds
@@ -318,6 +345,8 @@ final class DeleteAccountAction
                 $enrollment->update([
                     'status' => ClassroomEnrollmentStatus::Ended,
                     'student_number' => null,
+                    'invited_name' => null,
+                    'invited_email' => null,
                     'user_id' => null,
                     'seat_workspace_id' => null,
                 ]);

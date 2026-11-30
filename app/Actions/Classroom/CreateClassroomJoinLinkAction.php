@@ -26,7 +26,7 @@ final class CreateClassroomJoinLinkAction
      */
     public function handle(User $actor, Classroom $classroom): ClassroomJoinLinkData
     {
-        $token = rtrim(strtr(base64_encode(random_bytes(ClassroomRules::JOIN_TOKEN_BYTES)), '+/', '-_'), '=');
+        $token = ClassroomRules::newToken();
 
         return DB::transaction(function () use ($actor, $classroom, $token): ClassroomJoinLinkData {
             /** @var Classroom $locked */
