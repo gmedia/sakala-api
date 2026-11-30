@@ -68,6 +68,8 @@ dataset('lines with a credential', [
     'yaml colon' => ['  password: hunter2xyz', '  password: [REDACTED]'],
     'cli flag' => ['mysqldump -u root --password=topsecret appdb', 'mysqldump -u root --password=[REDACTED] appdb'],
     'php array arrow' => ["'client_secret' => 'abc123'", "'client_secret' => '[REDACTED]'"],
+    'S3-compatible access key id' => ['AWS_ACCESS_KEY_ID=rustfsAccessKey123', 'AWS_ACCESS_KEY_ID=[REDACTED]'],
+    'R2 access key id in json' => ['{"r2_access_key_id":"0123456789abcdef0123456789abcdef"}', '{"r2_access_key_id":"[REDACTED]"}'],
     'aws secret access key' => ['aws_secret_access_key = wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY', 'aws_secret_access_key = [REDACTED]'],
     'npmrc auth token' => ['//registry.npmjs.org/:_authToken=abc-123-def', '//registry.npmjs.org/:_authToken=[REDACTED]'],
     'url query token' => ['GET /callback?code=1&token=abc123&state=x', 'GET /callback?code=1&token=[REDACTED]&state=x'],

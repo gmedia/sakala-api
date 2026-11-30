@@ -29,7 +29,7 @@ final class SecretKeyRules
      */
     private const CACHE_LIMIT = 1024;
 
-    /** @var array{keys: list<string>, not_secret_last_words: list<string>, secret_despite_last_word: list<string>, word_endings: list<string>, words: list<string>, compound_words: list<string>, not_secret_key_qualifiers: list<string>, suffix_words: list<string>, examples: array{secret: list<string>, not_secret: list<string>}}|null */
+    /** @var array{keys: list<string>, secret_suffixes: list<string>, not_secret_last_words: list<string>, secret_despite_last_word: list<string>, word_endings: list<string>, words: list<string>, compound_words: list<string>, not_secret_key_qualifiers: list<string>, suffix_words: list<string>, examples: array{secret: list<string>, not_secret: list<string>}}|null */
     private static ?array $rules = null;
 
     /** @var array<string, bool> */
@@ -84,8 +84,16 @@ final class SecretKeyRules
             return false;
         }
 
-        if (in_array(implode(self::WORD_SEPARATOR, $words), $rules['keys'], true)) {
+        $joined = implode(self::WORD_SEPARATOR, $words);
+
+        if (in_array($joined, $rules['keys'], true)) {
             return true;
+        }
+
+        foreach ($rules['secret_suffixes'] as $suffix) {
+            if ($joined === $suffix || str_ends_with($joined, self::WORD_SEPARATOR.$suffix)) {
+                return true;
+            }
         }
 
         if (in_array($words[$count - 1], $rules['not_secret_last_words'], true)) {
@@ -114,7 +122,7 @@ final class SecretKeyRules
     }
 
     /**
-     * @return array{keys: list<string>, not_secret_last_words: list<string>, secret_despite_last_word: list<string>, word_endings: list<string>, words: list<string>, compound_words: list<string>, not_secret_key_qualifiers: list<string>, suffix_words: list<string>, examples: array{secret: list<string>, not_secret: list<string>}}
+     * @return array{keys: list<string>, secret_suffixes: list<string>, not_secret_last_words: list<string>, secret_despite_last_word: list<string>, word_endings: list<string>, words: list<string>, compound_words: list<string>, not_secret_key_qualifiers: list<string>, suffix_words: list<string>, examples: array{secret: list<string>, not_secret: list<string>}}
      */
     private static function rules(): array
     {
@@ -128,7 +136,7 @@ final class SecretKeyRules
             throw new RuntimeException('The secret key rules file is missing.');
         }
 
-        /** @var array{keys: list<string>, not_secret_last_words: list<string>, secret_despite_last_word: list<string>, word_endings: list<string>, words: list<string>, compound_words: list<string>, not_secret_key_qualifiers: list<string>, suffix_words: list<string>, examples: array{secret: list<string>, not_secret: list<string>}} $rules */
+        /** @var array{keys: list<string>, secret_suffixes: list<string>, not_secret_last_words: list<string>, secret_despite_last_word: list<string>, word_endings: list<string>, words: list<string>, compound_words: list<string>, not_secret_key_qualifiers: list<string>, suffix_words: list<string>, examples: array{secret: list<string>, not_secret: list<string>}} $rules */
         $rules = json_decode($contents, true, flags: JSON_THROW_ON_ERROR);
 
         return self::$rules = $rules;
