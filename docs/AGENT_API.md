@@ -642,6 +642,7 @@ Event fase dari agent menggerakkan status deployment (maju saja, retry aman):
 | `deployment.checkout.started` | `cloning` |
 | `deployment.analysis.started` | `analyzing` (hanya build Railpack) |
 | `deployment.build.started` | `building` |
+| `deployment.release.started` | `releasing` (hanya bila project mengisi `release_command`) |
 | `deployment.container.started` | `deploying` |
 | `deployment.health.started` | `health_checking` |
 | `deployment.route.started` | `routing` |
@@ -650,10 +651,10 @@ Event fase dari agent menggerakkan status deployment (maju saja, retry aman):
 | `deployment.image.reused` | tidak mengubah status; disimpan di timeline. Level `info`, metadata `{ "image": "<ref>", "source_deployment_id": "<uuid>", "builder": "dockerfile" \| "railpack" }`. Dikirim sebagai ganti `checkout.started`, `analysis.started`, `workspace.detected`, dan `build.started` pada deployment yang memakai ulang image, sehingga statusnya melompat dari `queued` ke `deploying` |
 | `deployment.image.reuse_skipped` | tidak mengubah status; disimpan di timeline. Level `warning`, metadata `{ "source_deployment_id": "<uuid>" \| null, "reason": "<alasan>" }`, dikirim sebelum `checkout.started` lalu build berjalan normal. Pada deployment `build_mode = reused` API mengubahnya menjadi `built` dan mengisi `build_fallback_reason`; `image_source_deployment_id` tetap. Alasan: `image_missing` (image tidak ada di node ini), `image_not_owned` (label menyebut project atau deployment lain), `image_metadata_missing` (tanpa label `dev.sakala.builder` yang dikenal, dibuat agent sebelum rilis ini), `invalid_reference` (field bukan string UUID; `source_deployment_id` `null`). Alasan lain disimpan sebagai `image_unavailable`. Bukan kegagalan, dan tidak ada kode error baru |
 
-Urutan statusnya `queued`, `cloning`, `analyzing`, `building`, `deploying`,
-`health_checking`, `routing`, karena agent memeriksa kesehatan aplikasi sebelum
+Urutan statusnya `queued`, `cloning`, `analyzing`, `building`, `releasing`,
+`deploying`, `health_checking`, `routing`, karena agent memeriksa kesehatan aplikasi sebelum
 mengaktifkan route. Event yang tidak dikenal disimpan di timeline tanpa mengubah
-status. Agent lama tidak mengirim event analysis, health, dan route, jadi
+status. Agent lama tidak mengirim event analysis, release, health, dan route, jadi
 deployment-nya melompati status itu: `deploying` langsung ke `succeeded`.
 
 `succeeded` hanya ditulis oleh `complete`; `failed` oleh `fail`. Result

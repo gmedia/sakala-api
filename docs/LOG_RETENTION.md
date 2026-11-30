@@ -25,7 +25,7 @@ Sakala API membagi log operasional menjadi tiga jenis:
 | --- | --- | --- | --- |
 | **Build Logs** | Agent runner selama fase build/cloning | `stdout`, `stderr` | Output kompilasi kode, resolusi dependensi, dan pembuatan container image. Digunakan terutama untuk mendiagnosis kegagalan deployment (*build failure*). |
 | **Runtime Logs** | Container aplikasi yang sedang berjalan | `stdout`, `stderr` | Output standar dari proses aplikasi pengguna (request log, application log, error traces). Digunakan untuk monitoring dan debugging langsung dari Console. |
-| **Deployment Events** | Agent lifecycle transitions & API state machine | Level: `info`, `warn`, `error` | Rekaman audit transisi state deployment (`queued`, `cloning`, `analyzing`, `building`, `deploying`, `routing`, `health_checking`, `succeeded`, `failed`, `cancelled`) beserta metadata eksekusi. |
+| **Deployment Events** | Agent lifecycle transitions & API state machine | Level: `info`, `warn`, `error` | Rekaman audit transisi state deployment (`queued`, `cloning`, `analyzing`, `building`, `releasing`, `deploying`, `routing`, `health_checking`, `succeeded`, `failed`, `cancelled`) beserta metadata eksekusi. |
 
 Semua record log disimpan pada tabel `deployment_logs`, sedangkan record event disimpan pada tabel `deployment_events`. Keduanya bersifat append-only dengan nomor urut (`sequence`) yang bertambah secara monotonik per deployment.
 
@@ -41,7 +41,7 @@ Selama fase Pilot MVP, durasi retensi log diatur sebagai berikut:
   - `succeeded`
   - `failed`
   - `cancelled`
-- **Proteksi Deployment Aktif**: Deployment yang masih berstatus aktif (`queued`, `cloning`, `analyzing`, `building`, `deploying`, `routing`, `health_checking`) **tidak akan dipangkas**, terlepas dari usianya, guna menjamin integritas observabilitas runtime yang sedang berjalan.
+- **Proteksi Deployment Aktif**: Deployment yang masih berstatus aktif (`queued`, `cloning`, `analyzing`, `building`, `releasing`, `deploying`, `routing`, `health_checking`) **tidak akan dipangkas**, terlepas dari usianya, guna menjamin integritas observabilitas runtime yang sedang berjalan.
 
 ---
 

@@ -215,6 +215,7 @@ test('a current agent walks every status in order, and it stays forward-only', f
         'deployment.checkout.started' => DeploymentStatus::Cloning,
         'deployment.analysis.started' => DeploymentStatus::Analyzing,
         'deployment.build.started' => DeploymentStatus::Building,
+        'deployment.release.started' => DeploymentStatus::Releasing,
         'deployment.container.started' => DeploymentStatus::Deploying,
         'deployment.health.started' => DeploymentStatus::HealthChecking,
         'deployment.route.started' => DeploymentStatus::Routing,
@@ -494,6 +495,35 @@ test('agent failure classifies the deployment and a late failure after a termina
     ])->assertNoContent();
 
     expect($deployment->fresh()->failure_code)->toBe('runtime_container_failed');
+});
+
+test('a release command that fails stores the failure stage as releasing', function (): void {
+    $node = flowNode('release-fail-token');
+    ['project' => $project, 'deployment' => $deployment, 'command' => $command] = deployThroughConsole();
+    $headers = flowHeaders($node, 'release-fail-token');
+    $url = "/api/agent/v1/commands/{$command->id}/events";
+
+    $this->withHeaders($headers)->postJson("/api/agent/v1/commands/{$command->id}/claim", [])->assertOk();
+    $this->withHeaders($headers)->postJson($url, phaseEvent('deployment.build.started'))->assertOk();
+    $this->withHeaders($headers)->postJson($url, phaseEvent('deployment.release.started'))->assertOk();
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Releasing);
+
+    $this->withHeaders($headers)->postJson("/api/agent/v1/commands/{$command->id}/fail", [
+        'error_code' => 'release_command_failed',
+        'error_message' => 'Release command exited with code 3.',
+    ])->assertNoContent();
+
+    $deployment->refresh();
+    expect($deployment->status)->toBe(DeploymentStatus::Failed)
+        ->and($deployment->failure_code)->toBe('release_command_failed')
+        ->and($deployment->failure_stage)->toBe(DeploymentStatus::Releasing);
+
+    $this->actingAs($project->user, 'web')
+        ->getJson("/api/v1/app/projects/{$project->id}/deployments/{$deployment->id}")
+        ->assertOk()
+        ->assertJsonPath('data.failure.category', DeploymentFailureCategory::Release->value)
+        ->assertJsonPath('data.failure.code', 'release_command_failed')
+        ->assertJsonPath('data.failure.stage', 'releasing');
 });
 
 test('a completion arriving after the control plane closed the deployment is audited, not applied', function (): void {
