@@ -200,6 +200,7 @@ dataset('authorization in every shape', [
     'digest parameters' => ['Authorization: Digest username="app", nonce="abc", response="6629fae49393a05397450978507c4ef1"', 'Authorization: Digest [REDACTED]'],
     'header keeps its scheme' => ['Authorization: Bearer abc123def456ghi789', 'Authorization: Bearer [REDACTED]'],
     'upper-case bearer' => ['BEARER abc123def456ghi789', 'BEARER [REDACTED]'],
+    'escaped json' => ['{\\"Authorization\\":\\"Bearer abc123def456\\"}', '{\\"Authorization\\":\\"Bearer [REDACTED]\\"}'],
     'upper-case basic' => ['sent BASIC YXBwOlMzY3IzdA== upstream', 'sent BASIC [REDACTED] upstream'],
 ]);
 
