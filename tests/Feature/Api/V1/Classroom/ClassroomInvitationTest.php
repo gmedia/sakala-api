@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\Auth\DeleteAccountAction;
+use App\Actions\Classroom\ImportClassroomRosterAction;
 use App\Enums\ClassroomEnrollmentStatus;
 use App\Enums\ClassroomStaffRole;
 use App\Enums\OAuthProvider;
@@ -14,7 +15,9 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Notifications\Classroom\ClassroomInvitationNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
 
 // Accepting class invitations, resending and revoking them, the sweep, and
@@ -168,6 +171,7 @@ test('sending again makes a new token, kills the old one, and limits emails per 
     $this->actingAs($this->teacher, 'web')->postJson($url)->assertOk();
     $this->actingAs($this->teacher, 'web')->postJson($url)->assertStatus(429)->assertJsonPath('code', 'CLASSROOM_INVITE_RATE_LIMITED')->assertJsonPath('remaining', 0);
 
+    // Two imported invitations, then two resends to Ani a day later.
     Notification::assertSentOnDemandTimes(ClassroomInvitationNotification::class, 4);
 });
 
@@ -302,4 +306,126 @@ test('deleting a participant account clears the CSV name and address with the re
         ->assertJsonPath('data.0.status', 'ended')
         ->assertJsonPath('data.0.account', null)
         ->assertJsonPath('data.0.invited_email', null);
+});
+
+test('regression: revoking and importing again cannot mail one address more than the per-address limit', function (): void {
+    $revoke = fn () => $this->actingAs($this->teacher, 'web')
+        ->deleteJson("/api/v1/app/classrooms/{$this->classroom->id}/invitations/".invitationOf('ani@kampus.example.test')->id)
+        ->assertNoContent();
+    $import = fn () => $this->actingAs($this->teacher, 'web')
+        ->post("/api/v1/app/classrooms/{$this->classroom->id}/roster/import", ['file' => rosterUpload("nama,email\nAni,ani@kampus.example.test\n")], ['Accept' => 'application/json']);
+
+    // The beforeEach import mailed Ani once; two more fit in the default 3 per day.
+    $revoke();
+    $import()->assertOk()->assertJsonPath('data.invited_count', 1);
+    $revoke();
+    $import()->assertOk()->assertJsonPath('data.invited_count', 1);
+    $revoke();
+    $import()->assertStatus(429)->assertJsonPath('code', 'CLASSROOM_INVITE_RATE_LIMITED');
+
+    $mailsToAni = collect(Notification::sentNotifications()[AnonymousNotifiable::class] ?? [])
+        ->flatMap(fn (array $byClass): array => $byClass[ClassroomInvitationNotification::class] ?? [])
+        ->filter(fn (array $sent): bool => $sent['notifiable']->routes['mail'] === 'ani@kampus.example.test')
+        ->count();
+
+    expect($mailsToAni)->toBe(3)
+        ->and(ClassroomEnrollment::query()->where('invited_email', 'ani@kampus.example.test')->exists())->toBeFalse();
+});
+
+test('regression: an import is refused whole when one of its addresses reached its daily limit', function (): void {
+    config(['sakala.learn.invitation_emails_per_address_per_day' => 1]);
+    $revoke = fn () => $this->actingAs($this->teacher, 'web')
+        ->deleteJson("/api/v1/app/classrooms/{$this->classroom->id}/invitations/".invitationOf('ani@kampus.example.test')->id)
+        ->assertNoContent();
+
+    $revoke();
+
+    $this->actingAs($this->teacher, 'web')
+        ->post("/api/v1/app/classrooms/{$this->classroom->id}/roster/import", ['file' => rosterUpload("nama,email\nAni,ani@kampus.example.test\nBaru,baru@example.test\n")], ['Accept' => 'application/json'])
+        ->assertStatus(429)
+        ->assertJsonPath('code', 'CLASSROOM_INVITE_RATE_LIMITED');
+
+    expect(ClassroomEnrollment::query()->where('invited_email', 'baru@example.test')->exists())->toBeFalse();
+});
+
+test('regression: remaining counts only the addresses below their own limit', function (): void {
+    config(['sakala.learn.invitation_emails_per_address_per_day' => 1]);
+    $this->actingAs($this->teacher, 'web')
+        ->deleteJson("/api/v1/app/classrooms/{$this->classroom->id}/invitations/".invitationOf('ani@kampus.example.test')->id)
+        ->assertNoContent();
+
+    $this->actingAs($this->teacher, 'web')
+        ->post("/api/v1/app/classrooms/{$this->classroom->id}/roster/import", ['file' => rosterUpload("nama,email\nAni,ani@kampus.example.test\nBaru,baru@example.test\n")], ['Accept' => 'application/json'])
+        ->assertStatus(429)
+        ->assertJsonPath('remaining', 1);
+});
+
+test('regression: revoking invitations is rate limited per account', function (): void {
+    config(['sakala.rate_limits.classroom_roster' => 1]);
+    $url = fn (string $email): string => "/api/v1/app/classrooms/{$this->classroom->id}/invitations/".invitationOf($email)->id;
+
+    $this->actingAs($this->teacher, 'web')->deleteJson($url('ani@kampus.example.test'))->assertNoContent();
+    $this->actingAs($this->teacher, 'web')->deleteJson($url('budi@kampus.example.test'))->assertTooManyRequests();
+});
+
+test('regression: an import that fails after counting its emails gives the counts back', function (): void {
+    $keys = [
+        'classroom-invite:class:'.$this->classroom->id,
+        'classroom-invite:all',
+        'classroom-invite:address:'.hash('sha256', 'baru@example.test'),
+    ];
+    $before = array_map(fn (string $key): int => RateLimiter::attempts($key), $keys);
+
+    ClassroomEnrollment::creating(function (): void {
+        throw new RuntimeException('database refused the row');
+    });
+
+    try {
+        expect(fn () => app(ImportClassroomRosterAction::class)->handle($this->teacher, $this->classroom, "nama,email\nBaru,baru@example.test\n"))
+            ->toThrow(RuntimeException::class, 'database refused the row');
+    } finally {
+        ClassroomEnrollment::flushEventListeners();
+    }
+
+    expect(array_map(fn (string $key): int => RateLimiter::attempts($key), $keys))->toBe($before)
+        ->and(ClassroomEnrollment::query()->where('invited_email', 'baru@example.test')->exists())->toBeFalse();
+
+    // The same import then goes through and counts once.
+    app(ImportClassroomRosterAction::class)->handle($this->teacher, $this->classroom, "nama,email\nBaru,baru@example.test\n");
+
+    expect(RateLimiter::attempts($keys[2]))->toBe(1)
+        ->and(RateLimiter::attempts($keys[0]))->toBe($before[0] + 1);
+});
+
+test('regression: joining through the link with the address of a live invitation uses that invitation, so one place is taken', function (): void {
+    $this->host->limitProfile->update(['max_classroom_participants' => 2]);
+    $ani = User::factory()->create(['email' => 'Ani@Kampus.example.test']);
+    $link = learnJoinToken($this->teacher, $this->classroom);
+
+    // Two invitations hold both places, yet Ani gets in: her invitation is hers.
+    acceptInvitation($this, $ani, $link, ['student_number' => 'DIABAIKAN'])
+        ->assertCreated()
+        ->assertJsonPath('data.source', 'csv')
+        ->assertJsonPath('data.student_number', 'A11.001');
+
+    $rows = ClassroomEnrollment::query()->where('classroom_id', $this->classroom->id)->get();
+
+    expect($rows)->toHaveCount(2)
+        ->and($rows->where('status', ClassroomEnrollmentStatus::Active)->sole()->user_id)->toBe($ani->id)
+        ->and(invitationOf('ani@kampus.example.test')->invite_token_hash)->toBeNull();
+
+    acceptInvitation($this, User::factory()->create(), $this->tokens['ani@kampus.example.test'])->assertNotFound()->assertJsonPath('code', 'CLASSROOM_INVITE_INVALID');
+    $this->actingAs($this->teacher, 'web')->getJson("/api/v1/app/classrooms/{$this->classroom->id}")
+        ->assertOk()
+        ->assertJsonPath('data.participants_count', 1)
+        ->assertJsonPath('data.invitations_count', 1);
+});
+
+test('an unverified or different address joining through the link does not touch the invitation', function (): void {
+    $this->host->limitProfile->update(['max_classroom_participants' => 3]);
+    $link = learnJoinToken($this->teacher, $this->classroom);
+
+    acceptInvitation($this, User::factory()->create(['email' => 'ani+kelas@kampus.example.test']), $link, ['student_number' => 'X1'])->assertCreated()->assertJsonPath('data.source', 'link');
+
+    expect(invitationOf('ani@kampus.example.test')->status)->toBe(ClassroomEnrollmentStatus::Invited);
 });

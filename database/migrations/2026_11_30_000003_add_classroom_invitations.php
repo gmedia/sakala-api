@@ -50,14 +50,18 @@ return new class extends Migration
     {
         $this->limitLockWaits();
 
-        // An `invited` row means nothing to the first slice, and dropping the
-        // columns would turn it into a participant without an account.
+        // An `invited` row means nothing to the first slice, and a row that
+        // came from a CSV would keep `source = csv`, a value the first slice
+        // does not know, after its name and address were dropped. Refuse
+        // instead of leaving either behind.
         $invited = DB::table('classroom_enrollments')->where('status', 'invited')->count();
+        $fromCsv = DB::table('classroom_enrollments')->where('source', 'csv')->count();
 
-        if ($invited > 0) {
+        if ($invited > 0 || $fromCsv > 0) {
             throw new RuntimeException(sprintf(
-                'Cannot roll back class invitations: %d invited enrollment(s) still exist. Revoke them first (DELETE app/classrooms/{id}/invitations/{invitation}, docs/LEARN.md).',
+                'Cannot roll back class invitations: %d invited enrollment(s) and %d enrollment(s) from a CSV roster still exist. Revoke the invitations (DELETE app/classrooms/{id}/invitations/{invitation}) and delete the classes those participants joined first (docs/LEARN.md).',
                 $invited,
+                $fromCsv,
             ));
         }
 

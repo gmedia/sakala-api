@@ -11,10 +11,12 @@ use App\Models\Classroom;
 use App\Models\ClassroomEnrollment;
 use App\Models\User;
 use App\Services\Learn\ClassroomInvitationMailer;
+use App\Services\Learn\ClassroomInviteReservation;
 use App\Services\Learn\ClassroomInviteThrottle;
 use App\Services\Learn\ClassroomRules;
 use App\Support\Learn\ClassroomAudit;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Sends an invitation again (ADR-026, design section 5, "Kirim ulang"): a new
@@ -38,42 +40,50 @@ final class ResendClassroomInvitationAction
      */
     public function handle(User $actor, Classroom $classroom, ClassroomEnrollment $invitation): ClassroomEnrollment
     {
-        return DB::transaction(function () use ($actor, $classroom, $invitation): ClassroomEnrollment {
-            /** @var Classroom $locked */
-            $locked = Classroom::query()->whereKey($classroom->id)->lockForUpdate()->firstOrFail();
+        $reservation = ClassroomInviteReservation::none();
 
-            // Accepted or revoked meanwhile: the same 404 as an unknown ID.
-            /** @var ClassroomEnrollment $row */
-            $row = $locked->invitations()->whereKey($invitation->id)->lockForUpdate()->firstOrFail();
+        try {
+            return DB::transaction(function () use ($actor, $classroom, $invitation, &$reservation): ClassroomEnrollment {
+                /** @var Classroom $locked */
+                $locked = Classroom::query()->whereKey($classroom->id)->lockForUpdate()->firstOrFail();
 
-            if (! $locked->acceptsParticipants()) {
-                throw new ClassroomArchivedException;
-            }
+                // Accepted or revoked meanwhile: the same 404 as an unknown ID.
+                /** @var ClassroomEnrollment $row */
+                $row = $locked->invitations()->whereKey($invitation->id)->lockForUpdate()->firstOrFail();
 
-            if ($row->invite_expires_at?->isFuture() !== true) {
-                $limit = $this->rules->maxParticipantsFor($locked->host()->firstOrFail());
-
-                if ($this->rules->heldPlacesIn($locked) >= $limit) {
-                    throw new ClassroomFullException($limit);
+                if (! $locked->acceptsParticipants()) {
+                    throw new ClassroomArchivedException;
                 }
-            }
 
-            $this->throttle->attemptOne($locked, (string) $row->invited_email);
+                if ($row->invite_expires_at?->isFuture() !== true) {
+                    $limit = $this->rules->maxParticipantsFor($locked->host()->firstOrFail());
 
-            $token = ClassroomRules::newToken();
-            $expiresAt = now()->toImmutable()->addDays(ClassroomRules::INVITATION_TTL_DAYS);
+                    if ($this->rules->heldPlacesIn($locked) >= $limit) {
+                        throw new ClassroomFullException($limit);
+                    }
+                }
 
-            $row->update([
-                'invite_token_hash' => Classroom::hashToken($token),
-                'invite_expires_at' => $expiresAt,
-                'invited_at' => now(),
-            ]);
+                $reservation = $this->throttle->attempt($locked, [(string) $row->invited_email]);
 
-            $this->mailer->send($locked, $locked->host()->firstOrFail()->name, $actor, (string) $row->invited_email, $token, $expiresAt);
+                $token = ClassroomRules::newToken();
+                $expiresAt = now()->toImmutable()->addDays(ClassroomRules::INVITATION_TTL_DAYS);
 
-            ClassroomAudit::record($actor, 'classroom.invitation_resent', $locked, ['enrollment_id' => $row->id]);
+                $row->update([
+                    'invite_token_hash' => Classroom::hashToken($token),
+                    'invite_expires_at' => $expiresAt,
+                    'invited_at' => now(),
+                ]);
 
-            return $row;
-        });
+                $this->mailer->send($locked, $locked->host()->firstOrFail()->name, $actor, (string) $row->invited_email, $token, $expiresAt);
+
+                ClassroomAudit::record($actor, 'classroom.invitation_resent', $locked, ['enrollment_id' => $row->id]);
+
+                return $row;
+            });
+        } catch (Throwable $exception) {
+            $reservation->release();
+
+            throw $exception;
+        }
     }
 }

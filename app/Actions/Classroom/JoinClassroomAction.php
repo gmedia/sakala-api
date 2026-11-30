@@ -38,7 +38,10 @@ use Illuminate\Validation\ValidationException;
  * an active enrollment and the participant's class seat, in one transaction.
  * The token decides which: a class link token makes a new enrollment
  * (`source = link`), an invitation token turns its `invited` row `active`
- * (`source = csv`). An invitation may be accepted by an account with any
+ * (`source = csv`). Joining through the link with a verified account email
+ * that a live invitation of the class was sent to uses that invitation
+ * instead (exact lower-cased match; `+tag` or Gmail dot variants are other
+ * addresses). An invitation may be accepted by an account with any
  * address: the token proves access to the mailbox it was sent to, and the
  * teacher sees which account took the row (design section 5).
  *
@@ -128,6 +131,10 @@ final class JoinClassroomAction
 
         if ($invitation === null) {
             $classroom = ClassroomJoinLinks::lock($token);
+            // Invited from a CSV with the address this account signs in with,
+            // and joining through the link instead: the invitation's place
+            // and row are used, so one person never holds two places.
+            $invitation = ClassroomInvitations::liveFor($classroom, $user);
         } else {
             $classroom = Classroom::query()->whereKey($invitation->classroom_id)->lockForUpdate()->first()
                 ?? throw new ClassroomInviteInvalidException;

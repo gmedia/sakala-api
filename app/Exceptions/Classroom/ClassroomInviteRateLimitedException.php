@@ -16,7 +16,7 @@ final class ClassroomInviteRateLimitedException extends ClassroomRuleException
 
     public const CONTEXT = ['retry_after' => 'integer', 'remaining' => 'integer'];
 
-    public const DESCRIPTION = 'The invitation emails would pass a daily limit: per class, for the whole installation, or per address when sending again. `remaining` is how many invitation emails may still go out now (0 or more); `retry_after` is the number of seconds until the limit that was reached starts over. Nothing was invited or sent.';
+    public const DESCRIPTION = 'The invitation emails would pass a daily limit: per class, for the whole installation, or per address (imports and resends together). `remaining` is how many emails of this request could go out now (0 or more): within the class and installation limits, and only to addresses below their own limit. `retry_after` is the number of seconds until the limit that was reached starts over. Nothing was invited or sent.';
 
     public function __construct(
         public readonly int $retryAfter,

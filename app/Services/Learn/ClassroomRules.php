@@ -77,6 +77,14 @@ final class ClassroomRules
     /** A name on a CSV row. */
     public const INVITED_NAME_MAX_LENGTH = 120;
 
+    /**
+     * What a name on a CSV row may not hold: control characters (line breaks
+     * and tabs included), invisible format characters (Unicode Cf, which
+     * holds the bidirectional overrides and isolates that can reorder what
+     * the teacher reads), and the line and paragraph separators.
+     */
+    public const INVITED_NAME_FORBIDDEN_PATTERN = '/[\p{Cc}\p{Cf}\x{2028}\x{2029}]/u';
+
     /** An address on a CSV row (RFC 5321 path limit, and the column). */
     public const INVITED_EMAIL_MAX_LENGTH = 254;
 

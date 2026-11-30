@@ -110,11 +110,13 @@ final class ClassroomRosterReview
             $issues[] = ClassroomRosterIssue::NameMissing;
         } elseif (mb_strlen($row->name) > ClassroomRules::INVITED_NAME_MAX_LENGTH) {
             $issues[] = ClassroomRosterIssue::NameTooLong;
+        } elseif (preg_match(ClassroomRules::INVITED_NAME_FORBIDDEN_PATTERN, $row->name) === 1) {
+            $issues[] = ClassroomRosterIssue::NameInvalid;
         }
 
         if ($email === '') {
             $issues[] = ClassroomRosterIssue::EmailMissing;
-        } elseif (Validator::make(['email' => $email], ['email' => ['email:rfc', 'max:'.ClassroomRules::INVITED_EMAIL_MAX_LENGTH]])->fails()) {
+        } elseif (! $this->deliverableAddress($email)) {
             $issues[] = ClassroomRosterIssue::EmailInvalid;
         }
 
@@ -126,10 +128,35 @@ final class ClassroomRosterReview
     }
 
     /**
-     * Who is on the class's roster already, by lower-cased address: active
-     * participants (the address they were invited with, and the one they sign
-     * in with), invitations live or expired, and the addresses each student
-     * number belongs to.
+     * Syntax only, so checking never waits on DNS: `email:rfc`, at most 254
+     * characters, and a domain with a dot that is not an IP address (a
+     * domain literal such as `[10.0.0.1]` or a bare `10.0.0.1`), so an
+     * invitation cannot be pointed at an internal host or a single-label name.
+     */
+    private function deliverableAddress(string $email): bool
+    {
+        if (Validator::make(['email' => $email], ['email' => ['email:rfc', 'max:'.ClassroomRules::INVITED_EMAIL_MAX_LENGTH]])->fails()) {
+            return false;
+        }
+
+        $domain = Str::afterLast($email, '@');
+
+        return str_contains($domain, '.')
+            && ! str_starts_with($domain, '[')
+            && ! str_ends_with($domain, '.')
+            && filter_var($domain, FILTER_VALIDATE_IP) === false;
+    }
+
+    /**
+     * Who is on the class's roster already, by the lower-cased address a CSV
+     * row invited: active participants who came from a CSV row, invitations
+     * live or expired, and the CSV addresses each student number belongs to.
+     *
+     * The address an account signs in with is never compared: a teacher
+     * could otherwise learn whether some address belongs to a participant
+     * by uploading guesses. A participant who joined through the link is
+     * therefore invited again when a CSV names their address, and accepting
+     * answers CLASSROOM_ALREADY_JOINED.
      *
      * @return array{participants: array<string, true>, invited: array<string, true>, numbers: array<string, list<string>>}
      */
@@ -140,22 +167,20 @@ final class ClassroomRosterReview
         ClassroomEnrollment::query()
             ->where('classroom_id', $classroom->id)
             ->whereIn('status', [ClassroomEnrollmentStatus::Active, ClassroomEnrollmentStatus::Invited])
-            ->with('user:id,email')
             ->orderBy('id')
-            ->get(['id', 'user_id', 'status', 'invited_email', 'student_number'])
+            ->get(['id', 'status', 'invited_email', 'student_number'])
             ->each(function (ClassroomEnrollment $enrollment) use (&$roster): void {
-                $emails = array_values(array_unique(array_filter([
-                    $enrollment->invited_email,
-                    $enrollment->user === null ? null : Str::lower($enrollment->user->email),
-                ])));
-                $set = $enrollment->status === ClassroomEnrollmentStatus::Active ? 'participants' : 'invited';
+                $email = $enrollment->invited_email;
 
-                foreach ($emails as $email) {
-                    $roster[$set][$email] = true;
+                if ($email !== null) {
+                    $roster[$enrollment->status === ClassroomEnrollmentStatus::Active ? 'participants' : 'invited'][$email] = true;
                 }
 
                 if ($enrollment->student_number !== null) {
-                    $roster['numbers'][$enrollment->student_number] = [...($roster['numbers'][$enrollment->student_number] ?? []), ...$emails];
+                    $roster['numbers'][$enrollment->student_number] = [
+                        ...($roster['numbers'][$enrollment->student_number] ?? []),
+                        ...($email === null ? [] : [$email]),
+                    ];
                 }
             });
 

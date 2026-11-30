@@ -449,3 +449,15 @@ test('regression: rolling the invitation migration back is refused while invitat
 
     expect(Schema::hasColumn('classroom_enrollments', 'invite_token_hash'))->toBeTrue();
 });
+
+test('regression: rolling the invitation migration back is refused while a participant from a CSV remains', function (): void {
+    Notification::fake();
+    $path = 'database/migrations/2026_11_30_000003_add_classroom_invitations.php';
+    app(ImportClassroomRosterAction::class)->handle($this->teacher, $this->classroom, "nama,email\nAni,ani@example.test\n");
+    app(JoinClassroomAction::class)->handle(User::factory()->create(), learnInvitationTokens()['ani@example.test'], null);
+
+    expect(ClassroomEnrollment::query()->where('status', ClassroomEnrollmentStatus::Invited)->exists())->toBeFalse()
+        ->and(fn () => $this->artisan('migrate:rollback', ['--path' => $path]))->toThrow(RuntimeException::class, '1 enrollment(s) from a CSV roster');
+
+    expect(Schema::hasColumn('classroom_enrollments', 'invited_email'))->toBeTrue();
+});

@@ -8,6 +8,7 @@ use App\Enums\ClassroomEnrollmentStatus;
 use App\Exceptions\Classroom\ClassroomInviteInvalidException;
 use App\Models\Classroom;
 use App\Models\ClassroomEnrollment;
+use App\Models\User;
 use App\Services\Learn\ClassroomRules;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
@@ -39,6 +40,23 @@ final class ClassroomInvitations
         $invitation = self::matching($token)?->where('classroom_id', $classroom->id)->lockForUpdate()->first();
 
         return $invitation ?? throw new ClassroomInviteInvalidException;
+    }
+
+    /**
+     * The live invitation of the class sent to the address $user signs in
+     * with, locked, or null. The caller holds the class row lock and has
+     * checked that the address is verified.
+     */
+    public static function liveFor(Classroom $classroom, User $user): ?ClassroomEnrollment
+    {
+        /** @var ClassroomEnrollment|null */
+        return ClassroomEnrollment::query()
+            ->where('classroom_id', $classroom->id)
+            ->where('status', ClassroomEnrollmentStatus::Invited)
+            ->where('invite_expires_at', '>', now())
+            ->where('invited_email', Str::lower(trim($user->email)))
+            ->lockForUpdate()
+            ->first();
     }
 
     /** @return Builder<ClassroomEnrollment>|null */

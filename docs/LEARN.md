@@ -73,6 +73,8 @@ Setiap kelas yang belum `purged` punya minimal satu pengajar, dengan pola yang s
 
 Aturan ini sengaja memilih menolak, bukan menunjuk pengganti otomatis (misalnya pemilik host): pemilik host yang bukan staf tidak boleh melihat peserta tanpa diangkat oleh pengajar (design ADR-026 §4). Kalau pengajar terakhir tidak bisa dihubungi, admin yang menangani.
 
+**Mematikan Learn setelah dipakai.** Aturan ini tetap berlaku saat `SAKALA_LEARN_ENABLED=false`, karena dijaga di jalan workspace dan akun yang tidak ikut mati. Selama fitur mati, endpoint staf dan kelas dijawab `404`, jadi pengajar terakhir yang ingin keluar dari tim atau menghapus akun tidak punya jalan sendiri untuk menunjuk pengganti atau menghapus kelasnya. Sebelum mematikan Learn di instalasi yang sudah punya kelas, hapus kelas yang tidak dipakai lagi selagi fitur masih menyala. Setelah fitur mati, permintaan seperti itu butuh penanganan admin langsung di database sampai endpoint admin kelas tersedia (irisan A6).
+
 ## Ruang peserta (`class_seat`)
 
 Ruang peserta adalah workspace biasa dengan `type = class_seat`. Ia muncul di `GET app/workspaces` milik peserta (peran `owner`) dan milik staf (peran `viewer`); Console menyembunyikan ruang yang perannya `viewer` dari pemilih workspace pengajar.
@@ -109,7 +111,7 @@ Semua di bawah `/api/v1`. Pesan error berbahasa Indonesia; Console membaca `code
 | `POST` | `app/classrooms/{classroom}/roster/preview` | pengajar | multipart `file` | `200` `ClassroomRosterPreviewResource` | `422 CLASSROOM_ROSTER_INVALID`, `409 CLASSROOM_ARCHIVED` |
 | `POST` | `app/classrooms/{classroom}/roster/import` | pengajar | multipart `file` | `200` `ClassroomRosterImportResource` | `422 CLASSROOM_ROSTER_INVALID`, `422 CLASSROOM_FULL`, `409 CLASSROOM_ARCHIVED`, `429 CLASSROOM_INVITE_RATE_LIMITED`, `503 EMAIL_DELIVERY_UNAVAILABLE` |
 | `POST` | `app/classrooms/{classroom}/invitations/{invitation}/resend` | pengajar | – | `200` `ClassroomParticipantResource` | `422 CLASSROOM_FULL`, `409 CLASSROOM_ARCHIVED`, `429 CLASSROOM_INVITE_RATE_LIMITED`, `503 EMAIL_DELIVERY_UNAVAILABLE` |
-| `DELETE` | `app/classrooms/{classroom}/invitations/{invitation}` | pengajar | – | `204` | – |
+| `DELETE` | `app/classrooms/{classroom}/invitations/{invitation}` | pengajar | – | `204` | `429` bawaan Laravel (batas permintaan) |
 
 `{staff}` dan `{invitation}` dicari lewat kelasnya (scoped binding), jadi ID milik kelas lain menjadi `404` tanpa `code`. `{invitation}` hanya cocok dengan undangan yang belum diterima, hidup atau kedaluwarsa; baris yang sudah `active` juga `404` di sana. Validasi gagal menjawab `422` dengan `errors.<field>`.
 
@@ -117,7 +119,7 @@ Batas permintaan (jawaban `429` bawaan Laravel):
 
 - `GET public/classroom-invites/{token}`: `SAKALA_CLASSROOM_INVITE_RATE_LIMIT` per menit **per IP** (default `60`, cukup untuk satu kelas di balik satu NAT kampus yang membuka tautan bersamaan).
 - `POST app/classroom-invites/{token}/accept`: `SAKALA_CLASSROOM_JOIN_RATE_LIMIT` per menit **per akun** (default `10`).
-- `roster/preview`, `roster/import`, dan `invitations/{invitation}/resend`: `SAKALA_CLASSROOM_ROSTER_RATE_LIMIT` per menit **per akun** (default `10`). Email undangan punya batas harian sendiri, di [Email undangan](#email-undangan).
+- `roster/preview`, `roster/import`, `invitations/{invitation}/resend`, dan `DELETE invitations/{invitation}`: `SAKALA_CLASSROOM_ROSTER_RATE_LIMIT` per menit **per akun** (default `10`). Email undangan punya batas harian sendiri, di [Email undangan](#email-undangan).
 
 `{token}` hanya menerima huruf, angka, `-`, dan `_`, paling panjang 128; bentuk lain menjadi `404` route tanpa `code`.
 
@@ -169,17 +171,18 @@ Dua langkah, file yang sama dikirim dua kali sebagai `multipart/form-data` denga
 | Pemisah | koma atau titik koma, dipilih dari baris judul |
 | Baris judul | baris pertama, tidak peka huruf besar: `nama` atau `name`, `email` atau `e-mail`, dan opsional `nim`, `npm`, atau `nomor`. Kolom lain diabaikan. Tanpa `nama` dan `email`: `reason: header` |
 | Baris | paling banyak 200 baris data (`reason: too_many_rows`); baris kosong dilewati tetapi tetap menghitung nomor baris; tanpa baris data: `reason: empty` |
-| Kutipan | RFC 4180: nilai berkutip boleh berisi pemisah, kutip ganda, atau baris baru (dibaca `fgetcsv` bawaan PHP) |
+| Kutipan | RFC 4180: nilai berkutip boleh berisi pemisah, kutip ganda (`""`), atau baris baru; sel berbaris banyak tetap satu nomor baris, seperti di spreadsheet. Dibaca dengan [`league/csv`](https://csv.thephpleague.com/) (MIT, The PHP League) |
+| Kolom lain | diabaikan, termasuk kolom judul kosong atau bernama sama (ekspor SIAKAD sering begitu): hanya kolom nama, email, dan NIM yang dipetakan menurut posisinya |
 
 Setiap baris data mendapat satu hasil:
 
 | `status` | Arti | `issues` yang mungkin |
 | --- | --- | --- |
 | `ready` | sah dan baru; impor mengundangnya | kosong |
-| `skipped` | sudah ada di daftar kelas; impor membiarkannya | `already_invited` (undangan hidup atau kedaluwarsa dengan alamat ini; kirim ulang lewat endpoint undangan), `already_participant` (peserta aktif diundang dengan, atau masuk dengan, alamat ini) |
-| `invalid` | ada masalah; impor melewatinya | `malformed` (sel lebih banyak dari kolom judul, biasanya koma di nama tanpa kutip), `name_missing`, `name_too_long` (lebih dari 120 karakter), `email_missing`, `email_invalid` (gagal `email:rfc` atau lebih dari 254 karakter), `student_number_invalid` (bukan 1 sampai 32 huruf, angka, titik, atau tanda hubung), `duplicate_email` dan `duplicate_student_number` (nilai sama di dua baris file: **kedua baris** dilewati), `student_number_taken` (NIM sudah dipakai peserta atau undangan kelas ini dengan alamat lain) |
+| `skipped` | sudah ada di daftar kelas; impor membiarkannya | `already_invited` (undangan hidup atau kedaluwarsa dengan alamat ini; kirim ulang lewat endpoint undangan), `already_participant` (peserta aktif yang diundang dari CSV dengan alamat ini) |
+| `invalid` | ada masalah; impor melewatinya | `malformed` (sel lebih banyak dari kolom judul, biasanya koma di nama tanpa kutip), `name_missing`, `name_too_long` (lebih dari 120 karakter), `name_invalid` (memuat karakter kontrol, baris baru, tab, atau tanda format tak terlihat seperti penanda arah teks `U+202E`; Unicode `Cc`, `Cf`, `U+2028`, `U+2029`), `email_missing`, `email_invalid` (gagal `email:rfc`, lebih dari 254 karakter, atau domain tanpa titik, berakhiran titik, atau berupa alamat IP seperti `[10.0.0.1]` dan `10.0.0.1`; hanya sintaks, tanpa cek DNS), `student_number_invalid` (bukan 1 sampai 32 huruf, angka, titik, atau tanda hubung), `duplicate_email` dan `duplicate_student_number` (nilai sama di dua baris file: **kedua baris** dilewati), `student_number_taken` (NIM sudah dipakai peserta atau undangan kelas ini, dan bukan milik baris CSV dengan alamat yang sama) |
 
-Alamat dibandingkan setelah `trim` dan huruf kecil. NIM hanya diperiksa dan disimpan bila kelas `asks_student_number`; bila tidak, kolom NIM diabaikan.
+Alamat dibandingkan setelah `trim` dan huruf kecil, **hanya dengan alamat yang pernah diundang lewat CSV** (`invited_email`). Email akun peserta tidak pernah dibandingkan, supaya pratinjau tidak bisa dipakai menebak apakah sebuah alamat adalah email akun peserta: jawaban untuk alamat itu sama persis dengan alamat yang tidak dipakai siapa pun. Akibatnya peserta yang bergabung lewat tautan bisa diundang lagi bila CSV menyebut alamat akunnya; undangan itu ditolak `409 CLASSROOM_ALREADY_JOINED` saat diterima, dan pengajar bisa mencabutnya. NIM hanya diperiksa dan disimpan bila kelas `asks_student_number`; bila tidak, kolom NIM diabaikan.
 
 Impor bersifat semua atau tidak sama sekali: kalau baris siap lebih banyak dari tempat tersisa, jawabannya `422 CLASSROOM_FULL` dan tidak ada yang diundang; kalau email melewati batas harian, `429 CLASSROOM_INVITE_RATE_LIMITED`. Mengimpor file yang sama lagi tidak menggandakan apa pun: baris yang sudah diundang menjadi `skipped`.
 
@@ -196,7 +199,7 @@ Impor bersifat semua atau tidak sama sekali: kalau baris siap lebih banyak dari 
 | `rows[].line` | integer | Nomor baris seperti di spreadsheet (judul = 1). |
 | `rows[].status` | `ready` \| `skipped` \| `invalid` | Hasilnya. |
 | `rows[].issues` | array of string | Enum di atas; kosong bila `ready`. |
-| `rows[].name`, `rows[].email` | string | Nilai dari file (email huruf kecil). Nilai yang diawali `=`, `+`, `-`, `@`, tab, atau carriage return diberi awalan `'` supaya tidak menjadi formula saat ditempel atau diekspor ke spreadsheet. Yang disimpan tetap nilai aslinya. |
+| `rows[].name`, `rows[].email` | string | Nilai dari file (email huruf kecil). Nilai yang diawali `=`, `+`, `-`, `@`, tab, carriage return, atau `'` diberi awalan `'` (`EscapeFormula` dari `league/csv`) supaya tidak menjadi formula saat ditempel atau diekspor ke spreadsheet; nilai yang sudah diawali `'` mendapat satu lagi, jadi penanda itu tidak bisa diselundupkan. Yang disimpan tetap nilai aslinya. |
 | `rows[].student_number` | string atau null | NIM dari file, dengan awalan `'` yang sama; `null` bila kelas tidak meminta NIM atau sel kosong. |
 
 ### `ClassroomRosterImportResource`
@@ -212,6 +215,7 @@ Setiap baris yang diimpor menjadi baris `classroom_enrollments` berstatus `invit
 
 - **Membaca** `GET public/classroom-invites/{token}` menjawab `ClassroomInviteResource` dengan `kind: invitation`, tanpa nama, alamat, atau NIM dari CSV.
 - **Menerima** `POST app/classroom-invites/{token}/accept` mengubah baris yang sama menjadi `active`, membuat ruang peserta seperti bergabung lewat tautan, dan menghapus hash tokennya (sekali pakai). Undangan yang hidup sudah memegang tempatnya, jadi menerima tidak pernah dijawab `CLASSROOM_FULL`.
+- **Bergabung lewat tautan kelas dengan alamat undangan.** Akun yang email terverifikasinya sama persis (huruf kecil) dengan undangan hidup di kelas itu, lalu bergabung lewat tautan kelas, memakai undangan itu: barisnya menjadi `active` (`source` tetap `csv`, NIM dari CSV menang), tokennya mati, dan hanya satu tempat terpakai. Varian alamat seperti `nama+kelas@...` atau titik di Gmail dianggap alamat lain dan bergabung sebagai baris `link` baru; undangan aslinya tetap memegang tempat sampai kedaluwarsa atau dicabut. Undangan yang sudah kedaluwarsa tidak dipakai.
 - **Akun yang menerima boleh memakai email lain** (design §5, keputusan nomor 7). Token membuktikan akses ke kotak surat itu; pengajar melihat akun penerima di samping baris CSV-nya (`account` di daftar peserta), jadi undangan yang diteruskan ke orang lain terlihat. Akun yang sudah aktif di kelas dijawab `409 CLASSROOM_ALREADY_JOINED` dan undangan itu tetap menunggu.
 - **NIM** dari CSV menang atas yang diketik saat bergabung. Kalau kelas meminta NIM dan baris CSV tidak punya, `student_number` wajib diisi saat bergabung.
 - **Kedaluwarsa**: setelah 14 hari token dijawab `404 CLASSROOM_INVITE_INVALID` seperti token salah, barisnya tampil `expired` dan tidak lagi memegang tempat.
@@ -227,9 +231,9 @@ Email `classroom-invitation` ([EMAIL.md](EMAIL.md)) berisi teks tetap: nama kela
 | --- | --- | --- | --- |
 | per kelas | `SAKALA_CLASSROOM_INVITE_EMAILS_PER_CLASS_PER_DAY` | `200` | impor dan kirim ulang |
 | seluruh instalasi | `SAKALA_CLASSROOM_INVITE_EMAILS_PER_DAY` | `300` | impor dan kirim ulang |
-| per alamat | `SAKALA_CLASSROOM_INVITE_EMAILS_PER_ADDRESS_PER_DAY` | `3` | kirim ulang |
+| per alamat | `SAKALA_CLASSROOM_INVITE_EMAILS_PER_ADDRESS_PER_DAY` | `3` | impor dan kirim ulang, di semua kelas |
 
-Batas ini terpisah dari kuota email reset kata sandi. Impor yang akan melewati salah satunya ditolak seluruhnya dengan `429 CLASSROOM_INVITE_RATE_LIMITED`, `remaining` (email yang masih boleh keluar sekarang) dan `retry_after` (detik sampai batas yang tercapai mulai lagi). Hitungan per kelas tepat karena dihitung di bawah row lock kelas; dua kelas yang mengimpor bersamaan bisa melewati batas instalasi paling banyak satu impor. Alamat dihitung sebagai hash SHA-256 di cache. Selama instalasi tidak bisa mengirim email (`SAKALA_EMAIL_DELIVERY_ENABLED`), impor dan kirim ulang dijawab `503 EMAIL_DELIVERY_UNAVAILABLE` sebelum file dibaca; pratinjau tetap jalan, dan tautan kelas tidak butuh email.
+Batas ini terpisah dari kuota email reset kata sandi. Impor yang akan melewati salah satunya, termasuk batas per alamat untuk **satu saja** baris siapnya, ditolak seluruhnya dengan `429 CLASSROOM_INVITE_RATE_LIMITED`: `remaining` adalah jumlah email dari permintaan itu yang masih bisa keluar sekarang (di dalam batas kelas dan instalasi, dan hanya ke alamat yang belum mencapai batasnya), dan `retry_after` detik sampai batas yang tercapai mulai lagi. Karena impor ikut menghitung per alamat, pola cabut lalu impor ulang tidak bisa mengirim lebih dari 3 email per alamat per hari, dan cabut undangan juga dibatasi `SAKALA_CLASSROOM_ROSTER_RATE_LIMIT`. Penghitung naik di dalam transaction, di bawah row lock kelas, jadi hitungan per kelas tepat; kalau transaction gagal (misalnya database menolak baris), penghitungnya dikembalikan dan tidak ada kuota yang terpakai. Dua kelas yang mengimpor bersamaan bisa melewati batas instalasi paling banyak satu impor. Alamat dihitung sebagai hash SHA-256 di cache. Selama instalasi tidak bisa mengirim email (`SAKALA_EMAIL_DELIVERY_ENABLED`), impor dan kirim ulang dijawab `503 EMAIL_DELIVERY_UNAVAILABLE` sebelum file dibaca; pratinjau tetap jalan, dan tautan kelas tidak butuh email.
 
 ### `ClassroomParticipantResource`
 
@@ -319,7 +323,7 @@ Apakah akun ini bisa bergabung (email belum terverifikasi, sudah bergabung, kela
 | `CLASSROOM_STAFF_NOT_ELIGIBLE` | `422` | Akun bukan anggota host, atau `viewer` host yang diminta menjadi pengajar. | – |
 | `CLASSROOM_ALREADY_STAFF` | `409` | Akun sudah staf kelas ini; ubah perannya dengan `PATCH`. Dijaga juga oleh index unik `(classroom_id, user_id)`. | – |
 | `CLASSROOM_ROSTER_INVALID` | `422` | File CSV tidak bisa dibaca. Tidak ada yang diimpor. | `reason`: `encoding`, `header`, `empty`, `too_many_rows` |
-| `CLASSROOM_INVITE_RATE_LIMITED` | `429` | Email undangan akan melewati batas harian. Tidak ada yang diundang atau dikirim. | `retry_after`, `remaining` (integer) |
+| `CLASSROOM_INVITE_RATE_LIMITED` | `429` | Email undangan akan melewati batas harian kelas, instalasi, atau salah satu alamatnya. Tidak ada yang diundang atau dikirim. | `retry_after` (detik), `remaining` (email dari permintaan ini yang masih bisa keluar sekarang) |
 | `EMAIL_DELIVERY_UNAVAILABLE` | `503` | Impor atau kirim ulang saat instalasi tidak bisa mengirim email. | – |
 | `EMAIL_VERIFICATION_REQUIRED` | `403` | Bergabung dengan email akun yang belum terverifikasi. Diperiksa sebelum token. | – |
 | `WORKSPACE_MANAGED_BY_CLASSROOM` | `409` | Action kelola workspace dipanggil untuk ruang peserta. Lewat HTTP, policy sudah menolak lebih dulu dengan `403`. | – |
@@ -368,7 +372,7 @@ Test bersamaan ada di `tests/Feature/Concurrency/ClassroomLockingTest.php` (Post
 
 `2026_11_30_000002_create_classrooms_tables` menolak di-rollback selama masih ada workspace `class_seat` atau workspace dengan `limit_profile_source = classroom`, dengan pesan yang menyebut jumlahnya. Hapus kelas dan ruang pesertanya dulu.
 
-`2026_11_30_000003_add_classroom_invitations` menambah kolom `invited_name`, `invited_email`, `invite_token_hash` (unik), `invite_expires_at`, dan `invited_at` di `classroom_enrollments`, index `(status, invite_expires_at)` untuk penyapu, dan index unik parsial per alamat. Semua kolom nullable dan tabelnya kecil (fitur mati di production), jadi kuncinya singkat (`lock_timeout` 5 detik di PostgreSQL). Rollback menolak selama masih ada baris `invited`; cabut undangannya dulu. Rollback menghapus nama dan alamat CSV di baris yang sudah diterima.
+`2026_11_30_000003_add_classroom_invitations` menambah kolom `invited_name`, `invited_email`, `invite_token_hash` (unik), `invite_expires_at`, dan `invited_at` di `classroom_enrollments`, index `(status, invite_expires_at)` untuk penyapu, dan index unik parsial per alamat. Semua kolom nullable dan tabelnya kecil (fitur mati di production), jadi kuncinya singkat (`lock_timeout` 5 detik di PostgreSQL). Rollback menolak selama masih ada baris `invited` atau baris dengan `source = csv` (peserta yang datang dari CSV, aktif maupun `ended`), dengan pesan yang menyebut kedua jumlahnya, karena irisan pertama tidak mengenal nilai `csv`. Cabut undangannya dan hapus kelas peserta itu dulu; selama peserta CSV masih aktif, rollback memang tidak bisa dijalankan.
 
 ## Audit dan data pribadi
 

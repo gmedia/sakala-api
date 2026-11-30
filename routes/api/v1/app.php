@@ -395,6 +395,7 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
                     ->middleware([EnsureEmailDeliveryAvailable::class, 'throttle:classroom-roster'])
                     ->name('api.v1.app.classrooms.invitations.resend');
                 Route::delete('/classrooms/{classroom}/invitations/{invitation}', [ClassroomInvitationController::class, 'destroy'])
+                    ->middleware('throttle:classroom-roster')
                     ->name('api.v1.app.classrooms.invitations.destroy');
             });
         });

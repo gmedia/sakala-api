@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Notifications\Classroom\ClassroomInvitationNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
@@ -107,6 +108,24 @@ test('a file that is not UTF-8, has no header, has no rows, or has 201 rows is r
     '201 rows' => ["nama,email\n".implode('', array_map(fn (int $i): string => "Peserta {$i},p{$i}@example.test\n", range(1, 201))), 'too_many_rows'],
 ]);
 
+test('campus exports with empty or repeated extra columns, quoted quotes, and quoted separators are read', function (): void {
+    // league/csv would refuse such a header as its own column names; the
+    // roster maps only the columns it knows, by position.
+    $csv = "No,Nama,,Email,Prodi,Prodi,NIM\n1,\"Budi \"\"Bud\"\" Santoso\",,budi@example.test,TI,TI,A.1\n2,\"Citra; S.Kom\",,citra@example.test,SI,SI,A.2\n";
+
+    $rows = rosterRows(rosterPreview($this, $csv)->assertOk()->assertJsonPath('data.delimiter', ',')->assertJsonPath('data.ready_count', 2));
+
+    expect($rows[2]['name'])->toBe('Budi "Bud" Santoso')
+        ->and($rows[2]['student_number'])->toBe('A.1')
+        ->and($rows[3]['name'])->toBe('Citra; S.Kom');
+});
+
+test('a value that already starts with the text marker gets one more, so the marker cannot be smuggled in', function (): void {
+    $rows = rosterRows(rosterPreview($this, "nama,email\n'=1+1,ani@example.test\n")->assertOk());
+
+    expect($rows[2]['name'])->toBe("''=1+1");
+});
+
 test('200 rows is the most a file may hold', function (): void {
     LimitProfile::query()->whereKey($this->host->limit_profile_id)->update(['max_classroom_participants' => 200]);
     $csv = "nama,email\n".implode('', array_map(fn (int $i): string => "Peserta {$i},p{$i}@example.test\n", range(1, 200)));
@@ -171,15 +190,16 @@ test('a student number is not checked and not kept when the class does not ask f
 });
 
 test('rows already on the roster are skipped, and a student number of someone else is flagged', function (): void {
-    $joined = User::factory()->create(['email' => 'Joined@Example.test']);
-    $token = learnJoinToken($this->teacher, $this->classroom);
-    $this->actingAs($joined, 'web')->postJson("/api/v1/app/classroom-invites/{$token}/accept", ['student_number' => '777'])->assertCreated();
-    learnInvite($this->teacher, $this->classroom, "nama,email,nim\nAni,ani@example.test,001\n");
+    // Cita was invited from a CSV and accepted; Ani is still invited.
+    $tokens = learnInvite($this->teacher, $this->classroom, "nama,email,nim\nAni,ani@example.test,001\nCita,cita@kampus.example.test,777\n");
+    $this->actingAs(User::factory()->create(['email' => 'cita.pribadi@example.test']), 'web')
+        ->postJson("/api/v1/app/classroom-invites/{$tokens['cita@kampus.example.test']}/accept")
+        ->assertCreated();
 
     $rows = rosterRows(rosterPreview($this, implode("\n", [
         'nama,email,nim',
         'Ani lagi,ANI@example.test,',
-        'Joined,joined@example.test,777',
+        'Cita,cita@kampus.example.test,777',
         'Orang lain,lain@example.test,001',
         'Baru,baru@example.test,002',
     ])."\n")->assertOk());
@@ -188,6 +208,59 @@ test('rows already on the roster are skipped, and a student number of someone el
         ->and($rows[3])->toMatchArray(['status' => 'skipped', 'issues' => ['already_participant']])
         ->and($rows[4])->toMatchArray(['status' => 'invalid', 'issues' => ['student_number_taken']])
         ->and($rows[5]['status'])->toBe('ready');
+});
+
+test('regression: the preview never tells whether an address is the account email of a participant', function (): void {
+    // Joined through the link, signing in with joined@example.test, NIM 777.
+    $joined = User::factory()->create(['email' => 'Joined@Example.test']);
+    $token = learnJoinToken($this->teacher, $this->classroom);
+    $this->actingAs($joined, 'web')->postJson("/api/v1/app/classroom-invites/{$token}/accept", ['student_number' => '777'])->assertCreated();
+
+    // Everything but the echoed address itself.
+    $preview = fn (string $email, string $number): array => Arr::except(rosterRows(rosterPreview($this, "nama,email,nim\nX,{$email},{$number}\n")->assertOk())[2], ['email']);
+
+    // The account email answers exactly like an address nobody uses.
+    expect($preview('joined@example.test', '001'))->toBe($preview('nobody@example.test', '001'))
+        ->and($preview('joined@example.test', '001')['status'])->toBe('ready')
+        // A student number taken answers the same whatever the address.
+        ->and($preview('joined@example.test', '777')['issues'])->toBe(['student_number_taken'])
+        ->and($preview('nobody@example.test', '777')['issues'])->toBe(['student_number_taken']);
+
+    // Importing invites the address; the participant accepting it is told they already joined.
+    $tokens = learnInvite($this->teacher, $this->classroom, "nama,email,nim\nX,joined@example.test,\n");
+    $this->actingAs($joined, 'web')->postJson("/api/v1/app/classroom-invites/{$tokens['joined@example.test']}/accept")
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'CLASSROOM_ALREADY_JOINED');
+});
+
+test('regression: names with control, line break, or bidirectional characters, and addresses without a dotted public domain, are invalid', function (): void {
+    $csv = implode("\n", [
+        'nama,email',
+        "Ani\u{202E}fdp.exe,ani@example.test",
+        '"Budi'."\n".'Baris dua",budi@example.test',
+        "Citra\tTab,citra@example.test",
+        "Dodi\u{2066}isolasi,dodi@example.test",
+        'Eka,eka@localhost',
+        'Fajar,fajar@[10.0.0.1]',
+        'Gita,gita@10.0.0.1',
+        'Hadi,hadi@example.',
+        'Siti Nurhaliza Ñoño,siti@kampus.example.test',
+    ])."\n";
+
+    $rows = rosterRows(rosterPreview($this, $csv)->assertOk());
+
+    // A quoted line break keeps "Budi" on one spreadsheet row, as a spreadsheet shows it.
+    expect(array_keys($rows))->toBe([2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
+    foreach ([2, 3, 4, 5] as $line) {
+        expect($rows[$line]['issues'])->toBe(['name_invalid'], "line {$line}");
+    }
+
+    foreach ([6, 7, 8, 9] as $line) {
+        expect($rows[$line]['issues'])->toBe(['email_invalid'], "line {$line}");
+    }
+
+    expect($rows[10]['status'])->toBe('ready');
 });
 
 test('values that start like a spreadsheet formula come back with a leading quote, and are stored as typed', function (): void {
