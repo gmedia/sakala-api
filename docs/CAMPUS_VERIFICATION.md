@@ -14,7 +14,7 @@ Tanpa profil terpasang, permintaan kode dijawab `503 CAMPUS_VERIFICATION_UNAVAIL
 
 ## Alamat yang diterima
 
-1. Normalisasi: trim, huruf kecil, dipisah di `@` terakhir, host diubah ke ASCII (IDNA). Alamat yang ditolak aturan `email` Laravel (misalnya titik di akhir) dijawab `422` dengan `errors.email`.
+1. Normalisasi: trim, huruf kecil, dipisah di `@` terakhir, host diubah ke ASCII (IDNA). Alamat yang ditolak aturan `email` Laravel (misalnya titik di akhir atau titik ganda) dijawab `422` dengan `errors.email`. Bagian lokal harus dot-atom ASCII: tanda kutip (`"rani"@`), komentar (`rani(x)@`), dan huruf non-ASCII ditolak `CAMPUS_EMAIL_NOT_ELIGIBLE`, supaya satu kotak surat hanya punya satu bentuk kanonik.
 2. Host diurai dengan bagian ICANN Public Suffix List (salinan di `resources/data`, parser yang sama dengan custom domain). Alamat diterima bila public suffix-nya, atau domain terdaftarnya, ada di `SAKALA_CAMPUS_EMAIL_SUFFIXES`, dan domain terdaftarnya ada. Jadi `x@ac.id`, `x@kampus.ac.id.contoh.com`, dan `x@kampusac.id` ditolak, sedangkan `x@mhs.kampus.ac.id` diterima. Entri berupa domain terdaftar (`kampus.ac.id`) membatasi instalasi ke satu kampus.
 3. Institusi adalah domain terdaftar: `x@student.kampus.ac.id` dan `y@mhs.kampus.ac.id` sama-sama `kampus.ac.id`.
 4. Blokir mencocokkan host dan setiap akhirannya, dari `SAKALA_CAMPUS_EMAIL_BLOCKED_DOMAINS` atau tabel `institution_domains` yang diatur admin. Memblokir `alumni.kampus.ac.id` tidak memblokir `kampus.ac.id`. Blokir menolak permintaan dan konfirmasi baru; klaim yang sudah `verified` tetap sampai berakhir atau dicabut admin.
@@ -39,8 +39,8 @@ Semua di bawah `/api/v1/auth`, butuh sesi (`auth:web`), dan tanpa ID di path: se
 | Method | Path | Body | Jawaban sukses | Error |
 | --- | --- | --- | --- | --- |
 | `GET` | `institution-verification` | – | `200` status | – |
-| `POST` | `institution-verification` | `email` (string, wajib, maks 254) | `202` status | `422 CAMPUS_EMAIL_NOT_ELIGIBLE`, `422 CAMPUS_EMAIL_DOMAIN_BLOCKED`, `422 CAMPUS_VERIFICATION_FULL`, `429 CAMPUS_VERIFICATION_RATE_LIMITED` (dengan `retry_after_seconds`), `503 EMAIL_DELIVERY_UNAVAILABLE`, `503 CAMPUS_VERIFICATION_UNAVAILABLE`, `422` validasi `errors.email` |
-| `POST` | `institution-verification/confirm` | `code` (string 6 digit; spasi dibuang) | `200` status | `422 CAMPUS_VERIFICATION_CODE_INVALID`, `409 CAMPUS_EMAIL_TAKEN`, `422 CAMPUS_EMAIL_DOMAIN_BLOCKED`, `422 CAMPUS_VERIFICATION_FULL`, `503 CAMPUS_VERIFICATION_UNAVAILABLE`, `422` validasi `errors.code` |
+| `POST` | `institution-verification` | `email` (string, wajib, maks 254) | `202` status | `403 CAMPUS_VERIFICATION_ACCOUNT_UNVERIFIED`, `422 CAMPUS_EMAIL_NOT_ELIGIBLE`, `422 CAMPUS_EMAIL_DOMAIN_BLOCKED`, `422 CAMPUS_EMAIL_REVOKED`, `422 CAMPUS_VERIFICATION_FULL`, `429 CAMPUS_VERIFICATION_RATE_LIMITED` (dengan `retry_after_seconds`), `503 EMAIL_DELIVERY_UNAVAILABLE`, `503 CAMPUS_VERIFICATION_UNAVAILABLE`, `422` validasi `errors.email` |
+| `POST` | `institution-verification/confirm` | `code` (string 6 digit; spasi dibuang) | `200` status | `422 CAMPUS_VERIFICATION_CODE_INVALID`, `409 CAMPUS_EMAIL_TAKEN`, `422 CAMPUS_EMAIL_DOMAIN_BLOCKED`, `422 CAMPUS_EMAIL_REVOKED`, `422 CAMPUS_VERIFICATION_FULL`, `503 CAMPUS_VERIFICATION_UNAVAILABLE`, `422` validasi `errors.code` |
 | `DELETE` | `institution-verification` | – | `200` status | – |
 
 Semua jawaban sukses memakai bentuk status yang sama (`data`):
@@ -58,11 +58,22 @@ Semua jawaban sukses memakai bentuk status yang sama (`data`):
 
 Aturan tiap endpoint:
 
-- **Kirim kode** (`POST`). Penolakan terjadi sebelum apa pun disimpan atau dikirim. Kode berlaku 30 menit, disimpan sebagai HMAC-SHA256 berkunci `APP_KEY`, dan permintaan baru mengganti kode lama. Bila alamat sedang `verified` atau `grace` di akun lain, jawabannya tetap `202` dengan bentuk yang sama, klaim `pending` tetap dibuat tanpa kode, dan alamat itu menerima email pemberitahuan, bukan kode. Mengonfirmasinya selalu `CAMPUS_VERIFICATION_CODE_INVALID`. Email utama `.ac.id` tetap dikirimi kode.
+- **Kirim kode** (`POST`). Hanya untuk akun yang email akunnya sudah terverifikasi (`403 CAMPUS_VERIFICATION_ACCOUNT_UNVERIFIED`), supaya akun sekali pakai tidak bisa menghabiskan batas bersama. Penolakan terjadi sebelum apa pun disimpan atau dikirim. Kode berlaku 30 menit, disimpan sebagai HMAC-SHA256 berkunci `APP_KEY`, dan permintaan baru mengganti kode lama. Bila alamat sedang `verified` atau `grace` di akun lain, jawabannya tetap `202` dengan bentuk yang sama, klaim `pending` tetap dibuat tanpa kode, dan alamat itu menerima email pemberitahuan, bukan kode. Bila kotak surat itu sudah menerima 10 email hari ini dari semua akun, jawabannya juga `202` yang sama, klaim disimpan tanpa kode, dan tidak ada email yang dikirim. Mengonfirmasinya selalu `CAMPUS_VERIFICATION_CODE_INVALID`. Email utama `.ac.id` tetap dikirimi kode.
 - **Konfirmasi**. Satu jawaban untuk kode salah, kedaluwarsa, habis percobaan (5 per kode), dan tidak ada klaim `pending`. Percobaan salah tetap tercatat walaupun request gagal. Mengirim kode benar yang sama lagi setelah berhasil dijawab `200` dengan status sekarang, selama kode itu belum kedaluwarsa. `409 CAMPUS_EMAIL_TAKEN` hanya muncul bila akun lain mengonfirmasi alamat yang sama lebih dulu. Klaim aktif sebelumnya (ganti alamat atau perpanjangan) menjadi `released` di transaction yang sama, tanpa celah. Masa berlaku baru dihitung dari tanggal konfirmasi; API tidak membatasi kapan perpanjangan boleh dilakukan.
+- **Setelah dicabut admin**, akun itu tidak bisa meminta atau mengonfirmasi alamat kanonik yang sama (`422 CAMPUS_EMAIL_REVOKED`) sampai admin membukanya. Akun lain dan alamat lain tidak terpengaruh.
 - **Lepas** (`DELETE`). Klaim `verified` langsung masuk `grace` 30 hari; profil tetap berlaku dan alamat tetap dipegang, supaya satu email tidak bisa dipindah-pindah untuk melipatgandakan kuota. Kode yang menunggu dibuang. Melepas lagi tidak mengubah apa pun.
 
-Batas pengiriman email kode (`CampusCodeThrottle`), dihitung hanya saat email akan dikirim, termasuk email pemberitahuan alamat terpakai: 3 per jam per akun, 3 per 24 jam per alamat kanonik, 30 per jam per institusi, dan 200 per hari untuk seluruh instalasi. Semuanya bisa diubah lewat env.
+Batas pengiriman kode (`CampusCodeThrottle`). Batas yang menjawab `429 CAMPUS_VERIFICATION_RATE_LIMITED` dihitung per akun atau per kelompok besar, tidak pernah per alamat orang lain:
+
+| Batas | Default | Dihitung | Bila lewat |
+| --- | --- | --- | --- |
+| Per akun | 3 per jam | setiap permintaan yang lolos penolakan | `429` |
+| Per akun dan alamat (kanonik) | 3 per 24 jam | sama | `429` |
+| Per institusi | 30 per jam | hanya yang benar-benar mengirim email | `429`, dan admin diberi tahu sekali per jendela |
+| Total instalasi | 200 per 24 jam | sama | `429`, dan admin diberi tahu sekali per jendela |
+| Per kotak surat, semua akun | 10 per 24 jam | sama | `202` yang sama, tidak ada email |
+
+Batas per kotak surat sengaja tidak menjawab `429`. Dengan `429`, akun mana pun bisa mengunci pemilik alamat selama sehari dan sekaligus tahu bahwa alamat itu baru diminta orang lain. Dengan `202` yang sama, penanya tidak belajar apa pun, pemilik tetap bisa meminta kode lagi besoknya, dan kotak suratnya tidak dibanjiri. Harganya: pada hari kotak surat itu sedang dibanjiri, pemilik sungguhan juga tidak menerima kode; batas per institusi, syarat akun terverifikasi, dan notifikasi admin membuat banjir seperti itu mahal dan terlihat. Semua angka bisa diubah lewat env.
 
 `GET /api/v1/app/pilot-limits` memuat `campus_verification.enabled` dan `limit_profile.source` (`admin`, `institution`, atau `null`), supaya Console tahu kapan menampilkan tab Kampus dan dari mana profilnya.
 
@@ -79,7 +90,7 @@ Batas pengiriman email kode (`CampusCodeThrottle`), dihitung hanya saat email ak
 
 Profil yang terpasang tanpa sumber (ditulis langsung, di luar `AssignLimitProfileAction`) dianggap profil admin. Migrasi mengisi `admin` untuk semua workspace yang sudah punya profil. Setiap perubahan tercatat sebagai `workspace.limit_profile_changed` dengan `source`.
 
-Lima field dasar profil (`max_projects`, `max_active_containers`, `max_active_deployments`, `max_memory_mb`, `max_cpu_millis`) sekarang boleh `null`: nilainya mengikuti default tipe workspace, sama seperti workspace tanpa profil.
+Lima field dasar profil (`max_projects`, `max_active_containers`, `max_active_deployments`, `max_memory_mb`, `max_cpu_millis`) boleh `null` di database: nilainya mengikuti default tipe workspace, sama seperti workspace tanpa profil. Hanya profil kampus dari `institutions:install-campus-profile` yang memakainya. `POST admin/limit-profiles` tetap mewajibkan kelimanya, jadi kontrak admin tidak berubah; tetapi `LimitProfileResource` bisa menjawab `null` untuk profil kampus, dan Console perlu menampilkannya sebagai "ikuti akun biasa".
 
 ## Garis waktu dan penyapu
 
@@ -97,14 +108,16 @@ Proyek yang memakai database tetap berjalan setelah database dikunci; aplikasiny
 Semua di bawah `/api/v1/admin` (`can:admin`), `404` selama flag mati. Mutasi wajib `reason` dan tercatat di audit.
 
 - `GET institution-verifications`: klaim semua akun, terbaru dulu, dengan `search` (alamat atau domain), `status`, `domain`, `user_id`, dan `stale` (`true`: `expired` atau `revoked` lebih dari 90 hari, untuk meninjau database yang masih terkunci; tidak ada hapus otomatis).
-- `POST institution-verifications/{id}/revoke`: mencabut klaim `pending`, `verified`, atau `grace` tanpa tenggang. Profil kampus dilepas, pengguna menerima alasannya lewat email dan notifikasi. `409 INSTITUTION_VERIFICATION_NOT_ACTIVE` (dengan `status`) untuk klaim yang sudah berakhir.
+- `POST institution-verifications/{id}/revoke`: mencabut klaim `pending`, `verified`, atau `grace` tanpa tenggang. Profil kampus dilepas, pengguna menerima alasannya lewat email dan notifikasi. Di transaction yang sama, kode lain akun itu yang masih menunggu dibuang, dan klaim menyimpan HMAC-SHA256 (`APP_KEY`) alamat kanoniknya (`revoked_email_hash`, tidak pernah ditampilkan), sehingga akun itu tidak bisa mengklaim alamat yang sama lagi (`blocks_reclaim: true`). `409 INSTITUTION_VERIFICATION_NOT_ACTIVE` (dengan `status`) untuk klaim yang sudah berakhir.
+- `POST institution-verifications/{id}/allow-reclaim` (dengan `reason`): mengizinkan akun klaim yang dicabut memakai alamat itu lagi. Klaim tetap `revoked`, `blocks_reclaim` menjadi `false`, `reclaim_allowed_at` terisi, dan tercatat sebagai `institution_verification.reclaim_allowed`. `409 INSTITUTION_VERIFICATION_NOT_BLOCKING` bila klaim tidak sedang menahan alamatnya.
 - `GET institution-domains`, `POST institution-domains` (`domain`, `name`, `blocked`, `blocked_reason`; selalu `200`: domain yang sudah ada diubah di tempat, jadi aman dikirim ulang), `PATCH institution-domains/{id}` (`name`, `blocked`, `blocked_reason`). Membuka blokir mengosongkan alasannya.
 - `GET users/{id}` memuat `campus_verification`: klaim aktif, atau klaim terbaru.
-- Admin mendapat notifikasi in-app saat klaim aktif mencapai 80 % `SAKALA_CAMPUS_VERIFICATION_MAX_ACTIVE`, dan saat satu institusi mendapat 10 verifikasi baru dalam 24 jam.
+- Admin mendapat notifikasi in-app, paling banyak sekali per 24 jam untuk tiap jenis, saat klaim aktif mencapai atau melewati 80 % `SAKALA_CAMPUS_VERIFICATION_MAX_ACTIVE`, saat satu institusi mendapat 10 atau lebih verifikasi baru dalam 24 jam (perpanjangan dan ganti alamat, `is_renewal`, tidak dihitung), dan saat batas email kode per institusi atau total tercapai (sekali per jendela batas itu). Penanda "sudah diberi tahu" ada di cache (`Cache::add`).
+- `DELETE limit-profiles/{id}` untuk profil kampus dijawab `409 LIMIT_PROFILE_AUTOMATIC` (dengan `automatic_grant`): tanpa profil itu verifikasi menjawab `503`.
 
 ## Audit dan privasi
 
-Audit (`institution_verification.*`, subjek `institution_verification`) menyimpan ID akun, domain institusi, dan status, tidak pernah alamat email. Event: `requested` (dengan `address_in_use`), `verified` (dengan `renewal` dan `profile_applied`), `code_rejected` (percobaan kelima), `released`, `grace_started`, `reminded`, `expired`, `revoked`. Perubahan domain oleh admin tercatat sebagai `institution_domain.created` dan `institution_domain.updated`.
+Audit (`institution_verification.*`, subjek `institution_verification`) menyimpan ID akun, domain institusi, dan status, tidak pernah alamat email. Event: `requested` (dengan `delivery`: `code`, `in_use_notice`, atau `nothing`), `verified` (dengan `renewal` dan `profile_applied`), `code_rejected` (percobaan kelima), `released`, `grace_started`, `reminded`, `expired`, `revoked`, `reclaim_allowed` (dengan alasan admin). Perubahan domain oleh admin tercatat sebagai `institution_domain.created` dan `institution_domain.updated`.
 
 Alamat disimpan selama klaim `pending`, `verified`, atau `grace`, dan dikosongkan saat `expired`, `released`, atau `revoked`. Hash kode disimpan paling lama sampai masa berlaku kodenya lewat. Ekspor akun memuat klaim di `account.institution_verifications`, dan menghapus akun menghapus klaimnya lewat foreign key.
 
@@ -115,6 +128,8 @@ Alamat disimpan selama klaim `pending`, `verified`, atau `grace`, dan dikosongka
 | Satu alamat kanonik aktif di satu akun | partial unique `institution_verifications_active_email_unique` (`canonical_email WHERE status IN ('verified','grace')`); konfirmasi yang kalah dijawab `409 CAMPUS_EMAIL_TAKEN` | konfirmasi |
 | Satu klaim aktif per akun | partial unique `institution_verifications_active_user_unique` | konfirmasi (klaim lama dilepas dulu di transaction yang sama) |
 | Satu klaim `pending` per akun | partial unique `institution_verifications_pending_user_unique`, dan row lock akun | kirim kode |
+| Klaim `pending` yang sedang diperbarui tidak dihapus penyapu | kirim kode mengunci baris pending (`FOR UPDATE`); `DELETE` penyapu menunggu lalu memeriksa ulang `code_expires_at` | kirim kode, penyapu |
+| Akun yang dicabut tidak mengklaim alamat yang sama | `revoked_email_hash` tanpa `reclaim_allowed_at`, diperiksa saat kirim kode dan konfirmasi di bawah row lock akun; revoke membuang pending akun itu di transaction yang sama | revoke, kirim kode, konfirmasi |
 | Batas klaim aktif tidak terlewati | hitungan di bawah row lock profil kampus | konfirmasi |
 | Percobaan kode tidak hilang | percobaan salah di-commit, error dilempar setelah transaction | konfirmasi |
 | Penyapu idempoten | baca ulang di bawah row lock, kolom `reminded_*_days_at` dan status | penyapu |

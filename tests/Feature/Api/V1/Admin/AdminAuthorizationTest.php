@@ -83,6 +83,7 @@ function adminApiRoutes(): array
         'custom domains enable' => ['POST', "/api/v1/admin/custom-domains/{$domain->id}/enable"],
         'institution verifications index' => ['GET', '/api/v1/admin/institution-verifications'],
         'institution verifications revoke' => ['POST', "/api/v1/admin/institution-verifications/{$verification->id}/revoke"],
+        'institution verifications allow reclaim' => ['POST', "/api/v1/admin/institution-verifications/{$verification->id}/allow-reclaim"],
         'institution domains index' => ['GET', '/api/v1/admin/institution-domains'],
         'institution domains store' => ['POST', '/api/v1/admin/institution-domains'],
         'institution domains update' => ['PATCH', "/api/v1/admin/institution-domains/{$institutionDomain->id}"],

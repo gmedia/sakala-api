@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 use App\Actions\Institution\ConfirmCampusVerificationAction;
 use App\Actions\Institution\InstallCampusProfileAction;
+use App\Actions\Institution\RequestCampusVerificationAction;
+use App\Actions\Institution\SweepCampusVerificationsAction;
 use App\Enums\InstitutionVerificationStatus;
+use App\Enums\WorkspaceType;
 use App\Exceptions\Institution\CampusEmailTakenException;
 use App\Exceptions\Institution\CampusVerificationFullException;
 use App\Models\InstitutionVerification;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\Institution\CampusVerificationCode;
+use App\Services\Runtime\PilotRuntimeLimitService;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 
 beforeEach(function (): void {
@@ -85,4 +91,48 @@ test('the partial unique index refuses a second active claim of one address on P
 
     expect(fn () => InstitutionVerification::factory()->create(['canonical_email' => 'rani@kampus.ac.id']))
         ->toThrow(UniqueConstraintViolationException::class, 'institution_verifications_active_email_unique');
+});
+
+test('a new code request and the sweep at once: the sweep waits on the pending claim and then keeps it', function (): void {
+    $user = campusLockingPending('rani@kampus.ac.id');
+    $claim = InstitutionVerification::query()->where('user_id', $user->id)->sole();
+    // Stale: the old code expired more than a day ago, so the sweep would delete it.
+    $claim->forceFill(['code_expires_at' => now()->subHours(25)])->save();
+    $sweep = app(SweepCampusVerificationsAction::class);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => app(RequestCampusVerificationAction::class)->handle($user, 'rani@kampus.ac.id'),
+        fn () => $sweep->handle(),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('institution_verifications')
+        ->and($blocked->getMessage())->toContain('delete');
+
+    $sweep->handle();
+
+    expect(InstitutionVerification::query()->whereKey($claim->id)->exists())->toBeTrue()
+        ->and(InstitutionVerification::query()->whereKey($claim->id)->value('code_expires_at'))->not->toBeNull();
+});
+
+test('migrating down detaches campus profiles and fills null base fields with the personal defaults', function (): void {
+    config(['sakala.pilot_limits.max_active_containers_per_workspace' => 7]);
+    $user = campusLockingPending('rani@kampus.ac.id');
+    app(ConfirmCampusVerificationAction::class)->handle($user, CAMPUS_LOCKING_CODE);
+    $workspace = Workspace::query()->where('personal_user_id', $user->id)->sole();
+    $profileId = $workspace->limit_profile_id;
+    expect($profileId)->not->toBeNull();
+
+    $this->artisan('migrate:rollback', ['--step' => 1])->assertSuccessful();
+
+    $row = DB::table('limit_profiles')->where('id', $profileId)->first();
+    $defaults = app(PilotRuntimeLimitService::class)->limitsFor(new Workspace(['type' => WorkspaceType::Personal]));
+
+    expect(DB::table('workspaces')->where('id', $workspace->id)->value('limit_profile_id'))->toBeNull()
+        ->and((int) $row->max_active_containers)->toBe(7)
+        ->and((int) $row->max_projects)->toBe($defaults->max_projects)
+        ->and((int) $row->max_active_deployments)->toBe($defaults->max_active_deployments)
+        ->and((int) $row->max_memory_mb)->toBe($defaults->max_memory_mb)
+        ->and((int) $row->max_cpu_millis)->toBe($defaults->max_cpu_millis);
+
+    $this->artisan('migrate')->assertSuccessful();
 });

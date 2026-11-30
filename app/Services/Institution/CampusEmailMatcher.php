@@ -17,7 +17,8 @@ use Pdp\Domain;
  * (ADR-025), and which institution it belongs to.
  *
  * 1. Normalize: trim, lowercase, split at the last `@`, host to ASCII (IDNA);
- *    a trailing dot is refused.
+ *    a trailing dot is refused. The local part must be an ASCII dot-atom:
+ *    no quotes, comments, or non-ASCII, so one mailbox has one canonical form.
  * 2. Resolve the host with the ICANN section of the Public Suffix List
  *    (CustomDomainNameParser, the copy shipped with the API). The address is
  *    accepted when its public suffix, or its registrable domain, is one of
@@ -29,6 +30,9 @@ use Pdp\Domain;
  */
 final class CampusEmailMatcher
 {
+    /** RFC 5322 dot-atom in ASCII: atext characters, single dots between them, none at either end. */
+    private const DOT_ATOM_LOCAL_PART = "/^[a-z0-9!#$%&'*+\\/=?^_`{|}~-]+(?:\\.[a-z0-9!#$%&'*+\\/=?^_`{|}~-]+)*$/";
+
     public function __construct(
         private readonly CustomDomainNameParser $parser,
         private readonly CampusVerificationPolicy $policy,
@@ -50,7 +54,9 @@ final class CampusEmailMatcher
         $local = substr($address, 0, $at);
         $host = $this->toAscii(substr($address, $at + 1));
 
-        if ($host === null) {
+        // Quoted local parts, comments, and non-ASCII would give one mailbox
+        // several canonical forms (`"rani"@`, `rani(x)@`), so they are refused.
+        if ($host === null || preg_match(self::DOT_ATOM_LOCAL_PART, $local) !== 1) {
             throw new CampusEmailNotEligibleException;
         }
 

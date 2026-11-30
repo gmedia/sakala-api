@@ -30,6 +30,8 @@ final class InstitutionAudit
 
     public const REMINDED = 'institution_verification.reminded';
 
+    public const RECLAIM_ALLOWED = 'institution_verification.reclaim_allowed';
+
     /** @param  array<string, mixed>  $metadata */
     public static function record(?User $actor, string $action, InstitutionVerification $claim, array $metadata = []): void
     {

@@ -54,7 +54,16 @@ final class CampusVerificationPolicy
 
     public const DEFAULT_CODES_PER_USER_PER_HOUR = 3;
 
-    public const DEFAULT_CODES_PER_ADDRESS_PER_DAY = 3;
+    /** Code requests one account may make for one address (canonical) per 24 hours. */
+    public const DEFAULT_CODES_PER_USER_ADDRESS_PER_DAY = 3;
+
+    /**
+     * Emails one mailbox (canonical) may receive per 24 hours from every
+     * account together. Past it the request gets the same answer and nothing
+     * is sent, so nobody can lock the owner out or learn that the address was
+     * asked for.
+     */
+    public const DEFAULT_CODES_PER_ADDRESS_PER_DAY = 10;
 
     public const DEFAULT_CODES_PER_INSTITUTION_PER_HOUR = 30;
 
@@ -94,6 +103,11 @@ final class CampusVerificationPolicy
     public function codesPerUserPerHour(): int
     {
         return max(1, self::configuredOr('sakala.campus_verification.codes_per_user_per_hour', self::DEFAULT_CODES_PER_USER_PER_HOUR));
+    }
+
+    public function codesPerUserAddressPerDay(): int
+    {
+        return max(1, self::configuredOr('sakala.campus_verification.codes_per_user_address_per_day', self::DEFAULT_CODES_PER_USER_ADDRESS_PER_DAY));
     }
 
     public function codesPerAddressPerDay(): int

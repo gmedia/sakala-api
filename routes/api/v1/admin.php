@@ -89,6 +89,7 @@ Route::prefix('admin')->middleware(['auth:web', 'can:admin'])->group(function ()
     Route::middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::CAMPUS_VERIFICATION)->group(function (): void {
         Route::get('institution-verifications', [InstitutionVerificationController::class, 'index']);
         Route::post('institution-verifications/{verification}/revoke', [InstitutionVerificationController::class, 'revoke'])->whereUuid('verification');
+        Route::post('institution-verifications/{verification}/allow-reclaim', [InstitutionVerificationController::class, 'allowReclaim'])->whereUuid('verification');
         Route::get('institution-domains', [InstitutionDomainController::class, 'index']);
         Route::post('institution-domains', [InstitutionDomainController::class, 'store']);
         Route::patch('institution-domains/{institutionDomain}', [InstitutionDomainController::class, 'update'])->whereUuid('institutionDomain');

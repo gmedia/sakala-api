@@ -328,8 +328,12 @@ return [
         'blocked_domains' => env('SAKALA_CAMPUS_EMAIL_BLOCKED_DOMAINS', ''),
         // Code emails, so the feature cannot flood campus inboxes or use up
         // the email quota shared with password resets. Empty means the
-        // defaults in CampusVerificationPolicy (3, 3, 30, 200).
+        // defaults in CampusVerificationPolicy: 3 per account per hour, 3 per
+        // account and address per day, 10 per address per day from every
+        // account together (past it nothing is sent, the answer stays the
+        // same), 30 per institution per hour, 200 per day in total.
         'codes_per_user_per_hour' => env('SAKALA_CAMPUS_CODES_PER_USER_PER_HOUR'),
+        'codes_per_user_address_per_day' => env('SAKALA_CAMPUS_CODES_PER_USER_ADDRESS_PER_DAY'),
         'codes_per_address_per_day' => env('SAKALA_CAMPUS_CODES_PER_ADDRESS_PER_DAY'),
         'codes_per_institution_per_hour' => env('SAKALA_CAMPUS_CODES_PER_INSTITUTION_PER_HOUR'),
         'codes_per_day' => env('SAKALA_CAMPUS_CODES_PER_DAY'),

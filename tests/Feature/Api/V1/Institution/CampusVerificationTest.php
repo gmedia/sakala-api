@@ -436,7 +436,7 @@ test('admins are told once when active claims reach 80 percent', function (): vo
     Notification::assertSentToTimes($admin, UserAlertNotification::class, 1);
 });
 
-test('code emails are limited per account per hour and per address per day', function (): void {
+test('code requests are limited per account per hour', function (): void {
     $user = User::factory()->create();
 
     foreach (range(1, 3) as $i) {
@@ -449,15 +449,66 @@ test('code emails are limited per account per hour and per address per day', fun
         ->assertJsonStructure(['message', 'code', 'retry_after_seconds']);
     Notification::assertSentOnDemandTimes(CampusVerificationCodeNotification::class, 3);
 
-    // The same mailbox from other accounts, with and without +tag.
-    foreach (range(1, 3) as $i) {
-        campusRequest($this, User::factory()->create(), "target+{$i}@kampus.ac.id")->assertAccepted();
-    }
-
-    campusRequest($this, User::factory()->create(), 'target@kampus.ac.id')->assertTooManyRequests();
-
     $this->travel(61)->minutes();
     campusRequest($this, $user, 'a4@kampus.ac.id')->assertAccepted();
+});
+
+test('regression: other accounts cannot lock the owner of an address out, and the answer never says it was asked for', function (): void {
+    // Finding 1 of the review: three requests from strangers used to give the
+    // owner a 429 for 24 hours and told them the address had been asked for.
+    foreach (range(1, 3) as $i) {
+        campusRequest($this, User::factory()->create(), "rani+{$i}@kampus.ac.id")->assertAccepted();
+    }
+
+    $owner = User::factory()->create();
+    campusVerify($this, $owner, 'rani@kampus.ac.id');
+
+    // Each account gets 3 requests for one address per 24 hours.
+    $repeat = User::factory()->create();
+    foreach (range(1, 3) as $i) {
+        campusRequest($this, $repeat, 'budi@kampus.ac.id')->assertAccepted();
+    }
+    $this->travel(2)->hours();
+    campusRequest($this, $repeat, 'budi@kampus.ac.id')->assertTooManyRequests()->assertJsonPath('code', 'CAMPUS_VERIFICATION_RATE_LIMITED');
+});
+
+test('regression: past 10 emails a day a mailbox gets nothing more, with the same answer', function (): void {
+    foreach (range(1, 10) as $i) {
+        campusRequest($this, User::factory()->create(), "sari+{$i}@kampus.ac.id")->assertAccepted();
+    }
+    Notification::assertSentOnDemandTimes(CampusVerificationCodeNotification::class, 10);
+
+    $eleventh = User::factory()->create();
+    $silent = campusRequest($this, $eleventh, 'sari@kampus.ac.id')->assertAccepted();
+    $normal = campusRequest($this, User::factory()->create(), 'lain@kampus.ac.id')->assertAccepted();
+
+    expect(array_keys($silent->json('data.pending')))->toBe(array_keys($normal->json('data.pending')))
+        ->and($silent->json('data.status'))->toBe($normal->json('data.status'));
+    Notification::assertSentOnDemandTimes(CampusVerificationCodeNotification::class, 11);
+    Notification::assertSentOnDemand(CampusVerificationCodeNotification::class, fn ($n, $c, AnonymousNotifiable $to): bool => $to->routes['mail'] === 'lain@kampus.ac.id');
+
+    expect(InstitutionVerification::query()->where('user_id', $eleventh->id)->sole()->code_hash)->toBeNull();
+    campusConfirm($this, $eleventh, '123456')->assertUnprocessable()->assertJsonPath('code', 'CAMPUS_VERIFICATION_CODE_INVALID');
+    expect(AuditEvent::query()->where('action', 'institution_verification.requested')->latest('id')->skip(1)->first()->metadata['delivery'])->toBe('nothing');
+});
+
+test('regression: the shared limits need a verified account and tell admins once when reached', function (): void {
+    config(['sakala.campus_verification.codes_per_institution_per_hour' => 2]);
+    $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+    campusRequest($this, User::factory()->unverified()->create(), 'a@kampus.ac.id')
+        ->assertForbidden()->assertJsonPath('code', 'CAMPUS_VERIFICATION_ACCOUNT_UNVERIFIED');
+    Notification::assertNothingSent();
+
+    campusRequest($this, User::factory()->create(), 'a@kampus.ac.id')->assertAccepted();
+    campusRequest($this, User::factory()->create(), 'b@kampus.ac.id')->assertAccepted();
+    campusRequest($this, User::factory()->create(), 'c@kampus.ac.id')->assertTooManyRequests();
+    campusRequest($this, User::factory()->create(), 'd@kampus.ac.id')->assertTooManyRequests();
+    // Another campus is not affected.
+    campusRequest($this, User::factory()->create(), 'a@kampus2.ac.id')->assertAccepted();
+
+    Notification::assertSentToTimes($admin, UserAlertNotification::class, 1);
+    Notification::assertSentTo($admin, UserAlertNotification::class, fn (UserAlertNotification $n): bool => $n->title === 'Batas email kode kampus tercapai' && str_contains($n->message, 'kampus.ac.id'));
 });
 
 test('nothing is sent while the campus profile is not installed or email is off', function (): void {
@@ -811,4 +862,150 @@ test('a null base field of a profile follows the default of the workspace type',
         ->and($limits->limitsFor($team->refresh()))
         ->max_projects->toBe($teamDefault->max_projects)
         ->max_active_deployments->toBe($teamDefault->max_active_deployments);
+});
+
+// ─── Regressions from the review of PR #222 ──────────────────────────────────
+
+test('regression: a revoked account cannot claim the same address again until an admin allows it', function (): void {
+    $admin = User::factory()->create(['role' => UserRole::Admin]);
+    $user = User::factory()->create();
+    campusVerify($this, $user, 'rani@kampus.ac.id');
+    // A renewal asked before the revoke.
+    campusRequest($this, $user, 'rani@kampus.ac.id')->assertAccepted();
+    $renewalCode = campusCodeFor('rani@kampus.ac.id');
+    $claim = InstitutionVerification::query()->where('user_id', $user->id)->active()->sole();
+
+    $this->actingAs($admin, 'web')->postJson("/api/v1/admin/institution-verifications/{$claim->id}/revoke", ['reason' => 'dipakai bergantian'])
+        ->assertOk()
+        ->assertJsonPath('data.blocks_reclaim', true)
+        ->assertJsonPath('data.reclaim_allowed_at', null);
+
+    // (B) the pending renewal is gone with the revoke.
+    expect(InstitutionVerification::query()->where('user_id', $user->id)->where('status', 'pending')->exists())->toBeFalse();
+    campusConfirm($this, $user, $renewalCode)->assertUnprocessable()->assertJsonPath('code', 'CAMPUS_VERIFICATION_CODE_INVALID');
+
+    // (A) the same mailbox, also with +tag or other case, is refused for this account only.
+    campusRequest($this, $user, 'Rani+lagi@kampus.ac.id')->assertUnprocessable()->assertJsonPath('code', 'CAMPUS_EMAIL_REVOKED');
+    campusRequest($this, $user, 'budi@kampus.ac.id')->assertAccepted();
+    campusVerify($this, User::factory()->create(), 'rani@kampus.ac.id');
+
+    // No new copy of the address is kept on the revoked claim.
+    $revoked = $claim->refresh();
+    expect($revoked->email)->toBeNull()
+        ->and($revoked->canonical_email)->toBeNull()
+        ->and($revoked->revoked_email_hash)->toHaveLength(64)
+        ->and($revoked->toArray())->not->toHaveKey('revoked_email_hash');
+
+    $this->actingAs($admin, 'web')->postJson("/api/v1/admin/institution-verifications/{$claim->id}/allow-reclaim", [])
+        ->assertUnprocessable()->assertJsonValidationErrors('reason');
+    $this->actingAs($admin, 'web')->postJson("/api/v1/admin/institution-verifications/{$claim->id}/allow-reclaim", ['reason' => 'sudah dijelaskan'])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'revoked')
+        ->assertJsonPath('data.blocks_reclaim', false);
+    $this->actingAs($admin, 'web')->postJson("/api/v1/admin/institution-verifications/{$claim->id}/allow-reclaim", ['reason' => 'lagi'])
+        ->assertConflict()->assertJsonPath('code', 'INSTITUTION_VERIFICATION_NOT_BLOCKING');
+
+    expect(AuditEvent::query()->where('action', 'institution_verification.reclaim_allowed')->sole()->metadata['reason'])->toBe('sudah dijelaskan');
+
+    // The address is held by the other account now, so this one gets the usual 202 without a code.
+    $this->travel(61)->minutes();
+    campusRequest($this, $user, 'rani@kampus.ac.id')->assertAccepted();
+});
+
+test('regression: a revoked pending claim blocks its address for the account too', function (): void {
+    $admin = User::factory()->create(['role' => UserRole::Admin]);
+    $user = User::factory()->create();
+    campusRequest($this, $user, 'rani@kampus.ac.id')->assertAccepted();
+    $claim = InstitutionVerification::query()->sole();
+
+    $this->actingAs($admin, 'web')->postJson("/api/v1/admin/institution-verifications/{$claim->id}/revoke", ['reason' => 'spam'])->assertOk();
+
+    campusRequest($this, $user, 'rani@kampus.ac.id')->assertUnprocessable()->assertJsonPath('code', 'CAMPUS_EMAIL_REVOKED');
+});
+
+test('regression: quoted local parts, comments, and non-ASCII are refused, so one mailbox has one canonical form', function (string $email, ?string $code): void {
+    $holder = User::factory()->create();
+    campusVerify($this, $holder, 'rani@kampus.ac.id');
+
+    $response = campusRequest($this, User::factory()->create(), $email)->assertUnprocessable();
+
+    // Dots in the wrong place never pass the email rule; the rest reach the matcher.
+    $code === null ? $response->assertJsonValidationErrors('email') : $response->assertJsonPath('code', $code);
+    expect(InstitutionVerification::query()->active()->count())->toBe(1)
+        ->and(InstitutionVerification::query()->where('status', 'pending')->count())->toBe(0);
+})->with([
+    'quoted' => ['"rani"@kampus.ac.id', 'CAMPUS_EMAIL_NOT_ELIGIBLE'],
+    'quoted with spaces' => ['"r a n i"@kampus.ac.id', 'CAMPUS_EMAIL_NOT_ELIGIBLE'],
+    'comment' => ['rani(c)@kampus.ac.id', 'CAMPUS_EMAIL_NOT_ELIGIBLE'],
+    'non-ASCII' => ['ranï@kampus.ac.id', 'CAMPUS_EMAIL_NOT_ELIGIBLE'],
+    'double dot' => ['ra..ni@kampus.ac.id', null],
+    'leading dot' => ['.rani@kampus.ac.id', null],
+]);
+
+test('regression: the spike notice counts only new verifications and fires once per window', function (): void {
+    $admin = User::factory()->create(['role' => UserRole::Admin]);
+    $isSpike = fn (UserAlertNotification $n): bool => $n->title === 'Lonjakan verifikasi kampus';
+    $users = User::factory()->count(9)->create();
+
+    foreach ($users as $i => $user) {
+        campusVerify($this, $user, "m{$i}@kampus.ac.id");
+    }
+
+    // Renewals and changes of address do not count.
+    campusVerify($this, $users[0], 'm0@kampus.ac.id');
+    campusVerify($this, $users[1], 'baru1@kampus.ac.id');
+    $this->travel(61)->minutes();
+    campusVerify($this, $users[2], 'm2@kampus.ac.id');
+    Notification::assertNotSentTo($admin, UserAlertNotification::class, $isSpike);
+    expect(InstitutionVerification::query()->where('is_renewal', true)->count())->toBe(3);
+
+    // The tenth and eleventh new ones: one notice, not two.
+    campusVerify($this, User::factory()->create(), 'm10@kampus.ac.id');
+    campusVerify($this, User::factory()->create(), 'm11@kampus.ac.id');
+
+    Notification::assertSentToTimes($admin, UserAlertNotification::class, 1);
+    Notification::assertSentTo($admin, UserAlertNotification::class, $isSpike);
+});
+
+test('regression: the capacity notice fires at or above 80 percent, once per window', function (): void {
+    config(['sakala.campus_verification.max_active' => 5]);
+    $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+    // 3 of 5 already active when the threshold (4) is first passed by a jump.
+    InstitutionVerification::factory()->count(4)->create();
+    campusVerify($this, User::factory()->create(), 'a@kampus9.ac.id');
+
+    Notification::assertSentToTimes($admin, UserAlertNotification::class, 1);
+});
+
+test('regression: the admin API cannot delete the campus profile', function (): void {
+    $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+    $this->actingAs($admin, 'web')->deleteJson("/api/v1/admin/limit-profiles/{$this->campusProfile->id}", ['reason' => 'bersih-bersih'])
+        ->assertConflict()
+        ->assertJsonPath('code', 'LIMIT_PROFILE_AUTOMATIC')
+        ->assertJsonPath('automatic_grant', 'campus_email');
+
+    expect(LimitProfile::query()->whereKey($this->campusProfile->id)->exists())->toBeTrue();
+});
+
+test('regression: the admin create endpoint still requires the five base fields while the flag is off', function (): void {
+    config(['sakala.campus_verification.enabled' => false]);
+    $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+    $this->actingAs($admin, 'web')->postJson('/api/v1/admin/limit-profiles', ['name' => 'Tanpa dasar', 'reason' => 'x'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['max_projects', 'max_active_containers', 'max_active_deployments', 'max_memory_mb', 'max_cpu_millis']);
+});
+
+test('regression: asking for a new code keeps a pending claim whose old code went stale', function (): void {
+    $user = User::factory()->create();
+    campusRequest($this, $user, 'a@kampus.ac.id')->assertAccepted();
+    $this->travel(25)->hours();
+
+    campusRequest($this, $user, 'a@kampus.ac.id')->assertAccepted();
+    $this->artisan('institutions:sweep-verifications')->assertSuccessful();
+
+    expect(InstitutionVerification::query()->where('user_id', $user->id)->where('status', 'pending')->exists())->toBeTrue();
+    campusConfirm($this, $user, campusCodeFor('a@kampus.ac.id'))->assertOk();
 });

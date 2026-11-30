@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceType;
+use App\Models\Workspace;
+use App\Services\Runtime\PilotRuntimeLimitService;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +33,8 @@ return new class extends Migration
 
     public function up(): void
     {
+        $this->limitLockWaits();
+
         Schema::create('institution_domains', function (Blueprint $table): void {
             $table->uuid('id')->primary();
             // A host or host suffix, lowercase ASCII: `kampus.ac.id`, `alumni.kampus.ac.id`.
@@ -59,6 +64,14 @@ return new class extends Migration
             $table->timestampTz('grace_ends_at')->nullable();
             $table->timestampTz('ended_at')->nullable();
             $table->string('revoked_reason', 500)->nullable();
+            // HMAC-SHA256 (APP_KEY) of the canonical address of a revoked claim: the
+            // account cannot claim that address again until an admin lifts it
+            // (`reclaim_allowed_at`). Never the address itself.
+            $table->string('revoked_email_hash', 64)->nullable();
+            $table->timestampTz('reclaim_allowed_at')->nullable();
+            // Confirmed while the account already held an active claim (renewal or
+            // change of address); left out of the new-verifications count.
+            $table->boolean('is_renewal')->default(false);
             $table->timestampTz('reminded_30_days_at')->nullable();
             $table->timestampTz('reminded_7_days_at')->nullable();
             $table->timestampsTz();
@@ -99,21 +112,22 @@ return new class extends Migration
 
     public function down(): void
     {
+        $this->limitLockWaits();
+
+        // A profile only a verification attached goes with the feature.
+        DB::table('workspaces')->where('limit_profile_source', 'institution')->update(['limit_profile_id' => null]);
+
         Schema::table('workspaces', function (Blueprint $table): void {
             $table->dropColumn('limit_profile_source');
         });
 
-        // A null base field followed the personal default; write that value back.
-        $defaults = [
-            'max_projects' => (int) config('sakala.pilot_limits.max_projects_per_user', 3),
-            'max_active_containers' => (int) config('sakala.pilot_limits.max_projects_per_user', 3),
-            'max_active_deployments' => (int) config('sakala.pilot_limits.max_active_deployments_per_user', 2),
-            'max_memory_mb' => (int) config('sakala.pilot_limits.resources.max_memory_mb', 512),
-            'max_cpu_millis' => (int) config('sakala.pilot_limits.resources.max_cpu_millis', 1000),
-        ];
+        // A null base field followed the default of the workspace type; the campus
+        // profile, the only one with nulls, is on personal workspaces, so write
+        // back the personal defaults from the same place that computed them.
+        $defaults = app(PilotRuntimeLimitService::class)->limitsFor(new Workspace(['type' => WorkspaceType::Personal]));
 
-        foreach ($defaults as $field => $value) {
-            DB::table('limit_profiles')->whereNull($field)->update([$field => max(1, $value)]);
+        foreach (self::BASE_FIELDS as $field) {
+            DB::table('limit_profiles')->whereNull($field)->update([$field => max(1, $defaults->{$field})]);
         }
 
         Schema::table('limit_profiles', function (Blueprint $table): void {
@@ -130,5 +144,18 @@ return new class extends Migration
         DB::statement('DROP INDEX IF EXISTS institution_verifications_active_email_unique');
         Schema::dropIfExists('institution_verifications');
         Schema::dropIfExists('institution_domains');
+    }
+
+    /**
+     * On PostgreSQL, gives up after 5 seconds instead of queueing every
+     * request behind a long transaction on limit_profiles or workspaces.
+     * Laravel runs a PostgreSQL migration in a transaction, so SET LOCAL ends
+     * with it.
+     */
+    private function limitLockWaits(): void
+    {
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement("SET LOCAL lock_timeout = '5s'");
+        }
     }
 };

@@ -6,6 +6,7 @@ namespace App\Actions\Institution;
 
 use App\Enums\InstitutionVerificationStatus;
 use App\Exceptions\Institution\CampusEmailDomainBlockedException;
+use App\Exceptions\Institution\CampusEmailRevokedException;
 use App\Exceptions\Institution\CampusEmailTakenException;
 use App\Exceptions\Institution\CampusVerificationCodeInvalidException;
 use App\Exceptions\Institution\CampusVerificationFullException;
@@ -66,6 +67,7 @@ final class ConfirmCampusVerificationAction
      * @throws CampusVerificationFullException
      * @throws CampusEmailTakenException
      * @throws CampusEmailDomainBlockedException
+     * @throws CampusEmailRevokedException
      * @throws CampusVerificationUnavailableException
      */
     public function handle(User $user, string $code): void
@@ -126,6 +128,12 @@ final class ConfirmCampusVerificationAction
             throw new CampusEmailDomainBlockedException;
         }
 
+        // Revoking deletes the account's pending claim; this covers a claim
+        // that reached here another way.
+        if (InstitutionVerification::reclaimBlocked($user->id, $this->codes->emailHash((string) $claim->canonical_email))) {
+            throw new CampusEmailRevokedException;
+        }
+
         if ($this->heldElsewhere($claim)) {
             return self::TAKEN;
         }
@@ -158,6 +166,7 @@ final class ConfirmCampusVerificationAction
             'verified_at' => $now,
             'verified_until' => $this->policy->verifiedUntil($now),
             'grace_ends_at' => null,
+            'is_renewal' => $previous !== null,
             'reminded_30_days_at' => null,
             'reminded_7_days_at' => null,
         ])->save();

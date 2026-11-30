@@ -9,7 +9,7 @@ use RuntimeException;
 /**
  * The 6-digit code that proves a mailbox (ADR-025). Only its HMAC-SHA256,
  * keyed with the application key, is stored; checking compares in constant
- * time.
+ * time. The same key hashes the address of a revoked claim.
  */
 final class CampusVerificationCode
 {
@@ -23,6 +23,15 @@ final class CampusVerificationCode
     public function hash(string $code): string
     {
         return hash_hmac('sha256', $code, $this->key());
+    }
+
+    /**
+     * HMAC-SHA256 of a canonical address, for remembering a revoked address
+     * per account without storing it.
+     */
+    public function emailHash(string $canonical): string
+    {
+        return hash_hmac('sha256', 'campus-email:'.$canonical, $this->key());
     }
 
     public function matches(string $code, ?string $hash): bool

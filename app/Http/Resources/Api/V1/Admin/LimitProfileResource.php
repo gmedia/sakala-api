@@ -28,7 +28,11 @@ final class LimitProfileResource extends JsonResource
              * `null`. Set only by `institutions:install-campus-profile`, never through this API.
              */
             'automatic_grant' => $profile->automatic_grant?->value,
-            /** `null` follows the default of the workspace's type, as without a profile; so do the next four fields. */
+            /**
+             * Always set on profiles created through this API. `null` only on the campus profile from
+             * `institutions:install-campus-profile` (ADR-025): it then follows the default of the workspace's type, as
+             * without a profile. The same holds for the next four fields.
+             */
             'max_projects' => $profile->max_projects,
             /** Projects that serve or are being deployed at once. */
             'max_active_containers' => $profile->max_active_containers,

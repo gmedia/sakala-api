@@ -121,17 +121,12 @@ test('admins create, read, update, and list limit profiles', function (): void {
         ->and(AuditEvent::query()->where('action', 'limit_profile.created')->sole()->subject_id)->toBe($id);
 });
 
-test('limit profile validation rejects duplicates, missing names, and out-of-range values', function (): void {
+test('limit profile validation rejects duplicates, missing fields, and out-of-range values', function (): void {
     $existing = LimitProfile::factory()->create(['name' => 'Pilot']);
 
     $this->actingAs($this->admin, 'web')->postJson('/api/v1/admin/limit-profiles', [
-        'name' => 'Pilot', 'max_projects' => 0, 'max_memory_mb' => 10, 'reason' => 'x',
-    ])->assertUnprocessable()
-        ->assertJsonValidationErrors(['name', 'max_projects', 'max_memory_mb'])
-        ->assertJsonMissingValidationErrors(['max_active_containers']);
-
-    $this->actingAs($this->admin, 'web')->postJson('/api/v1/admin/limit-profiles', ['reason' => 'x'])
-        ->assertUnprocessable()->assertJsonValidationErrors(['name']);
+        'name' => 'Pilot', 'max_projects' => 0, 'reason' => 'x',
+    ])->assertUnprocessable()->assertJsonValidationErrors(['name', 'max_projects', 'max_active_containers', 'max_memory_mb']);
 
     $this->actingAs($this->admin, 'web')
         ->patchJson("/api/v1/admin/limit-profiles/{$existing->id}", ['name' => 'Pilot', 'reason' => 'sama'])

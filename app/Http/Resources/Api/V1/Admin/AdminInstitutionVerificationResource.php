@@ -52,6 +52,13 @@ final class AdminInstitutionVerificationResource extends JsonResource
             'grace_ends_at' => $claim->grace_ends_at?->toAtomString(),
             'ended_at' => $claim->ended_at?->toAtomString(),
             'revoked_reason' => $claim->revoked_reason,
+            /**
+             * True for a revoked claim whose account cannot claim the same address again until an admin allows it
+             * (`POST .../allow-reclaim`).
+             */
+            'blocks_reclaim' => $claim->blocksReclaim(),
+            /** When an admin let the account claim the revoked address again. */
+            'reclaim_allowed_at' => $claim->reclaim_allowed_at?->toAtomString(),
             'created_at' => $claim->created_at?->toAtomString(),
         ];
     }

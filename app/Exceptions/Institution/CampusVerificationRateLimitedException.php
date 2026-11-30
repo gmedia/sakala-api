@@ -13,10 +13,15 @@ final class CampusVerificationRateLimitedException extends InstitutionVerificati
 
     public const CONTEXT = ['retry_after_seconds' => 'integer'];
 
-    public const DESCRIPTION = 'Too many code emails: 3 per hour per account, 3 per 24 hours per address, 30 per hour per institution, or 200 per day in total (configurable). `retry_after_seconds` says when the next one is allowed. Nothing was sent.';
+    public const DESCRIPTION = 'Too many code requests: 3 per hour per account, 3 per 24 hours per account and address, 30 code emails per hour per institution, or 200 per day in total (configurable). Never answered because of what other accounts asked for one address. `retry_after_seconds` says when the next one is allowed. Nothing was sent.';
 
+    /**
+     * @param  list<array{scope: 'institution'|'total', institution: string|null, limit: int, window_seconds: int}>  $sharedLimitsReached
+     *                                                                                                                                     Shared limits that refused the request, for the admin notice; never part of the response.
+     */
     public function __construct(
         public readonly int $retryAfterSeconds,
+        public readonly array $sharedLimitsReached = [],
     ) {
         $minutes = max(1, (int) ceil($retryAfterSeconds / 60));
 
