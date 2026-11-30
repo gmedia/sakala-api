@@ -8,7 +8,6 @@ use App\Enums\NotificationCategory;
 use App\Enums\WorkspaceInvitationStatus;
 use App\Enums\WorkspaceRole;
 use App\Exceptions\Workspace\AlreadyWorkspaceMemberException;
-use App\Exceptions\Workspace\WorkspaceIsPersonalException;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
@@ -37,9 +36,7 @@ final class InviteToWorkspaceAction
 
     public function handle(User $actor, Workspace $workspace, string $email, WorkspaceRole $role): WorkspaceInvitation
     {
-        if ($workspace->isPersonal()) {
-            throw new WorkspaceIsPersonalException;
-        }
+        WorkspaceOwnership::ensureTeam($workspace);
 
         $email = Str::lower(trim($email));
         $token = Str::random(64);

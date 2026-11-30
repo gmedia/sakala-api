@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\GitHub;
 
 use App\Exceptions\GitHub\GithubRateLimitedException;
+use GuzzleHttp\Psr7\Header;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -12,6 +13,8 @@ use Illuminate\Support\Facades\Http;
 final class GithubAPIClient
 {
     private const BASE_URL = 'https://api.github.com';
+
+    private const NEXT_RELATION = 'next';
 
     private function request(?string $accessToken = null): PendingRequest
     {
@@ -50,11 +53,20 @@ final class GithubAPIClient
         return $response;
     }
 
+    /**
+     * Whether the `Link` header (RFC 8288) has an entry whose `rel` is
+     * `next`, read per entry rather than anywhere in the header.
+     */
     public function hasNextPage(Response $response): bool
     {
-        return str_contains(
-            $response->header('Link'),
-            'rel="next"',
-        );
+        foreach (Header::parse($response->header('Link')) as $link) {
+            $relations = preg_split('/\s+/', strtolower(trim((string) ($link['rel'] ?? ''))));
+
+            if (in_array(self::NEXT_RELATION, $relations ?: [], true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

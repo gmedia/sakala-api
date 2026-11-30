@@ -60,6 +60,14 @@ return [
         // verification (ADR-025). Code emails have their own limits in
         // campus_verification.
         'campus_verification' => (int) env('SAKALA_CAMPUS_VERIFICATION_RATE_LIMIT', 10),
+        // Per minute per user: joining a class through its link (ADR-026),
+        // so a link cannot be guessed by trying tokens.
+        'classroom_join' => (int) env('SAKALA_CLASSROOM_JOIN_RATE_LIMIT', 10),
+        // Per minute per IP: reading a class link without a session (ADR-026).
+        'classroom_invite' => (int) env('SAKALA_CLASSROOM_INVITE_RATE_LIMIT', 60),
+        // Per minute per user: checking or importing a CSV roster and
+        // resending an invitation (ADR-026).
+        'classroom_roster' => (int) env('SAKALA_CLASSROOM_ROSTER_RATE_LIMIT', 10),
     ],
 
     // Current versions of the published documents, stored per user on acceptance.
@@ -337,6 +345,27 @@ return [
         'codes_per_address_per_day' => env('SAKALA_CAMPUS_CODES_PER_ADDRESS_PER_DAY'),
         'codes_per_institution_per_hour' => env('SAKALA_CAMPUS_CODES_PER_INSTITUTION_PER_HOUR'),
         'codes_per_day' => env('SAKALA_CAMPUS_CODES_PER_DAY'),
+    ],
+
+    // Sakala Learn (ADR-026): classes on a team workspace whose limit profile
+    // allows them, and one class seat workspace per participant. Off by
+    // default; while off the endpoints answer 404.
+    'learn' => [
+        'enabled' => (bool) env('SAKALA_LEARN_ENABLED', false),
+        // Classes a team may hold when its profile leaves `max_classrooms`
+        // null. Empty means ClassroomRules::DEFAULT_MAX_CLASSROOMS (0): hosts
+        // are opened one by one through limit profiles.
+        'default_max_classrooms' => env('SAKALA_CLASSROOM_DEFAULT_MAX_COUNT'),
+        // Participants per class when the host profile leaves
+        // `max_classroom_participants` null. Empty means
+        // ClassroomRules::DEFAULT_MAX_PARTICIPANTS.
+        'default_max_participants' => env('SAKALA_CLASSROOM_DEFAULT_MAX_PARTICIPANTS'),
+        // Daily limits on class invitation emails (ClassroomInviteThrottle),
+        // apart from the quota password resets share. Empty means the
+        // ClassroomRules::DEFAULT_INVITATION_EMAILS_* values (300, 200, 3).
+        'invitation_emails_per_day' => env('SAKALA_CLASSROOM_INVITE_EMAILS_PER_DAY'),
+        'invitation_emails_per_class_per_day' => env('SAKALA_CLASSROOM_INVITE_EMAILS_PER_CLASS_PER_DAY'),
+        'invitation_emails_per_address_per_day' => env('SAKALA_CLASSROOM_INVITE_EMAILS_PER_ADDRESS_PER_DAY'),
     ],
 
     'workspaces' => [

@@ -1,0 +1,197 @@
+{
+	"description": "Repository addresses and how they are read. Shared contract between sakala-api (tests/Fixtures/contracts/github-repository-urls.json) and sakala-console (src/lib/features/projects/validation/github-repository-urls.fixture.json): keep both files identical. Accepted inputs become `url` (canonical, the case kept as typed), `full_name`, and `branch` (only from a tree/<branch> page, else null). Rejected inputs name a `reason`; each side words its own message.",
+	"accepted": [
+		{
+			"input": "https://github.com/owner/repo",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "https://github.com/owner/repo/",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "github.com/owner/repo",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "www.github.com/owner/repo",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "https://www.github.com/owner/repo",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "http://github.com/owner/repo",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "HTTPS://GitHub.com/owner/repo",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "https://github.com:443/owner/repo",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "https://github.com/owner/repo.git",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "https://github.com/owner-name-with-39-characters-in-it-xxx/repo",
+			"url": "https://github.com/owner-name-with-39-characters-in-it-xxx/repo",
+			"full_name": "owner-name-with-39-characters-in-it-xxx/repo",
+			"branch": null
+		},
+		{
+			"input": "https://github.com/owner/repo/tree/main",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": "main"
+		},
+		{
+			"input": "https://github.com/owner/repo/tree/feat/login",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": "feat/login"
+		},
+		{
+			"input": "https://github.com/owner/repo/tree/release%2F1.0",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": "release/1.0"
+		},
+		{
+			"input": "https://github.com/owner/repo/tree/main/",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": "main"
+		},
+		{
+			"input": "https://github.com/owner/repo/tree/",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "https://github.com/owner/repo/tree/bad..name",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "https://github.com/owner/repo/blob/main/README.md",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "https://github.com/owner/repo/issues/12",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "https://github.com/owner/repo?tab=readme-ov-file#readme",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "git@github.com:owner/repo.git",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "ssh://git@github.com/owner/repo.git",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "owner/repo",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "owner/repo.git",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "  https://github.com/owner/repo  ",
+			"url": "https://github.com/owner/repo",
+			"full_name": "owner/repo",
+			"branch": null
+		},
+		{
+			"input": "github.com/GMedia/Sakala-Console/",
+			"url": "https://github.com/GMedia/Sakala-Console",
+			"full_name": "GMedia/Sakala-Console",
+			"branch": null
+		},
+		{
+			"input": "https://github.com/my-org/my_repo.v2",
+			"url": "https://github.com/my-org/my_repo.v2",
+			"full_name": "my-org/my_repo.v2",
+			"branch": null
+		},
+		{
+			"input": "https://github.com/a/./b/../repo",
+			"url": "https://github.com/a/repo",
+			"full_name": "a/repo",
+			"branch": null
+		}
+	],
+	"rejected": [
+		{ "input": "", "reason": "required" },
+		{ "input": "   ", "reason": "required" },
+		{ "input": "https://gitlab.com/owner/repo", "reason": "not_github" },
+		{ "input": "https://github.www.com/owner/repo", "reason": "not_github" },
+		{ "input": "https://github.com.evil.test/owner/repo", "reason": "not_github" },
+		{ "input": "http://app.sakala.test:5173/projects/01a0cd45", "reason": "not_github" },
+		{ "input": "owner", "reason": "not_github" },
+		{ "input": "https://github.com/owner", "reason": "missing_repository" },
+		{ "input": "github.com", "reason": "missing_repository" },
+		{ "input": "https://github.com/owner/..", "reason": "missing_repository" },
+		{ "input": "https://github.com/owner/my repo", "reason": "unreadable" },
+		{ "input": "https://github.com/owner/...", "reason": "unreadable" },
+		{ "input": "https://github.com/owner/.git", "reason": "unreadable" },
+		{ "input": "https://github.com/-owner/repo", "reason": "unreadable" },
+		{ "input": "https://github.com/owner_name/repo", "reason": "unreadable" },
+		{
+			"input": "https://github.com/owner-name-with-forty-characters-in-it-x/repo",
+			"reason": "unreadable"
+		},
+		{ "input": "https://github.com/owner/re$po", "reason": "unreadable" },
+		{ "input": "https://github.com:8080/owner/repo", "reason": "unreadable" },
+		{ "input": "ftp://github.com/owner/repo", "reason": "unreadable" },
+		{ "input": "not a url", "reason": "unreadable" },
+		{ "input": "https://user:secret@github.com/owner/repo", "reason": "credentials" },
+		{
+			"input": "https://x-access-token:ghp_example@github.com/owner/repo.git",
+			"reason": "credentials"
+		}
+	]
+}

@@ -122,7 +122,8 @@ test('migrating down detaches campus profiles and fills null base fields with th
     $profileId = $workspace->limit_profile_id;
     expect($profileId)->not->toBeNull();
 
-    $this->artisan('migrate:rollback', ['--step' => 1])->assertSuccessful();
+    // By path, so later migrations stay in place.
+    $this->artisan('migrate:rollback', ['--path' => 'database/migrations/2026_11_30_000001_create_institution_verifications_tables.php'])->assertSuccessful();
 
     $row = DB::table('limit_profiles')->where('id', $profileId)->first();
     $defaults = app(PilotRuntimeLimitService::class)->limitsFor(new Workspace(['type' => WorkspaceType::Personal]));

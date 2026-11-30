@@ -54,6 +54,52 @@ Alasan diambil dari `--reason` (maks. 500 karakter). Bila tidak diberikan dan pe
 
 Dengan Sail, ganti `php artisan` dengan `./vendor/bin/sail artisan`. Di server, jalankan lewat container API, misalnya `docker compose exec api php artisan user:admin ...`.
 
+### Output JSON
+
+Untuk skrip (installer self-host, otomasi), tambahkan `--json`. Perintah lalu mencetak **tepat satu baris JSON** ke stdout, diakhiri satu newline, tanpa teks lain di stdout. Dengan `--json` perintah tidak pernah bertanya: alasan diambil dari `--reason` (atau kosong, seperti run non-interaktif), dan akun baru wajib memakai `--generate-password`. Ini kontrak stabil: field dan kode error boleh bertambah, tetapi yang sudah ada tidak diganti nama, dihapus, atau diubah tipenya.
+
+```bash
+php artisan user:admin ops@kampus.ac.id --create --generate-password --reason="Bootstrap server" --json
+```
+
+Exit code `0` berarti berhasil, termasuk saat tidak ada yang perlu diubah. Barisnya:
+
+```json
+{"email":"ops@kampus.ac.id","username":"ops","role":"admin","created":true,"changed":true,"password":"Zx8#example-not-real-24"}
+```
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `email` | string | Email akun, dinormalkan (huruf kecil, tanpa spasi). |
+| `username` | string | Username akun. |
+| `role` | `"admin"` \| `"user"` | Role akun setelah perintah selesai. `user` hanya setelah `--demote`. |
+| `created` | boolean | `true` bila akun baru dibuat oleh run ini. |
+| `changed` | boolean | `true` bila run ini membuat akun atau mengubah role-nya (dan menulis audit). `false` bila akun sudah dalam role tujuan. |
+| `password` | string \| `null` | Selalu ada. Berisi kata sandi acak (24 karakter) hanya bila run ini membuat akun dengan `--generate-password`; selain itu `null`. Hanya muncul di baris ini, tidak pernah di log atau audit, jadi simpan saat itu juga. |
+
+Contoh akun yang sudah admin, dijalankan ulang:
+
+```json
+{"email":"ops@kampus.ac.id","username":"ops","role":"admin","created":false,"changed":false,"password":null}
+```
+
+Exit code `1` berarti tidak ada yang berubah. Barisnya berisi `error.code` (stabil, untuk dibaca skrip) dan `error.message` (teks bahasa Inggris untuk manusia, boleh berubah):
+
+```json
+{"error":{"code":"user_not_found","message":"No user has the email typo@kampus.ac.id. Check the address, or pass --create to create a new admin account."}}
+```
+
+| `error.code` | Arti |
+| --- | --- |
+| `invalid_email` | Argumen email bukan alamat yang valid. |
+| `invalid_options` | `--demote` digabung dengan `--create`, `--name`, atau `--generate-password`. |
+| `user_not_found` | Tidak ada akun dengan email itu, dan `--create` tidak diberikan (atau memakai `--demote`). |
+| `password_required` | Akun baru tanpa `--generate-password`. `--json` tidak pernah menanyakan kata sandi. |
+| `reason_invalid` | `--reason` lebih dari 500 karakter. |
+| `last_admin` | `--demote` pada admin terakhir. |
+
+Kegagalan yang tidak terduga (misalnya database tidak bisa dihubungi) keluar dengan exit code bukan `0` dan bisa tanpa baris JSON; pesannya ada di stderr. Jadi periksa exit code lebih dulu, lalu baca stdout, misalnya `password=$(... --json | jq -r '.password // empty')`. Bentuk ini dikunci oleh `tests/Feature/Console/MakeAdminUserJsonOutputTest.php`, yang juga memeriksa contoh JSON di bagian ini.
+
 ## Scheduler
 
 Beberapa proses control plane berjalan lewat scheduler Laravel (`agent:assign-commands`, `agent:expire-commands`, `agent:mark-offline-nodes`, `edge:check-health`, prune/usage signals). Jalankan `php artisan schedule:work` (atau `sail artisan schedule:work`) di terminal terpisah saat menguji alur agent secara lokal.

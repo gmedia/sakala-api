@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Valkey;
 
+use App\Support\Formatting\ByteSize;
+
 /**
  * Creating a store or making one bigger would push the memory the
  * workspace's stores reserve above `max_valkey_memory_mb`.
@@ -26,10 +28,10 @@ final class ValkeyMemoryLimitExceededException extends ValkeyRuleException
         parent::__construct($limitMb === 0
             ? 'Workspace ini belum punya jatah memori Valkey. Minta admin mengaktifkannya lewat profil batas workspace.'
             : sprintf(
-                'Ukuran %d MB melebihi sisa jatah memori Valkey workspace ini (%d dari %d MB sudah dipakai store lain). Pilih ukuran yang lebih kecil, kecilkan atau hapus store lain, atau minta admin menaikkan jatahnya.',
-                $requestedMb,
-                $currentMb,
-                $limitMb,
+                'Ukuran %s melebihi sisa jatah memori Valkey workspace ini (%s dari %s sudah dipakai store lain). Pilih ukuran yang lebih kecil, kecilkan atau hapus store lain, atau minta admin menaikkan jatahnya.',
+                ByteSize::megabytes($requestedMb),
+                ByteSize::megabytes($currentMb),
+                ByteSize::megabytes($limitMb),
             ));
     }
 

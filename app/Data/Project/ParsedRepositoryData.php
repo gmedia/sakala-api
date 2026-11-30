@@ -10,5 +10,7 @@ final readonly class ParsedRepositoryData
         public string $repository_provider,
         public string $repository_full_name,
         public string $repository_url,
+        /** From a `tree/<branch>` page URL; null for every other form. */
+        public ?string $branch = null,
     ) {}
 }

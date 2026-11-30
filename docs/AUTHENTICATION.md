@@ -213,7 +213,7 @@ Setiap akun mendapat satu baris di `legal_change_announcements` dan emailnya di 
 | Yang terjadi | Keterangan |
 | --- | --- |
 | Proyek di workspace pribadi | Lewat jalur [Menghapus Project](API_CONVENTIONS.md#menghapus-project): workload dihentikan, attempt dibatalkan, baris menunggu `projects:purge-deleted`. Selama menunggu, `projects.user_id` dan `projects.workspace_id` bernilai `null`. Environment variable dan salinannya dihapus saat itu juga, tidak menunggu masa simpan. |
-| Workspace | Workspace pribadi dan semua keanggotaan dihapus, dan undangan tertunda yang dikirim akun ini dicabut. Tim yang dimiliki sendirian dan sudah kosong ikut dihapus. Tim lain tetap ada, dan project tim yang dibuat akun ini tetap milik timnya dengan `user_id` kosong. |
+| Workspace | Workspace pribadi, ruang peserta kelas milik akun ini (ADR-026; proyek, database, bucket, dan Valkey-nya lewat jalur yang sama dengan workspace pribadi), dan semua keanggotaan dihapus. Keanggotaan kelasnya menjadi `ended` dengan NIM, akun, dan ruang dikosongkan. Akun yang menjadi staf kelas kehilangan baris stafnya. Undangan tertunda yang dikirim akun ini dicabut. Tim yang dimiliki sendirian dan sudah kosong ikut dihapus. Tim lain tetap ada, dan project tim yang dibuat akun ini tetap milik timnya dengan `user_id` kosong. |
 | Dihapus saat itu juga | Baris user, OAuth account dan tokennya, feedback, notifikasi, persetujuan dokumen, catatan pengumuman perubahan dokumen, personal access token, semua session, token reset kata sandi, relasi GitHub installation, dan avatar. `pending_email` hilang bersama baris user, jadi tautan ganti email dan verifikasi yang lama menjadi tidak berlaku. |
 | GitHub installation | Baris installation ikut dihapus bila tidak ada user lain yang terhubung dan tidak ada proyek hidup yang memakainya, termasuk proyek tim. Akses GitHub App di sisi GitHub dicabut sendiri oleh pengguna. |
 | Yang tetap ada | `audit_events` berisi ID, termasuk event `account.deleted` tanpa email; `retired_project_slugs`; `usage_signal_records` sampai masa simpannya habis; `deployments` milik proyek sampai purge dengan `requested_by` kosong. |
@@ -223,7 +223,7 @@ Pemilik terakhir tim yang masih punya proyek dijawab `409 LAST_WORKSPACE_OWNER` 
 
 ### Ekspor Data
 
-`GET /api/v1/auth/account/export` hanya menerima session, dengan `Cache-Control: no-store`. Isinya data milik akun itu dalam `data`: `account` (termasuk `legal_acceptances`, `oauth_accounts`, `github_installations`, dan `workspaces` dengan peran serta waktu bergabung), `projects` dari workspace pribadi (termasuk yang masih dalam masa simpan setelah dihapus; project tim milik timnya dan tidak ikut), `deployments`, `environment_variables`, `notifications`, dan `feedback`.
+`GET /api/v1/auth/account/export` hanya menerima session, dengan `Cache-Control: no-store`. Isinya data milik akun itu dalam `data`: `account` (termasuk `legal_acceptances`, `oauth_accounts`, `github_installations`, `classroom_enrollments` dengan kelas, status, NIM, dan waktu bergabung (ADR-026), dan `workspaces` dengan peran serta waktu bergabung), `projects` dari workspace pribadi (termasuk yang masih dalam masa simpan setelah dihapus; project tim milik timnya dan tidak ikut), `deployments`, `environment_variables`, `notifications`, dan `feedback`.
 
 Environment variable hanya berisi nama, `is_secret`, dan `project_id`, tidak pernah nilainya, juga untuk variabel non-secret. Token OAuth dan hash kata sandi tidak pernah ikut. Log deployment dan jejak audit tidak termasuk.
 

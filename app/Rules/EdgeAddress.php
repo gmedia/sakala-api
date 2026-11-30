@@ -20,9 +20,6 @@ final class EdgeAddress implements ValidationRule
 
     private const MAX_PORT = 65535;
 
-    /** One DNS label: letters, digits, and inner hyphens, 1 to 63 characters. */
-    private const HOSTNAME_PATTERN = '/^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/';
-
     public static function isValid(mixed $value): bool
     {
         if (! is_string($value) || $value === '' || strlen($value) > self::MAX_LENGTH) {
@@ -55,7 +52,7 @@ final class EdgeAddress implements ValidationRule
             return false;
         }
 
-        return preg_match(self::HOSTNAME_PATTERN, $host) === 1;
+        return NetworkHost::isHostname($host);
     }
 
     public function validate(string $attribute, mixed $value, Closure $fail): void

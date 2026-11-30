@@ -7,6 +7,7 @@ use App\Exceptions\Agent\ReportIdempotencyConflictException;
 use App\Exceptions\Auth\EmailDeliveryUnavailableException;
 use App\Exceptions\Auth\GithubOAuthIdentityException;
 use App\Exceptions\Auth\GoogleOAuthIdentityException;
+use App\Exceptions\Classroom\ClassroomStaffChangedException;
 use App\Exceptions\CustomDomain\InvalidCustomDomainNameException;
 use App\Exceptions\Database\DatabaseLimitExceededException;
 use App\Exceptions\GitHub\GithubRateLimitedException;
@@ -37,6 +38,8 @@ const REPORTED_EXCEPTIONS = [
     GithubOAuthIdentityException::class,
     GoogleOAuthIdentityException::class,
     InvalidCustomDomainNameException::class,
+    // Caught by JoinClassroomAction, which starts the join over; reaching the handler means it kept repeating.
+    ClassroomStaffChangedException::class,
 ];
 
 /** @return list<MessageLogged> Every log record written while $run runs. */
