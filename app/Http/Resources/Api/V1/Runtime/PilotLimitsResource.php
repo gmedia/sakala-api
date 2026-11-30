@@ -31,6 +31,20 @@ final class PilotLimitsResource extends JsonResource
     /** Whether the installation offers managed Valkey stores (AgentNodeSchedulerService::valkeysAvailable()). */
     public bool $valkeysAvailable = false;
 
+    /** Classes the workspace may hold (ClassroomRules::maxClassroomsFor()). */
+    public int $maxClassrooms = 0;
+
+    /** Classes that count towards it (ClassroomRules::heldClassroomsIn()). */
+    public int $currentClassroomsCount = 0;
+
+    public function withClassrooms(int $max, int $current): static
+    {
+        $this->maxClassrooms = $max;
+        $this->currentClassroomsCount = $current;
+
+        return $this;
+    }
+
     public function withValkeysAvailable(bool $available): static
     {
         $this->valkeysAvailable = $available;
@@ -67,10 +81,10 @@ final class PilotLimitsResource extends JsonResource
             'workspace_id' => $this->resource->workspace_id,
             /**
              * The limit profile attached to the workspace, or null when it runs under the default for its type.
-             * `source` says who attached it: `admin`, or `institution` for the "Kampus terverifikasi" profile of a
-             * verified campus email (ADR-025).
+             * `source` says who attached it: `admin`, `institution` for the "Kampus terverifikasi" profile of a
+             * verified campus email (ADR-025), or `classroom` for the seat profile a class gave its class seat (ADR-026).
              *
-             * @var array{id: string, name: string, source: 'admin'|'institution'|null}|null
+             * @var array{id: string, name: string, source: 'admin'|'institution'|'classroom'|null}|null
              */
             'limit_profile' => $limits->profile === null ? null : [
                 'id' => $limits->profile->id,
@@ -268,6 +282,20 @@ final class PilotLimitsResource extends JsonResource
              */
             'campus_verification' => [
                 'enabled' => RuntimeFeatures::campusVerificationEnabled(),
+            ],
+            /**
+             * Sakala Learn on this installation (ADR-026). `enabled` follows `SAKALA_LEARN_ENABLED`; while it is false
+             * the class endpoints answer 404 and the Console hides the Kelas menu. `max_classrooms` is how many
+             * classes this workspace may hold, active and archived, from its limit profile or
+             * `SAKALA_CLASSROOM_DEFAULT_MAX_COUNT` (0 by default; always 0 for a personal workspace or a class seat);
+             * `current_classrooms_count` how many it holds. The Console offers "Buat kelas" while it is below.
+             *
+             * @var array{enabled: bool, max_classrooms: int, current_classrooms_count: int}
+             */
+            'learn' => [
+                'enabled' => RuntimeFeatures::learnEnabled(),
+                'max_classrooms' => $this->maxClassrooms,
+                'current_classrooms_count' => $this->currentClassroomsCount,
             ],
         ];
     }

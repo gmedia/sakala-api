@@ -10,6 +10,7 @@ use App\Http\Resources\Api\V1\Runtime\PilotLimitsResource;
 use App\Models\User;
 use App\Services\Agent\AgentNodeSchedulerService;
 use App\Services\Bucket\BucketQuotaPolicy;
+use App\Services\Learn\ClassroomRules;
 use App\Services\Runtime\PilotRuntimeLimitService;
 
 final class PilotLimitsController
@@ -19,7 +20,7 @@ final class PilotLimitsController
      * `workspace_id`, or the caller's personal workspace, plus whether this
      * installation offers managed databases (`databases.available`) and
      * buckets (`buckets.available`) and Valkey stores (`valkeys.available`)
-     * right now.
+     * right now, and how many classes the workspace may hold (`learn`).
      */
     public function show(
         ShowPilotLimitsRequest $request,
@@ -27,6 +28,7 @@ final class PilotLimitsController
         CreatePersonalWorkspaceAction $personalWorkspace,
         AgentNodeSchedulerService $scheduler,
         BucketQuotaPolicy $bucketQuotas,
+        ClassroomRules $classrooms,
     ): PilotLimitsResource {
         /** @var User $user */
         $user = $request->user();
@@ -36,6 +38,7 @@ final class PilotLimitsController
         return PilotLimitsResource::make($limitService->getPilotQuotaLimits($workspace))
             ->withDatabasesAvailable($scheduler->databasesAvailable())
             ->withBuckets($scheduler->bucketsAvailable(), $bucketQuotas->defaultQuotaMb())
-            ->withValkeysAvailable($scheduler->valkeysAvailable());
+            ->withValkeysAvailable($scheduler->valkeysAvailable())
+            ->withClassrooms($classrooms->maxClassroomsFor($workspace), $classrooms->heldClassroomsIn($workspace));
     }
 }

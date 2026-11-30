@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Actions\Workspace;
 
 use App\Enums\NotificationCategory;
-use App\Exceptions\Workspace\WorkspaceIsPersonalException;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
@@ -28,9 +27,7 @@ final class RemoveWorkspaceMemberAction
 
     public function handle(User $actor, Workspace $workspace, WorkspaceMember $member): void
     {
-        if ($workspace->isPersonal()) {
-            throw new WorkspaceIsPersonalException;
-        }
+        WorkspaceOwnership::ensureTeam($workspace);
 
         DB::transaction(function () use ($actor, $workspace, $member): void {
             WorkspaceOwnership::lock($workspace);

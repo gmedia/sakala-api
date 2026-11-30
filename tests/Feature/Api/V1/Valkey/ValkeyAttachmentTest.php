@@ -170,5 +170,6 @@ test('a team with a store cannot be deleted', function (): void {
             'databases' => 0,
             'buckets' => 0,
             'valkeys' => 1,
+            'classrooms' => 0,
         ]);
 });

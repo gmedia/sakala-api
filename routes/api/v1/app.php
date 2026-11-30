@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Bucket\BucketAttachmentController;
 use App\Http\Controllers\Api\V1\Bucket\BucketController;
+use App\Http\Controllers\Api\V1\Classroom\ClassroomController;
+use App\Http\Controllers\Api\V1\Classroom\ClassroomInviteController;
+use App\Http\Controllers\Api\V1\Classroom\ClassroomJoinLinkController;
 use App\Http\Controllers\Api\V1\CustomDomain\ProjectDomainController;
 use App\Http\Controllers\Api\V1\Database\DatabaseAttachmentController;
 use App\Http\Controllers\Api\V1\Database\DatabaseController;
@@ -32,6 +35,7 @@ use App\Http\Controllers\Api\V1\Workspace\WorkspaceMemberController;
 use App\Http\Middleware\EnsureEmailDeliveryAvailable;
 use App\Http\Middleware\EnsureLegalAcceptance;
 use App\Http\Middleware\EnsureRuntimeFeatureEnabled;
+use App\Services\Learn\ClassroomRules;
 use App\Support\Runtime\RuntimeFeatures;
 use Illuminate\Support\Facades\Route;
 
@@ -330,6 +334,38 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
             Route::delete('/workspaces/{workspace}/valkeys/{valkey}/attachments/{project}', [ValkeyAttachmentController::class, 'destroy'])
                 ->name('api.v1.app.workspaces.valkeys.attachments.destroy');
         });
+    });
+
+    // Sakala Learn (ADR-026); 404 while SAKALA_LEARN_ENABLED is off. A class
+    // link is read and used by any signed-in account, rate limited per
+    // account; everything else checks class staff in ClassroomPolicy.
+    Route::middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::LEARN)->group(function (): void {
+        Route::whereUuid(['workspace'])->group(function (): void {
+            Route::get('/workspaces/{workspace}/classrooms', [ClassroomController::class, 'index'])
+                ->name('api.v1.app.workspaces.classrooms.index');
+            Route::post('/workspaces/{workspace}/classrooms', [ClassroomController::class, 'store'])
+                ->name('api.v1.app.workspaces.classrooms.store');
+        });
+
+        Route::whereUuid(['classroom'])->group(function (): void {
+            Route::get('/classrooms/{classroom}', [ClassroomController::class, 'show'])
+                ->name('api.v1.app.classrooms.show');
+            Route::patch('/classrooms/{classroom}', [ClassroomController::class, 'update'])
+                ->name('api.v1.app.classrooms.update');
+            Route::post('/classrooms/{classroom}/join-link', [ClassroomJoinLinkController::class, 'store'])
+                ->name('api.v1.app.classrooms.join-link.store');
+            Route::delete('/classrooms/{classroom}/join-link', [ClassroomJoinLinkController::class, 'destroy'])
+                ->name('api.v1.app.classrooms.join-link.destroy');
+        });
+
+        Route::middleware('throttle:classroom-join')
+            ->where(['token' => '[A-Za-z0-9_-]{1,'.ClassroomRules::JOIN_TOKEN_MAX_LENGTH.'}'])
+            ->group(function (): void {
+                Route::get('/classroom-invites/{token}', [ClassroomInviteController::class, 'show'])
+                    ->name('api.v1.app.classroom-invites.show');
+                Route::post('/classroom-invites/{token}/accept', [ClassroomInviteController::class, 'accept'])
+                    ->name('api.v1.app.classroom-invites.accept');
+            });
     });
 
     // Invitations addressed to the caller

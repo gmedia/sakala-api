@@ -17,6 +17,7 @@ use App\Exceptions\Auth\AccountDeletionConflictException;
 use App\Exceptions\Auth\AdminAccountDeletionException;
 use App\Exceptions\Workspace\LastWorkspaceOwnerException;
 use App\Models\AuditEvent;
+use App\Models\Classroom;
 use App\Models\GithubInstallation;
 use App\Models\ManagedBucket;
 use App\Models\ManagedDatabase;
@@ -245,7 +246,9 @@ final class DeleteAccountAction
         $withProjects = $soleOwned->filter(fn (Workspace $team): bool => $team->projects()->exists()
             || $team->databases()->holdingWorkspace()->exists()
             || $team->buckets()->holdingWorkspace()->exists()
-            || $team->valkeys()->holdingWorkspace()->exists());
+            || $team->valkeys()->holdingWorkspace()->exists()
+            // A host keeps its classes (ADR-026), as DeleteTeamWorkspaceAction does.
+            || Classroom::query()->where('host_workspace_id', $team->id)->exists());
 
         if ($withProjects->isNotEmpty()) {
             throw new LastWorkspaceOwnerException($withProjects->values(), accountDeletion: true);

@@ -160,6 +160,15 @@ class AppServiceProvider extends ServiceProvider
         // Campus verification (ADR-025): requesting, confirming, and releasing,
         // per user. Code emails have their own limits (CampusCodeThrottle), and
         // each code allows 5 attempts.
+        // Reading and using a class link (ADR-026): a token is 256 random
+        // bits, and this keeps anyone from trying tokens at volume.
+        RateLimiter::for('classroom-join', function (Request $request): Limit {
+            $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
+
+            return Limit::perMinute((int) config('sakala.rate_limits.classroom_join', 10))
+                ->by('classroom-join:'.(string) $identifier);
+        });
+
         RateLimiter::for('campus-verification', function (Request $request): Limit {
             $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
 

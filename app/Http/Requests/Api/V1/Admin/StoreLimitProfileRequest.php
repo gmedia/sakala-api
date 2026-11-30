@@ -16,7 +16,7 @@ class StoreLimitProfileRequest extends FormRequest
 {
     use RequiresAdminReason;
 
-    public const FIELDS = ['name', 'max_projects', 'max_active_containers', 'max_active_deployments', 'max_memory_mb', 'max_cpu_millis', 'max_builds_per_hour', 'idle_sleep_minutes', 'max_replicas', 'default_region', 'max_databases', 'max_database_storage_mb', 'max_buckets', 'max_bucket_storage_mb', 'max_valkeys', 'max_valkey_memory_mb', 'max_custom_domains', 'max_worker_containers', 'max_schedules', 'min_schedule_interval_minutes', 'max_concurrent_job_runs'];
+    public const FIELDS = ['name', 'max_projects', 'max_active_containers', 'max_active_deployments', 'max_memory_mb', 'max_cpu_millis', 'max_builds_per_hour', 'idle_sleep_minutes', 'max_replicas', 'default_region', 'max_databases', 'max_database_storage_mb', 'max_buckets', 'max_bucket_storage_mb', 'max_valkeys', 'max_valkey_memory_mb', 'max_custom_domains', 'max_worker_containers', 'max_schedules', 'min_schedule_interval_minutes', 'max_concurrent_job_runs', 'max_classrooms', 'max_classroom_participants', 'classroom_seat_limit_profile_id', 'max_classroom_active_containers', 'max_classroom_builds_per_hour'];
 
     /** @return array<string, array<int, mixed>> */
     public function rules(): array
@@ -107,7 +107,39 @@ class StoreLimitProfileRequest extends FormRequest
              * `SAKALA_SCHEDULE_DEFAULT_MAX_CONCURRENT_RUNS`; `0` runs none.
              */
             'max_concurrent_job_runs' => ['sometimes', 'nullable', 'integer', 'between:0,'.LimitProfile::MAX_CONCURRENT_JOB_RUNS_CEILING],
+            /**
+             * Classes a team under this profile may hold, active and archived (ADR-026). `null` (the default) follows
+             * `SAKALA_CLASSROOM_DEFAULT_MAX_COUNT` (0); only team workspaces host classes.
+             */
+            'max_classrooms' => ['sometimes', 'nullable', 'integer', 'between:0,'.LimitProfile::MAX_CLASSROOMS_CEILING],
+            /**
+             * Active participants per class of such a team. `null` (the default) follows
+             * `SAKALA_CLASSROOM_DEFAULT_MAX_PARTICIPANTS` (10).
+             */
+            'max_classroom_participants' => ['sometimes', 'nullable', 'integer', 'between:0,'.LimitProfile::MAX_CLASSROOM_PARTICIPANTS_CEILING],
+            /**
+             * Limit profile attached to each class seat made from now on in such a team's classes. `null` (the
+             * default) leaves seats on the class seat defaults (those of a team without a profile). Not this profile
+             * itself.
+             */
+            'classroom_seat_limit_profile_id' => ['sometimes', 'nullable', 'uuid', Rule::exists(LimitProfile::class, 'id'), Rule::notIn($this->selfId())],
+            /** Running containers of all seats of one class together. Stored now; enforced from a later release. */
+            'max_classroom_active_containers' => ['sometimes', 'nullable', 'integer', 'between:0,'.LimitProfile::MAX_CLASSROOM_CAPACITY_CEILING],
+            /** Builds of all seats of one class per rolling hour. Stored now; enforced from a later release. */
+            'max_classroom_builds_per_hour' => ['sometimes', 'nullable', 'integer', 'between:0,'.LimitProfile::MAX_CLASSROOM_CAPACITY_CEILING],
         ];
+    }
+
+    /**
+     * The profile being changed, which cannot be its own class seat profile.
+     *
+     * @return list<string>
+     */
+    private function selfId(): array
+    {
+        $profile = $this->route('limitProfile');
+
+        return $profile instanceof LimitProfile ? [$profile->id] : [];
     }
 
     public function toData(): LimitProfileData

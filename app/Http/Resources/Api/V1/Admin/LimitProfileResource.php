@@ -103,6 +103,16 @@ final class LimitProfileResource extends JsonResource
             'min_schedule_interval_minutes' => $profile->min_schedule_interval_minutes,
             /** Scheduled runs the workspace runs at once. `null` follows the global `SAKALA_SCHEDULE_DEFAULT_MAX_CONCURRENT_RUNS`; `0` runs none. */
             'max_concurrent_job_runs' => $profile->max_concurrent_job_runs,
+            /** Classes a team under this profile may hold (ADR-026). `null` follows `SAKALA_CLASSROOM_DEFAULT_MAX_COUNT` (0). */
+            'max_classrooms' => $profile->max_classrooms,
+            /** Active participants per class. `null` follows `SAKALA_CLASSROOM_DEFAULT_MAX_PARTICIPANTS` (10). */
+            'max_classroom_participants' => $profile->max_classroom_participants,
+            /** Profile attached to each new class seat of such a team; `null` for the class seat defaults. */
+            'classroom_seat_limit_profile_id' => $profile->classroom_seat_limit_profile_id,
+            /** Running containers of all seats of one class together; stored, enforced from a later release. */
+            'max_classroom_active_containers' => $profile->max_classroom_active_containers,
+            /** Builds of all seats of one class per rolling hour; stored, enforced from a later release. */
+            'max_classroom_builds_per_hour' => $profile->max_classroom_builds_per_hour,
             /**
              * Workspaces running under this profile. A profile is deleted only at zero.
              *

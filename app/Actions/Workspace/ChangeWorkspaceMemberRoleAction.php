@@ -6,7 +6,6 @@ namespace App\Actions\Workspace;
 
 use App\Enums\NotificationCategory;
 use App\Enums\WorkspaceRole;
-use App\Exceptions\Workspace\WorkspaceIsPersonalException;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
@@ -28,9 +27,7 @@ final class ChangeWorkspaceMemberRoleAction
 
     public function handle(User $actor, Workspace $workspace, WorkspaceMember $member, WorkspaceRole $role): WorkspaceMember
     {
-        if ($workspace->isPersonal()) {
-            throw new WorkspaceIsPersonalException;
-        }
+        WorkspaceOwnership::ensureTeam($workspace);
 
         return DB::transaction(function () use ($actor, $workspace, $member, $role): WorkspaceMember {
             // The user row before the workspace row, the order every path keeps.

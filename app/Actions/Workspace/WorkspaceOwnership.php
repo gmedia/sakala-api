@@ -9,6 +9,8 @@ use App\Enums\WorkspaceRole;
 use App\Enums\WorkspaceType;
 use App\Exceptions\Workspace\LastWorkspaceOwnerException;
 use App\Exceptions\Workspace\TeamLimitExceededException;
+use App\Exceptions\Workspace\WorkspaceIsPersonalException;
+use App\Exceptions\Workspace\WorkspaceManagedByClassroomException;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
@@ -21,6 +23,24 @@ use App\Support\Workspace\WorkspaceAudit;
  */
 final class WorkspaceOwnership
 {
+    /**
+     * Rename, delete, leave, invite, and member changes are for teams: a
+     * personal workspace answers WORKSPACE_IS_PERSONAL, and a class seat
+     * WORKSPACE_MANAGED_BY_CLASSROOM, because only its class changes its
+     * members (ADR-026). WorkspacePolicy refuses class seats as well; this is
+     * the second layer, for every caller of the actions.
+     */
+    public static function ensureTeam(Workspace $workspace): void
+    {
+        if ($workspace->isPersonal()) {
+            throw new WorkspaceIsPersonalException;
+        }
+
+        if ($workspace->isClassSeat()) {
+            throw new WorkspaceManagedByClassroomException;
+        }
+    }
+
     public static function lock(Workspace $workspace): Workspace
     {
         /** @var Workspace */

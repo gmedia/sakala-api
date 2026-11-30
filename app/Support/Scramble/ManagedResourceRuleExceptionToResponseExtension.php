@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Scramble;
 
 use App\Exceptions\Bucket\BucketRuleException;
+use App\Exceptions\Classroom\ClassroomRuleException;
 use App\Exceptions\CustomDomain\CustomDomainRuleException;
 use App\Exceptions\Database\DatabaseRuleException;
 use App\Exceptions\Institution\InstitutionVerificationRuleException;
@@ -34,7 +35,7 @@ final class ManagedResourceRuleExceptionToResponseExtension extends ExceptionToR
     {
         return $type instanceof ObjectType
             && $type->isInstanceOf(ManagedResourceRuleException::class)
-            && ! in_array($type->name, [ManagedResourceRuleException::class, DatabaseRuleException::class, BucketRuleException::class, ValkeyRuleException::class, CustomDomainRuleException::class, InstitutionVerificationRuleException::class], true);
+            && ! in_array($type->name, [ManagedResourceRuleException::class, DatabaseRuleException::class, BucketRuleException::class, ValkeyRuleException::class, CustomDomainRuleException::class, InstitutionVerificationRuleException::class, ClassroomRuleException::class], true);
     }
 
     public function toResponse(Type $type): Response

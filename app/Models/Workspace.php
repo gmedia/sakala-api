@@ -23,7 +23,9 @@ use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 
 /**
  * Owns projects. Every user has exactly one personal workspace; a team is a
- * workspace of type `team` with members in roles. Limits count per workspace.
+ * workspace of type `team` with members in roles; a class seat (`class_seat`,
+ * ADR-026) belongs to one participant of a class, with the class staff as
+ * viewers. Limits count per workspace.
  *
  * @property string $id
  * @property string $name
@@ -48,6 +50,12 @@ class Workspace extends Model
     public function isPersonal(): bool
     {
         return $this->type === WorkspaceType::Personal;
+    }
+
+    /** A participant's class seat (ADR-026): its members change only through the class. */
+    public function isClassSeat(): bool
+    {
+        return $this->type === WorkspaceType::ClassSeat;
     }
 
     /**
