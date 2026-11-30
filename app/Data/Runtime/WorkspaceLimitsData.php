@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Data\Runtime;
 
+use App\Enums\LimitProfileSource;
 use App\Models\LimitProfile;
 use App\Models\Project;
 
@@ -48,16 +49,23 @@ final readonly class WorkspaceLimitsData
         public int $max_valkey_memory_mb = 0,
         /** Effective custom domains the workspace may hold; 0 = none (ADR-024). */
         public int $max_custom_domains = 0,
+        /** Who attached `profile` (ADR-025); null without a profile. */
+        public ?LimitProfileSource $profile_source = null,
     ) {}
 
-    public static function fromProfile(LimitProfile $profile, int $idleSleepMinutes, int $maxReplicas, ?int $maxBuildsPerHour, int $maxDatabases, int $maxDatabaseStorageMb, int $maxBuckets, int $maxBucketStorageMb, ScheduleLimitsData $workloads, int $maxValkeys = 0, int $maxValkeyMemoryMb = 0, int $maxCustomDomains = 0): self
+    /**
+     * The limits under a profile. The five base fields of a profile may be
+     * null (ADR-025); they then follow `$defaults`, the limits of the
+     * workspace's type without a profile.
+     */
+    public static function fromProfile(LimitProfile $profile, self $defaults, int $idleSleepMinutes, int $maxReplicas, ?int $maxBuildsPerHour, int $maxDatabases, int $maxDatabaseStorageMb, int $maxBuckets, int $maxBucketStorageMb, ScheduleLimitsData $workloads, int $maxValkeys = 0, int $maxValkeyMemoryMb = 0, int $maxCustomDomains = 0, ?LimitProfileSource $source = null): self
     {
         return new self(
-            max_projects: $profile->max_projects,
-            max_active_containers: $profile->max_active_containers,
-            max_active_deployments: $profile->max_active_deployments,
-            max_memory_mb: $profile->max_memory_mb,
-            max_cpu_millis: $profile->max_cpu_millis,
+            max_projects: $profile->max_projects ?? $defaults->max_projects,
+            max_active_containers: $profile->max_active_containers ?? $defaults->max_active_containers,
+            max_active_deployments: $profile->max_active_deployments ?? $defaults->max_active_deployments,
+            max_memory_mb: $profile->max_memory_mb ?? $defaults->max_memory_mb,
+            max_cpu_millis: $profile->max_cpu_millis ?? $defaults->max_cpu_millis,
             max_builds_per_hour: $maxBuildsPerHour,
             profile: $profile,
             idle_sleep_minutes: $idleSleepMinutes,
@@ -73,6 +81,7 @@ final readonly class WorkspaceLimitsData
             max_valkeys: $maxValkeys,
             max_valkey_memory_mb: $maxValkeyMemoryMb,
             max_custom_domains: $maxCustomDomains,
+            profile_source: $source,
         );
     }
 }

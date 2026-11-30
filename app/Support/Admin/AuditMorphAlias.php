@@ -8,6 +8,8 @@ use App\Models\AgentCommand;
 use App\Models\AgentNode;
 use App\Models\Deployment;
 use App\Models\Feedback;
+use App\Models\InstitutionDomain;
+use App\Models\InstitutionVerification;
 use App\Models\LimitProfile;
 use App\Models\Project;
 use App\Models\UsageSignalRecord;
@@ -32,6 +34,8 @@ final class AuditMorphAlias
         'agent_command' => AgentCommand::class,
         'feedback' => Feedback::class,
         'usage_signal' => UsageSignalRecord::class,
+        'institution_verification' => InstitutionVerification::class,
+        'institution_domain' => InstitutionDomain::class,
     ];
 
     /** Aliases stored as they are. */

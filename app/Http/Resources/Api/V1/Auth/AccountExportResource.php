@@ -10,6 +10,7 @@ use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\Feedback;
 use App\Models\GithubInstallation;
+use App\Models\InstitutionVerification;
 use App\Models\LegalAcceptance;
 use App\Models\OAuthAccount;
 use App\Models\Project;
@@ -73,6 +74,17 @@ final class AccountExportResource extends JsonResource
                     'account_type' => $installation->account_type,
                     'repository_selection' => $installation->repository_selection,
                     'status' => $installation->status->value,
+                ])->all(),
+                /** Campus email verification claims (ADR-025); an address is cleared when its claim ends. */
+                'institution_verifications' => $user->institutionVerifications->sortBy('created_at')->values()->map(static fn (InstitutionVerification $claim): array => [
+                    'status' => $claim->status->value,
+                    'email' => $claim->email,
+                    'institution_domain' => $claim->institution_domain,
+                    'verified_at' => $claim->verified_at?->toAtomString(),
+                    'verified_until' => $claim->verified_until?->toAtomString(),
+                    'grace_ends_at' => $claim->grace_ends_at?->toAtomString(),
+                    'ended_at' => $claim->ended_at?->toAtomString(),
+                    'created_at' => $claim->created_at?->toAtomString(),
                 ])->all(),
                 'workspaces' => $user->workspaces->map(static fn (Workspace $workspace): array => [
                     'id' => $workspace->id,

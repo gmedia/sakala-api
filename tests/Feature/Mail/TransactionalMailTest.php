@@ -497,7 +497,8 @@ const MAIL_NAMES = [
     'email-change-applied', 'workspace-invitation', 'workspace-invitation-owner', 'project-suspended', 'edge-unhealthy', 'edge-recovered',
     'project-deployment-failed', 'project-deployment-failed-repeated', 'project-deployment-succeeded',
     'project-app-crashed', 'project-auto-deploy-skipped', 'project-worker-crashed', 'project-schedule-failing', 'project-schedule-paused',
-    'account-deleted', 'legal-document-changed',
+    'account-deleted', 'campus-verification-code', 'campus-email-in-use', 'campus-verification-reminder', 'campus-verification-grace',
+    'campus-verification-released', 'campus-verification-expired', 'campus-verification-revoked', 'legal-document-changed',
 ];
 
 dataset('catalog', MAIL_NAMES);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\LimitProfileGrant;
 use Carbon\CarbonImmutable;
 use Database\Factories\LimitProfileFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -18,11 +19,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *
  * @property string $id
  * @property string $name
- * @property int $max_projects
- * @property int $max_active_containers
- * @property int $max_active_deployments
- * @property int $max_memory_mb
- * @property int $max_cpu_millis
+ * @property LimitProfileGrant|null $automatic_grant Set on the one profile the API attaches on its own (ADR-025); never through the admin API.
+ * @property int|null $max_projects Null follows the default of the workspace type, as without a profile (ADR-025).
+ * @property int|null $max_active_containers Null follows the default of the workspace type.
+ * @property int|null $max_active_deployments Null follows the default of the workspace type.
+ * @property int|null $max_memory_mb Per project; null follows the default of the workspace type.
+ * @property int|null $max_cpu_millis Per project; null follows the default of the workspace type.
  * @property int|null $max_builds_per_hour Deployments that build an image the workspace may create per rolling hour; one that reuses the live image does not count. Null follows the global setting (PilotRuntimeLimitService::maxBuildsPerHourFor()).
  * @property int|null $idle_sleep_minutes Null follows the global setting, 0 never sleeps, N sleeps after N idle minutes.
  * @property int|null $max_replicas Most replicas per project. Null allows one (Project::DEFAULT_REPLICAS), so replicas stay off unless an admin allows more.
@@ -115,6 +117,12 @@ class LimitProfile extends Model
     /** Most concurrent scheduled runs a profile may allow per workspace. */
     public const MAX_CONCURRENT_JOB_RUNS_CEILING = 100;
 
+    /** The profile attached for this reason, if an operator installed it. */
+    public static function forGrant(LimitProfileGrant $grant): ?self
+    {
+        return self::query()->where('automatic_grant', $grant->value)->first();
+    }
+
     /** @return HasMany<Workspace, $this> */
     public function workspaces(): HasMany
     {
@@ -125,6 +133,7 @@ class LimitProfile extends Model
     protected function casts(): array
     {
         return [
+            'automatic_grant' => LimitProfileGrant::class,
             'max_projects' => 'integer',
             'max_active_containers' => 'integer',
             'max_active_deployments' => 'integer',

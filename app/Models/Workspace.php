@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\DeploymentStatus;
+use App\Enums\LimitProfileSource;
 use App\Enums\WorkspaceRole;
 use App\Enums\WorkspaceType;
 use Carbon\CarbonImmutable;
@@ -30,6 +31,7 @@ use Illuminate\Database\Eloquent\Relations\HasManyThrough;
  * @property WorkspaceType $type
  * @property int|null $personal_user_id
  * @property string|null $limit_profile_id
+ * @property LimitProfileSource|null $limit_profile_source Who attached the profile; null without one (ADR-025).
  * @property CarbonImmutable|null $database_storage_warned_at When owners and members were told the workspace's databases passed 80 % of the storage quota; cleared below it.
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -37,7 +39,7 @@ use Illuminate\Database\Eloquent\Relations\HasManyThrough;
  * @property int|null $projects_count Present after withSummaryCounts().
  * @property int|null $active_deployments_count Present after withSummaryCounts().
  */
-#[Fillable(['name', 'slug', 'type', 'personal_user_id', 'limit_profile_id'])]
+#[Fillable(['name', 'slug', 'type', 'personal_user_id', 'limit_profile_id', 'limit_profile_source'])]
 class Workspace extends Model
 {
     /** @use HasFactory<WorkspaceFactory> */
@@ -206,6 +208,7 @@ class Workspace extends Model
     {
         return [
             'type' => WorkspaceType::class,
+            'limit_profile_source' => LimitProfileSource::class,
             'database_storage_warned_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',

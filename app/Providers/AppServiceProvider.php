@@ -157,6 +157,16 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        // Campus verification (ADR-025): requesting, confirming, and releasing,
+        // per user. Code emails have their own limits (CampusCodeThrottle), and
+        // each code allows 5 attempts.
+        RateLimiter::for('campus-verification', function (Request $request): Limit {
+            $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
+
+            return Limit::perMinute((int) config('sakala.rate_limits.campus_verification', 10))
+                ->by('campus-verification:'.(string) $identifier);
+        });
+
         RateLimiter::for('inspection', function (Request $request): Limit {
             $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
 

@@ -20,6 +20,7 @@ use App\Console\Commands\PurgeDeletedProjectsCommand;
 use App\Console\Commands\RollUpProjectMetricsCommand;
 use App\Console\Commands\SettleInspectionHoldsCommand;
 use App\Console\Commands\SleepIdleProjectsCommand;
+use App\Console\Commands\SweepInstitutionVerificationsCommand;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -90,6 +91,15 @@ Schedule::command(CheckValkeyUsageCommand::class)
 // SAKALA_CUSTOM_DOMAINS_ENABLED is off.
 Schedule::command(CheckCustomDomainsCommand::class)
     ->everyMinute()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// Campus verifications (ADR-025): reminders, grace, and expiry. Each step
+// is recorded on the claim, so hourly keeps the dates within an hour and a
+// repeated run does nothing twice. Nothing while
+// SAKALA_CAMPUS_VERIFICATION_ENABLED is off.
+Schedule::command(SweepInstitutionVerificationsCommand::class)
+    ->hourly()
     ->withoutOverlapping()
     ->onOneServer();
 

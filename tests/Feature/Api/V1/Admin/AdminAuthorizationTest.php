@@ -8,6 +8,8 @@ use App\Models\AgentNode;
 use App\Models\AuditEvent;
 use App\Models\Deployment;
 use App\Models\Feedback;
+use App\Models\InstitutionDomain;
+use App\Models\InstitutionVerification;
 use App\Models\LimitProfile;
 use App\Models\Project;
 use App\Models\ProjectDomain;
@@ -36,6 +38,8 @@ function adminApiRoutes(): array
     $command = AgentCommand::factory()->create(['agent_node_id' => $agent->id]);
     $feedback = Feedback::factory()->create(['user_id' => $user->id]);
     $domain = ProjectDomain::factory()->create(['project_id' => $project->id]);
+    $verification = InstitutionVerification::factory()->create(['user_id' => $user->id]);
+    $institutionDomain = InstitutionDomain::query()->create(['domain' => 'kampus.ac.id']);
 
     return [
         'overview' => ['GET', '/api/v1/admin/overview'],
@@ -77,6 +81,12 @@ function adminApiRoutes(): array
         'custom domains index' => ['GET', '/api/v1/admin/custom-domains'],
         'custom domains disable' => ['POST', "/api/v1/admin/custom-domains/{$domain->id}/disable"],
         'custom domains enable' => ['POST', "/api/v1/admin/custom-domains/{$domain->id}/enable"],
+        'institution verifications index' => ['GET', '/api/v1/admin/institution-verifications'],
+        'institution verifications revoke' => ['POST', "/api/v1/admin/institution-verifications/{$verification->id}/revoke"],
+        'institution verifications allow reclaim' => ['POST', "/api/v1/admin/institution-verifications/{$verification->id}/allow-reclaim"],
+        'institution domains index' => ['GET', '/api/v1/admin/institution-domains'],
+        'institution domains store' => ['POST', '/api/v1/admin/institution-domains'],
+        'institution domains update' => ['PATCH', "/api/v1/admin/institution-domains/{$institutionDomain->id}"],
         'pilot validation metrics' => ['GET', '/api/v1/admin/metrics/pilot-validation'],
         'signals' => ['GET', '/api/v1/admin/signals'],
     ];
@@ -95,8 +105,8 @@ test('the route list covers every admin route', function (): void {
 
     $covered = collect(adminApiRoutes())
         ->map(fn (array $route): string => $route[0].' '.preg_replace(
-            ['#/projects/[^/]+#', '#/users/\d+#', '#/workspaces/[^/]+#', '#/limit-profiles/[^/]+#', '#/deployments/(?!failures|failure-summary)[^/]+#', '#/agents/[^/]+/commands/[^/]+#', '#/agents/(?!.*commands/\{)[^/]+#', '#/feedback/[^/]+#', '#/custom-domains/[^/]+/#'],
-            ['/projects/{project}', '/users/{user}', '/workspaces/{workspace}', '/limit-profiles/{limitProfile}', '/deployments/{deployment}', '/agents/{agent}/commands/{command}', '/agents/{agent}', '/feedback/{feedback}', '/custom-domains/{domain}/'],
+            ['#/projects/[^/]+#', '#/users/\d+#', '#/workspaces/[^/]+#', '#/limit-profiles/[^/]+#', '#/deployments/(?!failures|failure-summary)[^/]+#', '#/agents/[^/]+/commands/[^/]+#', '#/agents/(?!.*commands/\{)[^/]+#', '#/feedback/[^/]+#', '#/custom-domains/[^/]+/#', '#/institution-verifications/[^/]+/#', '#/institution-domains/[^/]+#'],
+            ['/projects/{project}', '/users/{user}', '/workspaces/{workspace}', '/limit-profiles/{limitProfile}', '/deployments/{deployment}', '/agents/{agent}/commands/{command}', '/agents/{agent}', '/feedback/{feedback}', '/custom-domains/{domain}/', '/institution-verifications/{verification}/', '/institution-domains/{institutionDomain}'],
             ltrim($route[1], '/'),
         ))
         ->sort()
