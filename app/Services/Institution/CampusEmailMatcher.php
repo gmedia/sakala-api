@@ -48,7 +48,7 @@ final class CampusEmailMatcher
         $at = strrpos($address, '@');
 
         if ($at === false || $at === 0 || str_ends_with($address, '.')) {
-            throw new CampusEmailNotEligibleException;
+            throw CampusEmailNotEligibleException::address();
         }
 
         $local = substr($address, 0, $at);
@@ -57,13 +57,13 @@ final class CampusEmailMatcher
         // Quoted local parts, comments, and non-ASCII would give one mailbox
         // several canonical forms (`"rani"@`, `rani(x)@`), so they are refused.
         if ($host === null || preg_match(self::DOT_ATOM_LOCAL_PART, $local) !== 1) {
-            throw new CampusEmailNotEligibleException;
+            throw CampusEmailNotEligibleException::address();
         }
 
         $resolved = $this->parser->icannDomainOf($host);
 
         if ($resolved === null || ! $this->allowed($resolved['suffix'], $resolved['registrable'])) {
-            throw new CampusEmailNotEligibleException;
+            throw CampusEmailNotEligibleException::domain();
         }
 
         if ($this->blocked($host)) {
