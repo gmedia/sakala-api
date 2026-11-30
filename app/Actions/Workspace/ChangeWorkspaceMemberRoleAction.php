@@ -6,6 +6,7 @@ namespace App\Actions\Workspace;
 
 use App\Enums\NotificationCategory;
 use App\Enums\WorkspaceRole;
+use App\Exceptions\Classroom\ClassroomLastTeacherException;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
@@ -28,6 +29,10 @@ final class ChangeWorkspaceMemberRoleAction
         private readonly ClassroomStaffAccess $classroomStaff,
     ) {}
 
+    /**
+     * @throws ClassroomLastTeacherException when the member is the last teacher of a class of this team and would
+     *                                       stop qualifying (ADR-026)
+     */
     public function handle(User $actor, Workspace $workspace, WorkspaceMember $member, WorkspaceRole $role): WorkspaceMember
     {
         WorkspaceOwnership::ensureTeam($workspace);

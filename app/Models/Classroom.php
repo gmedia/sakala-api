@@ -42,6 +42,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property int|null $participants_count Present after withParticipantsCount().
+ * @property int|null $invitations_count Live invitations; present after withParticipantsCount().
  */
 #[Fillable(['host_workspace_id', 'name', 'status', 'ends_at', 'archive_days', 'purge_at', 'asks_student_number', 'join_token_hash', 'join_token_encrypted', 'join_expires_at', 'created_by'])]
 #[Hidden(['join_token_hash', 'join_token_encrypted'])]
@@ -85,7 +86,10 @@ class Classroom extends Model
      */
     public function scopeWithParticipantsCount(Builder $query): Builder
     {
-        return $query->withCount(['enrollments as participants_count' => fn (Builder $enrollments) => $enrollments->whereIn('status', ClassroomEnrollmentStatus::heldValues())]);
+        return $query->withCount([
+            'enrollments as participants_count' => fn (Builder $enrollments) => $enrollments->whereIn('status', ClassroomEnrollmentStatus::heldValues()),
+            'enrollments as invitations_count' => fn (Builder $enrollments) => $enrollments->where('status', ClassroomEnrollmentStatus::Invited)->where('invite_expires_at', '>', now()),
+        ]);
     }
 
     /** @return BelongsTo<Workspace, $this> */
@@ -104,6 +108,18 @@ class Classroom extends Model
     public function enrollments(): HasMany
     {
         return $this->hasMany(ClassroomEnrollment::class);
+    }
+
+    /**
+     * Invitations from a CSV roster not yet accepted, live or expired. Also
+     * the scoped route binding of `{invitation}`, so an accepted row or a row
+     * of another class is a 404 there.
+     *
+     * @return HasMany<ClassroomEnrollment, $this>
+     */
+    public function invitations(): HasMany
+    {
+        return $this->hasMany(ClassroomEnrollment::class)->where('status', ClassroomEnrollmentStatus::Invited);
     }
 
     /** @return array<string, string> */

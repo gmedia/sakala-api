@@ -166,6 +166,16 @@ class AppServiceProvider extends ServiceProvider
                 ->by('classroom-join:'.(string) $identifier);
         });
 
+        // Checking and importing CSV rosters and resending invitations
+        // (ADR-026), per account. Invitation emails have their own daily
+        // limits (ClassroomInviteThrottle).
+        RateLimiter::for('classroom-roster', function (Request $request): Limit {
+            $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
+
+            return Limit::perMinute((int) config('sakala.rate_limits.classroom_roster', 10))
+                ->by('classroom-roster:'.(string) $identifier);
+        });
+
         // Reading a class link without a session (ADR-026), per IP. Higher than
         // the join limit: a whole class behind one campus NAT opens the link at
         // the same moment.

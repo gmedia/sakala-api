@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Workspace;
 
 use App\Enums\NotificationCategory;
+use App\Exceptions\Classroom\ClassroomLastTeacherException;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
@@ -18,7 +19,7 @@ use Illuminate\Support\Facades\DB;
  * request checks membership afresh. The last owner can be neither removed nor
  * leave. Projects stay with the workspace, the invitations the member
  * sent are revoked, and as staff of the team's classes they lose its class
- * seats (ADR-026). A removed member gets a `workspace` notification; one who
+ * seats (ADR-026); the last teacher of a class is refused instead. A removed member gets a `workspace` notification; one who
  * leaves does not.
  */
 final class RemoveWorkspaceMemberAction
@@ -28,6 +29,10 @@ final class RemoveWorkspaceMemberAction
         private readonly ClassroomStaffAccess $classroomStaff,
     ) {}
 
+    /**
+     * @throws ClassroomLastTeacherException when the member is the last teacher of a class of this team and would
+     *                                       stop qualifying (ADR-026)
+     */
     public function handle(User $actor, Workspace $workspace, WorkspaceMember $member): void
     {
         WorkspaceOwnership::ensureTeam($workspace);

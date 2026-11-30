@@ -9,8 +9,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * A class as anyone holding its link sees it, without a session: no ID, no
- * participant, nothing about the reader.
+ * A class as anyone holding its link or an invitation sees it, without a
+ * session: no ID, no participant, no invited name or address, nothing about
+ * the reader.
  *
  * @mixin ClassroomInviteData
  *
@@ -32,11 +33,14 @@ final class ClassroomInviteResource extends JsonResource
             /** Whether joining asks for a student number (NIM). */
             'asks_student_number' => $classroom->asks_student_number,
             /**
-             * When this link stops working.
+             * `link` for the class link, `invitation` for the token of an invitation email. Both are accepted
+             * the same way.
              *
-             * @var string
+             * @var 'link'|'invitation'
              */
-            'expires_at' => $classroom->join_expires_at?->toAtomString(),
+            'kind' => $this->resource->kind,
+            /** When this link or invitation stops working. */
+            'expires_at' => $this->resource->expiresAt->toAtomString(),
         ];
     }
 }

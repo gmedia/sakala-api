@@ -65,6 +65,9 @@ return [
         'classroom_join' => (int) env('SAKALA_CLASSROOM_JOIN_RATE_LIMIT', 10),
         // Per minute per IP: reading a class link without a session (ADR-026).
         'classroom_invite' => (int) env('SAKALA_CLASSROOM_INVITE_RATE_LIMIT', 60),
+        // Per minute per user: checking or importing a CSV roster and
+        // resending an invitation (ADR-026).
+        'classroom_roster' => (int) env('SAKALA_CLASSROOM_ROSTER_RATE_LIMIT', 10),
     ],
 
     // Current versions of the published documents, stored per user on acceptance.
@@ -357,6 +360,12 @@ return [
         // `max_classroom_participants` null. Empty means
         // ClassroomRules::DEFAULT_MAX_PARTICIPANTS.
         'default_max_participants' => env('SAKALA_CLASSROOM_DEFAULT_MAX_PARTICIPANTS'),
+        // Daily limits on class invitation emails (ClassroomInviteThrottle),
+        // apart from the quota password resets share. Empty means the
+        // ClassroomRules::DEFAULT_INVITATION_EMAILS_* values (300, 200, 3).
+        'invitation_emails_per_day' => env('SAKALA_CLASSROOM_INVITE_EMAILS_PER_DAY'),
+        'invitation_emails_per_class_per_day' => env('SAKALA_CLASSROOM_INVITE_EMAILS_PER_CLASS_PER_DAY'),
+        'invitation_emails_per_address_per_day' => env('SAKALA_CLASSROOM_INVITE_EMAILS_PER_ADDRESS_PER_DAY'),
     ],
 
     'workspaces' => [

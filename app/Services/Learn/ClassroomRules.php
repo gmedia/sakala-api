@@ -62,6 +62,39 @@ final class ClassroomRules
     /** workspaces.name holds 100 characters. */
     public const SEAT_NAME_MAX_LENGTH = 100;
 
+    /** Days a class invitation from a CSV roster stays valid (decision 7). */
+    public const INVITATION_TTL_DAYS = 14;
+
+    /** Days an expired invitation is kept, shown as expired, before classrooms:prune-invitations deletes it with its address and student number. */
+    public const INVITATION_RETENTION_DAYS = 30;
+
+    /** Rows of one CSV roster, header excluded. */
+    public const ROSTER_MAX_ROWS = 200;
+
+    /** Size of one CSV roster file, in kilobytes. */
+    public const ROSTER_MAX_KILOBYTES = 256;
+
+    /** A name on a CSV row. */
+    public const INVITED_NAME_MAX_LENGTH = 120;
+
+    /** An address on a CSV row (RFC 5321 path limit, and the column). */
+    public const INVITED_EMAIL_MAX_LENGTH = 254;
+
+    /** Invitation emails per day for the whole installation, so a burst cannot use up the quota password resets share. */
+    public const DEFAULT_INVITATION_EMAILS_PER_DAY = 300;
+
+    /** Invitation emails per class per day. */
+    public const DEFAULT_INVITATION_EMAILS_PER_CLASS_PER_DAY = 200;
+
+    /** Invitation emails one address may receive per day, so resending cannot flood one mailbox. */
+    public const DEFAULT_INVITATION_EMAILS_PER_ADDRESS_PER_DAY = 3;
+
+    /** A class link or invitation token: JOIN_TOKEN_BYTES random bytes in base64url, without padding. */
+    public static function newToken(): string
+    {
+        return rtrim(strtr(base64_encode(random_bytes(self::JOIN_TOKEN_BYTES)), '+/', '-_'), '=');
+    }
+
     public static function enabled(): bool
     {
         return config('sakala.learn.enabled') === true;
@@ -90,7 +123,19 @@ final class ClassroomRules
             ->count();
     }
 
-    /** Active participants allowed in each class of this host. */
+    /**
+     * Places taken in a class: active participants and invitations that still
+     * work. The caller holds the class row lock when it matters.
+     */
+    public function heldPlacesIn(Classroom $classroom): int
+    {
+        return ClassroomEnrollment::query()
+            ->where('classroom_id', $classroom->id)
+            ->holdingPlace()
+            ->count();
+    }
+
+    /** Active participants and live invitations allowed in each class of this host. */
     public function maxParticipantsFor(Workspace $host): int
     {
         return max(0, $this->profileOf($host)->max_classroom_participants
@@ -121,6 +166,21 @@ final class ClassroomRules
             ->first()?->classroom?->host;
 
         return $host === null ? null : $this->seatProfileFor($host);
+    }
+
+    public function invitationEmailsPerDay(): int
+    {
+        return self::configuredOr('sakala.learn.invitation_emails_per_day', self::DEFAULT_INVITATION_EMAILS_PER_DAY);
+    }
+
+    public function invitationEmailsPerClassPerDay(): int
+    {
+        return self::configuredOr('sakala.learn.invitation_emails_per_class_per_day', self::DEFAULT_INVITATION_EMAILS_PER_CLASS_PER_DAY);
+    }
+
+    public function invitationEmailsPerAddressPerDay(): int
+    {
+        return self::configuredOr('sakala.learn.invitation_emails_per_address_per_day', self::DEFAULT_INVITATION_EMAILS_PER_ADDRESS_PER_DAY);
     }
 
     private function profileOf(Workspace $host): ?LimitProfile

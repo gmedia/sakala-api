@@ -34,7 +34,10 @@ final class ClassroomResource extends JsonResource
         $host = $this->resource->host ?? $this->resource->host()->firstOrFail();
 
         if (! array_key_exists('participants_count', $this->resource->getAttributes())) {
-            $this->resource->loadCount(['enrollments as participants_count' => fn (Builder $query) => $query->whereIn('status', ClassroomEnrollmentStatus::heldValues())]);
+            $this->resource->loadCount([
+                'enrollments as participants_count' => fn (Builder $query) => $query->whereIn('status', ClassroomEnrollmentStatus::heldValues()),
+                'enrollments as invitations_count' => fn (Builder $query) => $query->where('status', ClassroomEnrollmentStatus::Invited)->where('invite_expires_at', '>', now()),
+            ]);
         }
 
         return [
@@ -51,8 +54,11 @@ final class ClassroomResource extends JsonResource
             'asks_student_number' => $this->resource->asks_student_number,
             /** Active participants. */
             'participants_count' => (int) $this->resource->participants_count,
+            /** Invitations from a CSV roster that are not accepted and not expired. They hold a place each. */
+            'invitations_count' => (int) $this->resource->invitations_count,
             /**
-             * Active participants the class may have, from the host's limit profile or the installation default.
+             * Places the class has, from the host's limit profile or the installation default: active participants
+             * and live invitations together stay at or below it.
              *
              * @var int
              */

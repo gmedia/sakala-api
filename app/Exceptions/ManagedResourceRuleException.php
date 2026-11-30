@@ -29,7 +29,7 @@ abstract class ManagedResourceRuleException extends RuntimeException implements 
 
     public const STATUS = 409;
 
-    /** @var array<string, string> Extra field => `integer`, `string`, `nullable-string`, or `array`. */
+    /** @var array<string, string> Extra field => `integer`, `string`, `nullable-string`, `array`, or `string-list` (array of strings). */
     public const CONTEXT = [];
 
     /** What the response says about the code, for the OpenAPI document. */

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\Classroom\CreateClassroomAction;
 use App\Actions\Classroom\CreateClassroomJoinLinkAction;
+use App\Actions\Classroom\ImportClassroomRosterAction;
 use App\Data\Classroom\ClassroomSettingsData;
 use App\Enums\ClassroomStaffRole;
 use App\Models\Classroom;
@@ -11,7 +12,11 @@ use App\Models\ClassroomStaff;
 use App\Models\LimitProfile;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Notifications\Classroom\ClassroomInvitationNotification;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Facades\Notification;
 
 /**
  * A team owned by $teacher under a host profile that allows classes
@@ -52,4 +57,42 @@ function learnJoinToken(User $teacher, Classroom $classroom): string
 function addClassroomStaff(Classroom $classroom, User $user, ClassroomStaffRole $role): ClassroomStaff
 {
     return ClassroomStaff::query()->create(['classroom_id' => $classroom->id, 'user_id' => $user->id, 'role' => $role]);
+}
+
+/** A CSV roster upload with exactly these bytes. */
+function rosterUpload(string $contents, string $name = 'peserta.csv'): UploadedFile
+{
+    return UploadedFile::fake()->createWithContent($name, $contents);
+}
+
+/**
+ * Imports $csv into $classroom as $teacher, the way the API does, and
+ * returns the invitation token mailed to each address (Notification::fake()
+ * must be active).
+ *
+ * @return array<string, string> address => token
+ */
+function learnInvite(User $teacher, Classroom $classroom, string $csv): array
+{
+    app(ImportClassroomRosterAction::class)->handle($teacher, $classroom, $csv);
+
+    return learnInvitationTokens();
+}
+
+/**
+ * The latest invitation token mailed to each address so far.
+ *
+ * @return array<string, string> address => token
+ */
+function learnInvitationTokens(): array
+{
+    $addresses = [];
+
+    foreach (Notification::sentNotifications()[AnonymousNotifiable::class] ?? [] as $byKey) {
+        foreach ($byKey[ClassroomInvitationNotification::class] ?? [] as $sent) {
+            $addresses[$sent['notifiable']->routes['mail']] = $sent['notification']->token;
+        }
+    }
+
+    return $addresses;
 }

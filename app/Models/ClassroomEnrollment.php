@@ -6,31 +6,86 @@ namespace App\Models;
 
 use App\Enums\ClassroomEnrollmentSource;
 use App\Enums\ClassroomEnrollmentStatus;
+use App\Enums\ClassroomParticipantState;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A participant of a class and their class seat (ADR-026). One active
- * enrollment per account per class (partial unique index).
+ * A participant of a class and their class seat, or an invitation from a CSV
+ * roster (ADR-026). One active enrollment per account per class, and one
+ * invited or active row per invited address per class (partial unique
+ * indexes).
  *
  * @property string $id
  * @property string $classroom_id
- * @property int|null $user_id Null once the account is deleted.
+ * @property int|null $user_id Null for an invitation not yet accepted, and once the account is deleted.
  * @property string|null $seat_workspace_id
  * @property ClassroomEnrollmentStatus $status
  * @property ClassroomEnrollmentSource $source
  * @property string|null $student_number Only when the class asks for one; never in the audit trail.
+ * @property string|null $invited_name The name on the CSV row; never in the audit trail.
+ * @property string|null $invited_email The lower-cased address on the CSV row; never in the audit trail or the log.
+ * @property string|null $invite_token_hash SHA-256 of the token in the invitation email; null once accepted.
+ * @property CarbonImmutable|null $invite_expires_at
+ * @property CarbonImmutable|null $invited_at When the latest invitation email was sent.
  * @property CarbonImmutable|null $joined_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
-#[Fillable(['classroom_id', 'user_id', 'seat_workspace_id', 'status', 'source', 'student_number', 'joined_at'])]
+#[Fillable(['classroom_id', 'user_id', 'seat_workspace_id', 'status', 'source', 'student_number', 'invited_name', 'invited_email', 'invite_token_hash', 'invite_expires_at', 'invited_at', 'joined_at'])]
+#[Hidden(['invite_token_hash'])]
 class ClassroomEnrollment extends Model
 {
     use HasUuids;
+
+    /** The state staff see: an invitation past its expiry is `expired`. */
+    public function state(): ClassroomParticipantState
+    {
+        return match ($this->status) {
+            ClassroomEnrollmentStatus::Invited => $this->invite_expires_at?->isFuture() === true
+                ? ClassroomParticipantState::Invited
+                : ClassroomParticipantState::Expired,
+            ClassroomEnrollmentStatus::Active => ClassroomParticipantState::Active,
+            ClassroomEnrollmentStatus::Ended => ClassroomParticipantState::Ended,
+        };
+    }
+
+    /**
+     * Rows that take a participant place: active participants and invitations
+     * that still work. `max_classroom_participants` counts these.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeHoldingPlace(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $rows) => $rows
+            ->whereIn('status', ClassroomEnrollmentStatus::heldValues())
+            ->orWhere(fn (Builder $invited) => $invited
+                ->where('status', ClassroomEnrollmentStatus::Invited)
+                ->where('invite_expires_at', '>', now())));
+    }
+
+    /**
+     * Rows in one participant state, for the roster filter.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeInState(Builder $query, ClassroomParticipantState $state): Builder
+    {
+        return match ($state) {
+            ClassroomParticipantState::Invited => $query->where('status', ClassroomEnrollmentStatus::Invited)->where('invite_expires_at', '>', now()),
+            ClassroomParticipantState::Expired => $query->where('status', ClassroomEnrollmentStatus::Invited)->where('invite_expires_at', '<=', now()),
+            ClassroomParticipantState::Active => $query->where('status', ClassroomEnrollmentStatus::Active),
+            ClassroomParticipantState::Ended => $query->where('status', ClassroomEnrollmentStatus::Ended),
+        };
+    }
 
     /** @return BelongsTo<Classroom, $this> */
     public function classroom(): BelongsTo
@@ -56,6 +111,8 @@ class ClassroomEnrollment extends Model
         return [
             'status' => ClassroomEnrollmentStatus::class,
             'source' => ClassroomEnrollmentSource::class,
+            'invite_expires_at' => 'immutable_datetime',
+            'invited_at' => 'immutable_datetime',
             'joined_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
