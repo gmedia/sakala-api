@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Actions\Admin;
 
 use App\Data\Admin\AdminUserDetailData;
+use App\Enums\InstitutionVerificationStatus;
 use App\Enums\WorkspaceRole;
 use App\Enums\WorkspaceType;
 use App\Models\AuditEvent;
+use App\Models\InstitutionVerification;
 use App\Models\User;
 use App\Models\WorkspaceMember;
 use App\Services\Runtime\PilotRuntimeLimitService;
@@ -56,6 +58,12 @@ final class GetAdminUserDetailAction
                 ->whereHas('workspace', fn (Builder $query) => $query->where('type', WorkspaceType::Team))
                 ->count(),
             recentAuditEvents: $events,
+            campusVerification: InstitutionVerification::query()
+                ->where('user_id', $user->id)
+                ->orderByRaw('CASE WHEN status IN (?, ?) THEN 0 ELSE 1 END', InstitutionVerificationStatus::activeValues())
+                ->latest('created_at')
+                ->latest('id')
+                ->first(),
         );
     }
 }

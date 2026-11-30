@@ -8,6 +8,8 @@ use App\Http\Controllers\Api\V1\Admin\CustomDomainController;
 use App\Http\Controllers\Api\V1\Admin\DeploymentController;
 use App\Http\Controllers\Api\V1\Admin\EdgeController;
 use App\Http\Controllers\Api\V1\Admin\FeedbackController;
+use App\Http\Controllers\Api\V1\Admin\InstitutionDomainController;
+use App\Http\Controllers\Api\V1\Admin\InstitutionVerificationController;
 use App\Http\Controllers\Api\V1\Admin\LimitProfileController;
 use App\Http\Controllers\Api\V1\Admin\OverviewController;
 use App\Http\Controllers\Api\V1\Admin\PilotValidationMetricsController;
@@ -81,6 +83,15 @@ Route::prefix('admin')->middleware(['auth:web', 'can:admin'])->group(function ()
         Route::get('custom-domains', [CustomDomainController::class, 'index']);
         Route::post('custom-domains/{domain}/disable', [CustomDomainController::class, 'disable'])->whereUuid('domain');
         Route::post('custom-domains/{domain}/enable', [CustomDomainController::class, 'enable'])->whereUuid('domain');
+    });
+
+    // Campus email verification (ADR-025); 404 while SAKALA_CAMPUS_VERIFICATION_ENABLED is off.
+    Route::middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::CAMPUS_VERIFICATION)->group(function (): void {
+        Route::get('institution-verifications', [InstitutionVerificationController::class, 'index']);
+        Route::post('institution-verifications/{verification}/revoke', [InstitutionVerificationController::class, 'revoke'])->whereUuid('verification');
+        Route::get('institution-domains', [InstitutionDomainController::class, 'index']);
+        Route::post('institution-domains', [InstitutionDomainController::class, 'store']);
+        Route::patch('institution-domains/{institutionDomain}', [InstitutionDomainController::class, 'update'])->whereUuid('institutionDomain');
     });
 
     // Sakala Edge instances and their health

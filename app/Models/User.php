@@ -151,6 +151,16 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(Project::class);
     }
 
+    /**
+     * Campus email claims of this account (ADR-025), every status.
+     *
+     * @return HasMany<InstitutionVerification, $this>
+     */
+    public function institutionVerifications(): HasMany
+    {
+        return $this->hasMany(InstitutionVerification::class);
+    }
+
     /** @return HasOne<Workspace, $this> */
     public function personalWorkspace(): HasOne
     {

@@ -1,0 +1,88 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Actions\Institution\ConfirmCampusVerificationAction;
+use App\Actions\Institution\InstallCampusProfileAction;
+use App\Enums\InstitutionVerificationStatus;
+use App\Exceptions\Institution\CampusEmailTakenException;
+use App\Exceptions\Institution\CampusVerificationFullException;
+use App\Models\InstitutionVerification;
+use App\Models\User;
+use App\Services\Institution\CampusVerificationCode;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Notification;
+
+beforeEach(function (): void {
+    concurrencyRequiresPostgres();
+
+    $this->artisan('migrate:fresh');
+    config([
+        'sakala.campus_verification.enabled' => true,
+        'sakala.campus_verification.email_suffixes' => 'ac.id',
+        'sakala.campus_verification.max_active' => 20,
+    ]);
+    Notification::fake();
+    app(InstallCampusProfileAction::class)->handle('tes');
+});
+
+const CAMPUS_LOCKING_CODE = '246810';
+
+/** A pending claim of a new account for $email, whose code is CAMPUS_LOCKING_CODE. */
+function campusLockingPending(string $email): User
+{
+    $user = User::factory()->create();
+
+    InstitutionVerification::factory()->create([
+        'user_id' => $user->id,
+        'status' => InstitutionVerificationStatus::Pending,
+        'email' => $email,
+        'canonical_email' => $email,
+        'verified_at' => null,
+        'verified_until' => null,
+        'code_hash' => app(CampusVerificationCode::class)->hash(CAMPUS_LOCKING_CODE),
+        'code_expires_at' => now()->addMinutes(30),
+        'code_sent_at' => now(),
+    ]);
+
+    return $user;
+}
+
+test('two accounts confirming one address at once: confirmations are serialized and the second gets taken', function (): void {
+    $first = campusLockingPending('rani@kampus.ac.id');
+    $second = campusLockingPending('rani@kampus.ac.id');
+    $action = app(ConfirmCampusVerificationAction::class);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => $action->handle($first, CAMPUS_LOCKING_CODE),
+        fn () => $action->handle($second, CAMPUS_LOCKING_CODE),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('limit_profiles')
+        ->and(fn () => $action->handle($second, CAMPUS_LOCKING_CODE))->toThrow(CampusEmailTakenException::class)
+        ->and(InstitutionVerification::query()->active()->count())->toBe(1)
+        ->and(InstitutionVerification::query()->active()->sole()->user_id)->toBe($first->id);
+});
+
+test('two accounts cannot both take the last place: the count runs under the campus profile row lock', function (): void {
+    config(['sakala.campus_verification.max_active' => 1]);
+    $first = campusLockingPending('a@kampus.ac.id');
+    $second = campusLockingPending('b@kampus.ac.id');
+    $action = app(ConfirmCampusVerificationAction::class);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => $action->handle($first, CAMPUS_LOCKING_CODE),
+        fn () => $action->handle($second, CAMPUS_LOCKING_CODE),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('limit_profiles')
+        ->and(fn () => $action->handle($second, CAMPUS_LOCKING_CODE))->toThrow(CampusVerificationFullException::class)
+        ->and(InstitutionVerification::query()->active()->count())->toBe(1);
+});
+
+test('the partial unique index refuses a second active claim of one address on PostgreSQL', function (): void {
+    InstitutionVerification::factory()->create(['canonical_email' => 'rani@kampus.ac.id']);
+
+    expect(fn () => InstitutionVerification::factory()->create(['canonical_email' => 'rani@kampus.ac.id']))
+        ->toThrow(UniqueConstraintViolationException::class, 'institution_verifications_active_email_unique');
+});

@@ -192,7 +192,7 @@ test('a storage quota of zero locks every database of the workspace', function (
     sweepStorage();
 
     expect(commandsOf(AgentCommandType::LockDatabase))->toBe(1)
-        ->and(notificationTitles($team['owner']))->toBe(['Database dikunci karena penyimpanan penuh']);
+        ->and(notificationTitles($team['owner']))->toBe(['Database dikunci karena workspace tidak punya kuota database']);
 });
 
 test('a workspace without a profile follows the global storage default', function (): void {

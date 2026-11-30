@@ -24,14 +24,19 @@ class StoreLimitProfileRequest extends FormRequest
         return [
             ...$this->reasonRules(),
             'name' => ['required', 'string', 'max:100', Rule::unique(LimitProfile::class, 'name')],
-            'max_projects' => ['required', 'integer', 'between:1,1000'],
-            /** Projects that serve or are being deployed at once. */
-            'max_active_containers' => ['required', 'integer', 'between:1,1000'],
-            'max_active_deployments' => ['required', 'integer', 'between:1,100'],
-            /** Per project, in MB. */
-            'max_memory_mb' => ['required', 'integer', 'between:64,65536'],
-            /** Per project, in thousandths of a CPU. */
-            'max_cpu_millis' => ['required', 'integer', 'between:100,64000'],
+            /**
+             * Projects the workspace may hold. `null` (the default) follows the default of the workspace's type, as
+             * without a profile (ADR-025); the same holds for the next four fields.
+             */
+            'max_projects' => ['sometimes', 'nullable', 'integer', 'between:1,1000'],
+            /** Projects that serve or are being deployed at once. `null` follows the default of the workspace's type. */
+            'max_active_containers' => ['sometimes', 'nullable', 'integer', 'between:1,1000'],
+            /** Deployments at once. `null` follows the default of the workspace's type. */
+            'max_active_deployments' => ['sometimes', 'nullable', 'integer', 'between:1,100'],
+            /** Per project, in MB. `null` follows the default of the workspace's type. */
+            'max_memory_mb' => ['sometimes', 'nullable', 'integer', 'between:64,65536'],
+            /** Per project, in thousandths of a CPU. `null` follows the default of the workspace's type. */
+            'max_cpu_millis' => ['sometimes', 'nullable', 'integer', 'between:100,64000'],
             /** Deployments that build an image a workspace may create in the rolling hour; redeploys that reuse the live image do not count. Null follows SAKALA_PROJECT_MAX_BUILDS_PER_HOUR (default 20). */
             'max_builds_per_hour' => ['sometimes', 'nullable', 'integer', 'between:1,1000'],
             /**

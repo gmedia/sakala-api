@@ -309,8 +309,8 @@ test('assigning a limit profile is audited and detaching falls back to the defau
     $events = AuditEvent::query()->where('action', 'workspace.limit_profile_changed')->orderBy('id')->get();
 
     expect($events)->toHaveCount(2)
-        ->and($events[0]->metadata)->toBe(['from_limit_profile_id' => null, 'to_limit_profile_id' => $profile->id])
-        ->and($events[1]->metadata)->toBe(['from_limit_profile_id' => $profile->id, 'to_limit_profile_id' => null])
+        ->and($events[0]->metadata)->toBe(['from_limit_profile_id' => null, 'to_limit_profile_id' => $profile->id, 'source' => 'admin'])
+        ->and($events[1]->metadata)->toBe(['from_limit_profile_id' => $profile->id, 'to_limit_profile_id' => null, 'source' => null])
         ->and($events[0]->actor_type)->toBe('system')
         ->and($team->refresh()->limit_profile_id)->toBeNull();
 });

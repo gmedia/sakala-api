@@ -10,11 +10,12 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Answers 404 for the endpoints of an ADR-022, ADR-023, or ADR-024 feature
+ * Answers 404 for the endpoints of an ADR-022, ADR-023, ADR-024, or ADR-025 feature
  * while it is off (RuntimeFeatures), as if they did not exist, so an
  * installation that has not turned it on behaves exactly as before. The
  * parameter is RuntimeFeatures::WORKERS, RuntimeFeatures::SCHEDULES,
- * RuntimeFeatures::VALKEY, or RuntimeFeatures::CUSTOM_DOMAINS.
+ * RuntimeFeatures::VALKEY, RuntimeFeatures::CUSTOM_DOMAINS, or
+ * RuntimeFeatures::CAMPUS_VERIFICATION.
  */
 final class EnsureRuntimeFeatureEnabled
 {

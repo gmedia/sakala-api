@@ -200,7 +200,7 @@ test('an admin attaches a limit profile to a user personal workspace and clears 
     $events = AuditEvent::query()->where('action', 'workspace.limit_profile_changed')->orderBy('id')->get();
     expect($events)->toHaveCount(2)
         ->and($events[0]->subject_id)->toBe($personal->id)
-        ->and($events[0]->metadata)->toBe(['from_limit_profile_id' => null, 'to_limit_profile_id' => $profile->id, 'reason' => 'Magang']);
+        ->and($events[0]->metadata)->toBe(['from_limit_profile_id' => null, 'to_limit_profile_id' => $profile->id, 'source' => 'admin', 'reason' => 'Magang']);
 
     $this->actingAs($this->admin, 'web')
         ->putJson("/api/v1/admin/users/{$user->id}/limit-profile", ['limit_profile_id' => '0193b6a0-0000-7000-8000-000000000000', 'reason' => 'Salah'])

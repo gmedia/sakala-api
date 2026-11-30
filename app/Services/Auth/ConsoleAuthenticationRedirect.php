@@ -81,6 +81,12 @@ final class ConsoleAuthenticationRedirect
         return $this->url('/settings', ['tab' => 'notifications']);
     }
 
+    /** The Kampus tab of the settings page (ADR-025). */
+    public function campusSettings(): string
+    {
+        return $this->url('/settings', ['tab' => 'campus']);
+    }
+
     /**
      * The console page that confirms an email unsubscribe. It receives the query
      * of the signed API link unchanged, because the signature covers it byte for

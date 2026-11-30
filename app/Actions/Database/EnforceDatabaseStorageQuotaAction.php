@@ -172,17 +172,27 @@ final class EnforceDatabaseStorageQuotaAction
      */
     private function tellLocked(Workspace $workspace, int $usedBytes, int $limitMb): void
     {
+        // A quota of 0 is not "full": the workspace lost its database quota,
+        // for example when a campus verification ended (ADR-025).
+        $title = $limitMb === 0 ? 'Database dikunci karena workspace tidak punya kuota database' : 'Database dikunci karena penyimpanan penuh';
+        $message = $limitMb === 0
+            ? sprintf(
+                'Workspace %s tidak punya kuota database lagi, jadi semua database di workspace ini dikunci dan aplikasi tidak bisa terhubung. Datanya tidak dihapus dan backup tetap berjalan. Kalau verifikasi kampusmu berakhir, verifikasi lagi untuk membukanya, atau minta admin menaikkan kuota.',
+                $workspace->name,
+            )
+            : sprintf(
+                'Database di workspace %s sudah memakai %s dari kuota %d MB, jadi semua database di workspace ini dikunci dan aplikasi tidak bisa terhubung. Hapus database yang tidak dipakai, atau minta admin menaikkan kuota.',
+                $workspace->name,
+                DatabaseSize::megabytes($usedBytes),
+                $limitMb,
+            );
+
         foreach ($workspace->projectManagers() as $user) {
             $this->notifier->send(
                 user: $user,
                 category: NotificationCategory::Workspace,
-                title: 'Database dikunci karena penyimpanan penuh',
-                message: sprintf(
-                    'Database di workspace %s sudah memakai %s dari kuota %d MB, jadi semua database di workspace ini dikunci dan aplikasi tidak bisa terhubung. Hapus database yang tidak dipakai, atau minta admin menaikkan kuota.',
-                    $workspace->name,
-                    DatabaseSize::megabytes($usedBytes),
-                    $limitMb,
-                ),
+                title: $title,
+                message: $message,
                 mandatory: true,
                 workspaceId: $workspace->id,
             );

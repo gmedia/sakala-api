@@ -7,6 +7,7 @@ namespace App\Services\CustomDomain;
 use App\Data\CustomDomain\ParsedCustomDomainData;
 use App\Enums\CustomDomainKind;
 use App\Exceptions\CustomDomain\InvalidCustomDomainNameException;
+use Pdp\CannotProcessHost;
 use Pdp\Domain;
 use Pdp\Rules;
 use Pdp\SyntaxError;
@@ -96,6 +97,32 @@ final class CustomDomainNameParser
         }
 
         return $resolved->suffix()->isKnown() ? $resolved->registrableDomain()->toString() : null;
+    }
+
+    /**
+     * The public suffix and registrable domain of a hostname in ASCII form,
+     * from the ICANN section of the list only, so a private suffix such as
+     * `github.io` never counts (campus email verification, ADR-025). Null
+     * when the ICANN suffix is unknown or no label sits above it (`ac.id`).
+     *
+     * @return array{suffix: string, registrable: string}|null
+     */
+    public function icannDomainOf(string $hostname): ?array
+    {
+        try {
+            $resolved = $this->rules()->getICANNDomain(Domain::fromIDNA2008($hostname));
+        } catch (CannotProcessHost) {
+            return null;
+        }
+
+        $suffix = $resolved->suffix()->toString();
+        $registrable = $resolved->registrableDomain()->toString();
+
+        if ($suffix === '' || $registrable === '') {
+            return null;
+        }
+
+        return ['suffix' => $suffix, 'registrable' => $registrable];
     }
 
     /** Lowercase, without spaces, scheme, path, port, or trailing dot. */

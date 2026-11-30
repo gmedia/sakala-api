@@ -108,10 +108,12 @@ class PilotRuntimeLimitService
     public function limitsFor(Workspace $workspace): WorkspaceLimitsData
     {
         $profile = $workspace->limit_profile_id === null ? null : $workspace->limitProfile;
+        $defaults = $this->defaultLimitsFor($workspace);
 
         if ($profile !== null) {
             return WorkspaceLimitsData::fromProfile(
                 $profile,
+                $defaults,
                 $this->idleSleepMinutesFor($profile),
                 $this->maxReplicasFor($profile),
                 $this->maxBuildsPerHourFor($profile),
@@ -123,9 +125,19 @@ class PilotRuntimeLimitService
                 $this->maxValkeysFor($profile),
                 $this->maxValkeyMemoryMbFor($profile),
                 $this->maxCustomDomainsFor($profile),
+                $workspace->limit_profile_source,
             );
         }
 
+        return $defaults;
+    }
+
+    /**
+     * The limits of a workspace of this type without a profile. A null base
+     * field of a profile follows them too (ADR-025).
+     */
+    private function defaultLimitsFor(Workspace $workspace): WorkspaceLimitsData
+    {
         $maxProjects = (int) config('sakala.pilot_limits.max_projects_per_user', 3);
         $workloads = $this->scheduleLimitsFor(null);
         $personal = new WorkspaceLimitsData(
