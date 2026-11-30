@@ -10,10 +10,12 @@ use App\Http\Requests\Concerns\ValidatesBuildConfiguration;
 use App\Models\Project;
 use App\Models\Workspace;
 use App\Rules\GithubRepositoryUrl;
+use App\Support\GitHub\RepositoryParser;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use InvalidArgumentException;
 
 final class StoreProjectRequest extends FormRequest
 {
@@ -26,14 +28,39 @@ final class StoreProjectRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        if ($this->has('repository') || ! $this->has('repository_url')) {
+        if (! $this->has('repository') && $this->has('repository_url')) {
+            $this->merge(['repository' => [
+                'type' => GithubRepositorySource::PublicUrl->value,
+                'url' => $this->input('repository_url'),
+            ]]);
+        }
+
+        $this->fillBranchFromRepositoryUrl();
+    }
+
+    /**
+     * A `.../tree/<branch>` address names the branch too: it fills `branch`
+     * when the caller sent none. A branch the caller sent always wins.
+     */
+    private function fillBranchFromRepositoryUrl(): void
+    {
+        $url = $this->input('repository.url');
+
+        if ($this->input('repository.type') !== GithubRepositorySource::PublicUrl->value
+            || ! is_string($url)
+            || ! in_array($this->input('branch'), [null, ''], true)) {
             return;
         }
 
-        $this->merge(['repository' => [
-            'type' => GithubRepositorySource::PublicUrl->value,
-            'url' => $this->input('repository_url'),
-        ]]);
+        try {
+            $branch = app(RepositoryParser::class)->parse($url)->branch;
+        } catch (InvalidArgumentException) {
+            return; // The url rule answers with the reason.
+        }
+
+        if ($branch !== null) {
+            $this->merge(['branch' => $branch]);
+        }
     }
 
     /**
@@ -67,7 +94,7 @@ final class StoreProjectRequest extends FormRequest
             'name' => ['required', 'string', 'max:120'],
             'repository' => ['required', 'array'],
             'repository.type' => ['required', 'string', 'in:public_url,github_installation'],
-            'repository.url' => ['bail', 'required_if:repository.type,public_url', 'prohibited_unless:repository.type,public_url', 'string', 'url', 'max:255', new GithubRepositoryUrl],
+            'repository.url' => ['bail', 'required_if:repository.type,public_url', 'prohibited_unless:repository.type,public_url', 'string', 'max:255', new GithubRepositoryUrl],
             'repository.installation_id' => ['required_if:repository.type,github_installation', 'prohibited_unless:repository.type,github_installation', 'uuid'],
             'repository.repository_id' => ['required_if:repository.type,github_installation', 'prohibited_unless:repository.type,github_installation', 'integer', 'min:1'],
             'branch' => ['required', 'string', 'max:255'],

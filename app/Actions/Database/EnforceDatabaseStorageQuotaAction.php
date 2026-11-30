@@ -15,6 +15,7 @@ use App\Services\Notification\UserNotifier;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Support\Database\DatabaseAudit;
 use App\Support\Database\DatabaseSize;
+use App\Support\Formatting\ByteSize;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -156,10 +157,10 @@ final class EnforceDatabaseStorageQuotaAction
                 category: NotificationCategory::Workspace,
                 title: 'Penyimpanan database hampir penuh',
                 message: sprintf(
-                    'Database di workspace %s sudah memakai %s dari kuota %d MB. Saat penuh, semua database di workspace ini dikunci sampai pemakaiannya turun atau kuotanya dinaikkan.',
+                    'Database di workspace %s sudah memakai %s dari kuota %s. Saat penuh, semua database di workspace ini dikunci sampai pemakaiannya turun atau kuotanya dinaikkan.',
                     $workspace->name,
-                    DatabaseSize::megabytes($usedBytes),
-                    $limitMb,
+                    ByteSize::format($usedBytes),
+                    ByteSize::megabytes($limitMb),
                 ),
                 workspaceId: $workspace->id,
             );
@@ -181,10 +182,10 @@ final class EnforceDatabaseStorageQuotaAction
                 $workspace->name,
             )
             : sprintf(
-                'Database di workspace %s sudah memakai %s dari kuota %d MB, jadi semua database di workspace ini dikunci dan aplikasi tidak bisa terhubung. Hapus database yang tidak dipakai, atau minta admin menaikkan kuota.',
+                'Database di workspace %s sudah memakai %s dari kuota %s, jadi semua database di workspace ini dikunci dan aplikasi tidak bisa terhubung. Hapus database yang tidak dipakai, atau minta admin menaikkan kuota.',
                 $workspace->name,
-                DatabaseSize::megabytes($usedBytes),
-                $limitMb,
+                ByteSize::format($usedBytes),
+                ByteSize::megabytes($limitMb),
             );
 
         foreach ($workspace->projectManagers() as $user) {

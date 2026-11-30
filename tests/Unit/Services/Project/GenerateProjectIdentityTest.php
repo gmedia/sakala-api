@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Actions\Project\GenerateProjectIdentity;
 use App\Data\Project\ProjectIdentity;
 use App\Models\Project;
+use App\Support\Slug\GenerateSlug;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Validation\ValidationException;
@@ -76,4 +77,24 @@ it('Menghasilkan slug unik tanpa melebihi batas 63 karakter', function () {
         ->and(strlen($result->slug))->toBe(63)
         ->and($result->defaultDomain)
         ->toBe(str_repeat('a', 61).'-1.sakala.app');
+});
+
+it('keeps a colliding long slug a valid DNS label when the cut falls on a hyphen', function () {
+    // 60 letters, a space, "bc": the slug is 63 characters. The second one
+    // needs "-1", which cuts the base to 61 characters, right after the hyphen.
+    $name = str_repeat('a', 60).' bc';
+    Project::factory()->create(['slug' => str_repeat('a', 60).'-bc']);
+
+    $result = $this->action->handle($name);
+
+    expect($result->slug)->toBe(str_repeat('a', 60).'-1')
+        ->and($result->slug)->toMatch(GenerateSlug::DNS_LABEL_PATTERN)
+        ->and($result->defaultDomain)->toBe(str_repeat('a', 60).'-1.sakala.app');
+});
+
+it('gives a 62-letter name followed by " b" a slug without a trailing hyphen', function () {
+    $result = $this->action->handle(str_repeat('a', 62).' b');
+
+    expect($result->slug)->toBe(str_repeat('a', 62))
+        ->and($result->slug)->toMatch(GenerateSlug::DNS_LABEL_PATTERN);
 });

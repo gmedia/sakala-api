@@ -9,6 +9,7 @@ use App\Exceptions\GitHub\GithubUnavailableException;
 use App\Models\GithubInstallation;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\GitHub\CommitMessage;
 use App\Support\GitHub\RepositoryParser;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Validation\ValidationException;
@@ -152,9 +153,8 @@ final class GithubBranchService
 
         return [
             'sha' => $commits[0]['sha'],
-            'message' => trim(
-                explode("\n", $commits[0]['commit']['message'], 2)[0],
-            ),
+            // The subject line, read like a pushed commit's (`\r\n`, control characters, broken UTF-8).
+            'message' => CommitMessage::subject((string) $commits[0]['commit']['message']) ?? '',
         ];
     }
 

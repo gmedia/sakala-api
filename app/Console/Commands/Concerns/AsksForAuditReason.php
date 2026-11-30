@@ -30,18 +30,24 @@ trait AsksForAuditReason
             $reason = trim((string) $this->ask('Reason for this change (stored in the audit log)'));
 
             if ($reason === '') {
-                $this->components->error('A reason is required in a terminal. Nothing changed.');
+                $this->refuseReason('A reason is required in a terminal. Nothing changed.');
 
                 return null;
             }
         }
 
         if (mb_strlen($reason) > self::MAX_AUDIT_REASON_LENGTH) {
-            $this->components->error('The reason may be at most '.self::MAX_AUDIT_REASON_LENGTH.' characters. Nothing changed.');
+            $this->refuseReason('The reason may be at most '.self::MAX_AUDIT_REASON_LENGTH.' characters. Nothing changed.');
 
             return null;
         }
 
         return $reason;
+    }
+
+    /** Prints why the reason was refused; a command with machine output overrides it. */
+    protected function refuseReason(string $message): void
+    {
+        $this->components->error($message);
     }
 }

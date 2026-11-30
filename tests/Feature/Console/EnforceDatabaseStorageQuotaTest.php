@@ -65,7 +65,7 @@ test('at the warning share owners and members are told once, viewers never', fun
     expect(notificationTitles($team['owner']))->toBe(['Penyimpanan database hampir penuh'])
         ->and($notification->data['category'])->toBe(NotificationCategory::Workspace->value)
         ->and($notification->data['workspace_id'])->toBe($team['workspace']->id)
-        ->and($notification->data['message'])->toBe("Database di workspace {$team['workspace']->name} sudah memakai 80,0 MB dari kuota 100 MB. Saat penuh, semua database di workspace ini dikunci sampai pemakaiannya turun atau kuotanya dinaikkan.")
+        ->and($notification->data['message'])->toBe("Database di workspace {$team['workspace']->name} sudah memakai 80 MB dari kuota 100 MB. Saat penuh, semua database di workspace ini dikunci sampai pemakaiannya turun atau kuotanya dinaikkan.")
         ->and(notificationTitles($team['viewer']))->toBe([])
         ->and($audit->subject_id)->toBe($team['workspace']->id)
         ->and(commandsOf(AgentCommandType::LockDatabase))->toBe(0);

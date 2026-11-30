@@ -8,7 +8,6 @@ use App\Enums\AgentAuthStatus;
 use App\Models\AgentNode;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 final class EnsureAgentToken
@@ -20,18 +19,13 @@ final class EnsureAgentToken
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $authHeader = $request->header('Authorization');
+        // The `Bearer` scheme is case-insensitive (RFC 6750); read like the Edge middleware.
+        $token = $request->bearerToken();
         $agentId = $request->header('X-Agent-Id');
 
-        if (! $authHeader || ! $agentId) {
+        if (! $token || ! $agentId) {
             abort(401, 'Unauthorized');
         }
-
-        if (! Str::startsWith($authHeader, 'Bearer ')) {
-            abort(401, 'Unauthorized');
-        }
-
-        $token = Str::substr($authHeader, 7);
 
         $agent = AgentNode::where('agent_id', $agentId)->first();
 

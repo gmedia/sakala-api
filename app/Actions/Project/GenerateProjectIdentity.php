@@ -10,7 +10,6 @@ use App\Models\RetiredProjectSlug;
 use App\Support\Domains\ProjectDomainGenerator;
 use App\Support\Slug\GenerateSlug;
 use App\Support\Slug\ReservedSlug;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class GenerateProjectIdentity
@@ -23,9 +22,7 @@ class GenerateProjectIdentity
 
     protected function resolveCollision(string $slug): string
     {
-        $maxLength = 63;
-
-        $candidateSlug = Str::limit($slug, $maxLength, '');
+        $candidateSlug = $this->slugGenerator->truncate($slug, GenerateSlug::MAX_LENGTH);
 
         if (! $this->isTaken($candidateSlug)) {
             return $candidateSlug;
@@ -36,11 +33,8 @@ class GenerateProjectIdentity
         do {
             $suffix = '-'.$counter;
 
-            $base = Str::limit(
-                $slug,
-                $maxLength - strlen($suffix),
-                ''
-            );
+            // Without the hyphen a cut can leave, so `<base>-<n>` never holds `--`.
+            $base = $this->slugGenerator->truncate($slug, GenerateSlug::MAX_LENGTH - strlen($suffix));
 
             $candidateSlug = $base.$suffix;
             $counter++;

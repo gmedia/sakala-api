@@ -180,6 +180,22 @@ Webhook juga membaca project yang auto-deploy-nya dijeda setelah rollback (`auto
 
 Deployment dari push mencatat siapa yang push di `deployments.triggered_by_name`: `pusher.name` dari payload, lalu `sender.login` bila kosong, dipangkas spasinya dan paling panjang 255 karakter; `null` bila keduanya tidak ada. Nama ini yang tampil di `triggered_by` deployment, bukan anggota workspace yang menjadi sandaran deployment-nya.
 
+### URL Repository Publik
+
+`repository.url` (atau `repository_url`) di `POST /api/v1/app/projects`, serta `repository_url` di `POST /api/v1/app/github/repositories/validate` dan `GET /api/v1/app/github/repositories/branches`, menerima bentuk yang sama dengan Console. Semuanya disimpan dan dijawab sebagai satu alamat kanonik `https://github.com/<owner>/<repo>`, dengan huruf besar-kecil seperti yang diketik:
+
+| Bentuk | Contoh |
+| --- | --- |
+| Alamat repository, dengan atau tanpa `www.`, `/` di akhir, atau `.git` | `https://github.com/owner/repo.git` |
+| Tanpa skema, atau dengan `http://` | `github.com/owner/repo` |
+| Halaman di dalam repository (branch, file, issue), dengan query atau hash | `https://github.com/owner/repo/tree/main`, `.../blob/main/README.md?plain=1#L3` |
+| SSH dari tombol Code | `git@github.com:owner/repo.git`, `ssh://git@github.com/owner/repo.git` |
+| Singkatan | `owner/repo` |
+
+Owner mengikuti aturan GitHub (huruf, angka, dan `-`, tidak diawali `-`, paling panjang 39 karakter), dan nama repository huruf, angka, `.`, `_`, dan `-` (paling panjang 100, tidak boleh hanya titik). Host selain `github.com`, port selain bawaan, skema selain `http`/`https`, dan username, password, atau token di dalam URL ditolak dengan `422` di field itu. Aturan ini dikunci oleh fixture `tests/Fixtures/contracts/github-repository-urls.json`, yang juga dipakai test Console.
+
+Alamat halaman branch (`.../tree/<branch>`) mengisi `branch` bila request tidak mengirim `branch` atau mengirimnya kosong. Branch dibaca dari semua segmen setelah `tree` (`.../tree/feat/login` menjadi `feat/login`), jadi untuk alamat folder di dalam branch, kirim `branch` sendiri. `branch` yang dikirim selalu menang. Nama yang tidak mungkin jadi nama branch git (misalnya berisi `..`) diabaikan.
+
 ### Push di Monorepo
 
 Beberapa project di satu workspace boleh memakai repository dan branch yang sama, masing-masing dengan `root_directory` sendiri (misalnya `apps/web`, `apps/api`, `apps/landing`). Push hanya men-deploy project yang terkena perubahan, supaya perubahan di satu folder tidak mengantrekan build semua aplikasi. Belum ada setelan untuk aturan ini; daftar path yang diawasi (watch paths) sengaja ditunda.
