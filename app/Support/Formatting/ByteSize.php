@@ -24,6 +24,8 @@ final class ByteSize
 
     private const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
+    private const MEGABYTE_UNIT = 2;
+
     private const LOCALE = 'id';
 
     /** One decimal: rounded as `round(value * 10) / 10` on both sides, so they agree. */
@@ -44,9 +46,12 @@ final class ByteSize
         return Number::format(self::rounded($value), maxPrecision: 1, locale: self::LOCALE).' '.self::UNITS[$unit];
     }
 
+    /** A size typed in MB (a quota, a memory limit). Nothing reads `0 MB`, the unit it was set in, not `0 B`. */
     public static function megabytes(int $megabytes): string
     {
-        return self::format($megabytes * self::BYTES_PER_MEGABYTE);
+        return $megabytes === 0
+            ? Number::format(0, locale: self::LOCALE).' '.self::UNITS[self::MEGABYTE_UNIT]
+            : self::format($megabytes * self::BYTES_PER_MEGABYTE);
     }
 
     private static function rounded(float $value): float

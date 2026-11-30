@@ -24,7 +24,7 @@
 		{ "bytes": 1125899906842624, "text": "1.024 TB" }
 	],
 	"megabytes": [
-		{ "megabytes": 0, "text": "0 B" },
+		{ "megabytes": 0, "text": "0 MB" },
 		{ "megabytes": 64, "text": "64 MB" },
 		{ "megabytes": 256, "text": "256 MB" },
 		{ "megabytes": 1023, "text": "1.023 MB" },
