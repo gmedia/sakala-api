@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Bucket;
 
+use App\Support\Formatting\ByteSize;
+
 /**
  * Creating a bucket or raising its quota would push the MB the workspace's
  * buckets reserve above `max_bucket_storage_mb`.
@@ -26,10 +28,10 @@ final class BucketStorageLimitExceededException extends BucketRuleException
         parent::__construct($limitMb === 0
             ? 'Workspace ini belum punya jatah penyimpanan bucket. Minta admin mengaktifkannya lewat profil batas workspace.'
             : sprintf(
-                'Kuota %d MB melebihi sisa jatah penyimpanan bucket workspace ini (%d dari %d MB sudah dialokasikan). Kecilkan kuotanya, kecilkan atau hapus bucket lain, atau minta admin menaikkan jatahnya.',
-                $requestedMb,
-                $currentMb,
-                $limitMb,
+                'Kuota %s melebihi sisa jatah penyimpanan bucket workspace ini (%s dari %s sudah dialokasikan). Kecilkan kuotanya, kecilkan atau hapus bucket lain, atau minta admin menaikkan jatahnya.',
+                ByteSize::megabytes($requestedMb),
+                ByteSize::megabytes($currentMb),
+                ByteSize::megabytes($limitMb),
             ));
     }
 

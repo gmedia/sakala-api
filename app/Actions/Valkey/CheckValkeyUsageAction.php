@@ -10,6 +10,7 @@ use App\Enums\ValkeyStatus;
 use App\Models\ManagedValkey;
 use App\Services\Notification\UserNotifier;
 use App\Support\Database\DatabaseSize;
+use App\Support\Formatting\ByteSize;
 use App\Support\Valkey\ValkeyAudit;
 use Illuminate\Support\Facades\DB;
 
@@ -103,11 +104,11 @@ final class CheckValkeyUsageAction
                 category: NotificationCategory::Workspace,
                 title: 'Valkey hampir penuh',
                 message: sprintf(
-                    'Valkey %s di workspace %s sudah memakai %s dari %d MB. %s',
+                    'Valkey %s di workspace %s sudah memakai %s dari %s. %s',
                     $valkey->name,
                     $workspace->name,
-                    DatabaseSize::megabytes($valkey->used_memory_bytes),
-                    $valkey->maxmemory_mb,
+                    ByteSize::format($valkey->used_memory_bytes),
+                    ByteSize::megabytes($valkey->maxmemory_mb),
                     $consequence,
                 ),
                 workspaceId: $valkey->workspace_id,
