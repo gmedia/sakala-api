@@ -123,26 +123,64 @@ Keamanan credential dan data rahasia menerapkan prinsip pertahanan berlapis (*de
 
 ### Pola yang Didukung
 
-Penyaringan otomatis oleh `SecretRedactionService` mencakup:
-- Prefix token GitHub: `ghp_`, `gho_`, `ghs_`, `github_pat_`.
-- Format HTTP header: `Bearer <token>`.
-- Format URL dengan basic auth: `https://user:password@host...`.
-- Pasangan key-value sensitif (case-insensitive, mendukung snake_case, camelCase, kebab-case): `password`, `token`, `secret`, `app_key`, `authorization`, `api_key`, `access_token`, `refresh_token`, `client_secret`, `database_url`.
-- Seluruh key sensitif pada objek bersarang (*nested arrays*) di kolom `metadata`.
+Penyaringan oleh `SecretRedactionService` (`app/Services/Security/SecretRedactionService.php`) berjalan dalam dua lapis, berurutan.
 
-Selain pola di atas, API menghapus nilai persis dari environment variable project yang `is_secret = true` (`App\Services\Security\ProjectSecretValues`), sebelum event, log, dan pesan kegagalan disimpan atau dibroadcast. Yang dicocokkan: nilai mentah, tiap barisnya untuk nilai multi-baris, serta bentuk base64, base64url, URL-encoded, hex, dan JSON-escaped. Nilai di bawah 8 byte dan variabel non-secret dilewati, karena mengganti string pendek merusak log tanpa melindungi apa pun. Nilai yang sudah diganti setelah deployment berjalan tidak lagi dikenali, dan potongan atau hasil transformasi lain dari secret tidak tertangkap.
+**Lapis 1, nilai secret project.** API menghapus nilai persis dari environment variable project yang `is_secret = true` (`App\Services\Security\ProjectSecretValues`), sebelum event, log, dan pesan kegagalan disimpan atau dibroadcast. Yang dicocokkan: nilai mentah, tiap barisnya untuk nilai multi-baris, serta bentuk base64, base64url, URL-encoded, hex, dan JSON-escaped. Nilai di bawah 8 byte dan variabel non-secret dilewati, karena mengganti string pendek merusak log tanpa melindungi apa pun. Nilai yang sudah diganti setelah deployment berjalan tidak lagi dikenali, dan potongan atau hasil transformasi lain dari secret tidak tertangkap. Ini lapis yang paling bisa diandalkan, jadi tandai setiap credential sebagai secret.
+
+**Lapis 2, pola.** Jaring pengaman untuk nilai yang tidak ditandai secret. Aturan khusus dijalankan lebih dulu supaya aturan umum tidak memakan kata skema `Bearer` dan meninggalkan token-nya:
+
+| Urutan | Yang dikenali | Contoh sebelum | Contoh sesudah |
+| --- | --- | --- | --- |
+| 1 | Blok private key PEM (sampai baris `END`, atau sampai akhir teks bila baris `END` tidak ada) | `-----BEGIN RSA PRIVATE KEY-----` | `[REDACTED]` |
+| 2 | Header `Authorization` dan `Proxy-Authorization`, termasuk di JSON. Skema tetap terlihat | `Authorization: Bearer abc123` | `Authorization: Bearer [REDACTED]` |
+| 3 | Baris header `Cookie` dan `Set-Cookie`, seluruh nilainya | `Cookie: sid=abc; x=y` | `Cookie: [REDACTED]` |
+| 4 | Kredensial `Bearer`/`Basic` di luar header, bila mengandung angka (kalimat "missing Bearer token" tidak tersentuh) | `with Bearer abcDEF123456` | `with Bearer [REDACTED]` |
+| 5 | Password di URL untuk semua scheme. User dan host tetap terlihat | `postgres://app:pw@db/x` | `postgres://app:[REDACTED]@db/x` |
+| 6 | Token dengan format yang dipublikasikan penyedianya (daftar di bawah) | `ghp_…`, `AKIA…`, `eyJ….eyJ….…` | `[REDACTED]` |
+| 7 | Pasangan nama-nilai yang namanya secret: `NAME=value`, `NAME: value`, JSON `"name": "value"`, JSON yang di-escape, `'name' => 'value'`, `--name=value`, dan `?name=value&` | `DB_PASS=hunter2` | `DB_PASS=[REDACTED]` |
+
+Token pada urutan 6, dengan ID aturan [gitleaks](https://github.com/gitleaks/gitleaks) v8.30.1 (`config/gitleaks.toml`, lisensi MIT) yang menjadi sumber bentuknya:
+
+| Token | Aturan gitleaks | Catatan |
+| --- | --- | --- |
+| AWS access key ID (`AKIA`, `ASIA`, `ABIA`, `ACCA`, `A3T…`) | `aws-access-token` | Secret access key-nya tidak berprefix; tertangkap lewat nama seperti `AWS_SECRET_ACCESS_KEY` |
+| GitHub `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_` | `github-pat`, `github-oauth`, `github-app-token`, `github-refresh-token`, `github-fine-grained-pat` | Panjang berapa pun, supaya token terpotong ikut tertangkap |
+| GitLab `glpat-` | `gitlab-pat` | |
+| npm `npm_` | `npm-access-token` | |
+| Stripe `sk_` dan `rk_` (`live`, `test`, `prod`) | `stripe-access-token` | `pk_` adalah kunci publik dan dibiarkan |
+| Slack `xoxb-`, `xoxp-`, `xoxa-`, `xoxe-`, `xoxo-`, `xoxr-`, `xoxs-`, `xapp-`, URL `hooks.slack.com` | `slack-*-token`, `slack-app-token`, `slack-webhook-url` | |
+| Google `AIza…` | `gcp-api-key` | |
+| JWT | `jwt` | Minimal 10 karakter per bagian (gitleaks 17), supaya token pendek ikut tertangkap |
+| Laravel `base64:` (format `APP_KEY`) | tidak ada di gitleaks | |
+
+Nama yang dianggap secret pada urutan 7 (dan untuk key `metadata` event) diatur di `resources/data/secret-key-rules.json`. File yang sama disalin ke Console untuk penanda secret saat impor `.env` dan untuk ringkasan kegagalan, jadi ketiganya sepakat. Nama dinormalkan dulu: camelCase dipecah, huruf dibesarkan, lalu dipecah di setiap karakter selain huruf dan angka (`DB_PASSWORD`, `dbPassword`, `db-password`, dan `db.password` dianggap sama). Sebuah nama dianggap secret bila:
+
+- seluruhnya `AUTHORIZATION`, `PROXY_AUTHORIZATION`, `COOKIE`, atau `SET_COOKIE`;
+- tanpa pemisah, nama itu mengandung `PASSWORD`, `PASSWD`, `PASSPHRASE`, `SECRET`, `TOKEN`, `CREDENTIAL`, `APIKEY`, `ACCESSKEY`, atau `PRIVATEKEY`;
+- salah satu katanya `PASS`, `CREDS`, `SALT`, atau `WEBHOOK`; atau
+- kata terakhirnya `KEY`, `PWD`, `AUTH`, atau `DSN` dan ada kata lain di depannya (`APP_KEY`, `DB_PWD`), kecuali `PUBLIC_KEY`, `PUBLISHABLE_KEY`, `PRIMARY_KEY`, `FOREIGN_KEY`, `PARTITION_KEY`, `SORT_KEY`, `CACHE_KEY`, dan `IDEMPOTENCY_KEY`.
+
+Jadi `PWD=/app` dan `key=users.42` tetap terlihat, tetapi `DB_PWD=x` dan `X-Api-Key: x` disamarkan. `DATABASE_URL` dan nama `*_URL` lain tidak dianggap secret dari namanya: password di dalam URL disamarkan oleh aturan URL (urutan 5), sehingga user, host, dan nama database tetap terbaca. Contoh positif dan negatif ada di bagian `examples` file tersebut dan diuji di API dan Console.
+
+Bila salah satu pola gagal karena batas PCRE, seluruh baris diganti `[REDACTED]`, bukan disimpan apa adanya.
+
+Ukuran yang diukur pada 30 November 2026 (laptop pengembang, PHP 8.5, terbaik dari 5 putaran): 10.000 baris log tipikal sekitar 120 ms, atau 12 mikrodetik per baris, dan sekitar 135 ms bila project punya 20 nilai secret (kode lama sekitar 90 ms). Baris jahat yang dirancang untuk memicu backtracking, sepanjang 60 KB sampai 200 KB, selesai di bawah 50 ms masing-masing; baris log sendiri dibatasi 4.096 byte oleh `max_line_length`.
 
 ### Keterbatasan Teknis yang Harus Dipahami
 
 > [!WARNING]
-> **Limitasi Redaksi**: Penyaringan berbasis pattern regex tidak dapat menjamin 100% deteksi seluruh rahasia.
+> **Redaksi berbasis pola adalah jaring pengaman, bukan jaminan.** Satu-satunya cara yang bisa diandalkan adalah menandai credential sebagai secret (lapis 1) dan tidak mencetaknya sama sekali.
 
 Pengguna dan operator harus memahami keterbatasan berikut:
-- **Token Tanpa Pola Standar**: API key dari penyedia pihak ketiga yang tidak memiliki prefix terdaftar (misalnya AWS Secret Access Keys acak, API key custom, string UUID tanpa nama key) tidak dapat dideteksi secara otomatis.
-- **Fragmentasi Baris**: Rahasia yang terpotong menjadi beberapa paket stream atau terpecah di tengah string oleh newline tidak akan cocok dengan pola regex tunggal.
-- **Payload Terenkripsi atau Terenkode**: Nilai rahasia dalam bentuk Base64, Hexadecimal, URL encoded, atau format terenkripsi tidak didecode untuk inspeksi konten.
+- **Token Tanpa Pola atau Nama**: nilai acak tanpa prefix terdaftar dan tanpa nama yang dikenali (misalnya `echo $X`, AWS secret access key yang dicetak sendirian, API key custom, UUID) tidak dapat dideteksi.
+- **Argumen dengan Spasi**: bentuk `--password hunter2`, `-p hunter2`, atau `-phunter2` tidak dikenali; yang dikenali hanya `--password=hunter2`.
+- **Fragmentasi Baris**: setiap baris log diperiksa sendiri (log ditolak bila mengandung newline). Isi base64 blok PEM yang dikirim per baris tidak tertangkap oleh pola; hanya baris `BEGIN` yang disamarkan. Rahasia yang terpotong di beberapa baris atau paket stream juga tidak cocok dengan pola tunggal.
+- **Payload Terenkode**: lapis pola tidak mendecode base64, hex, atau URL-encoding. Bentuk terenkode hanya dikenali oleh lapis 1 untuk nilai yang ditandai secret.
+- **Nilai yang Berhenti Terlalu Cepat**: nilai tanpa tanda kutip dianggap selesai di spasi, tanda kutip, atau `&`. Password yang mengandung karakter itu bisa tersamarkan sebagian saja.
+- **Penyamaran Berlebih**: nama yang terdengar secret ikut disamarkan meskipun nilainya tidak rahasia (misalnya `TOKEN_TTL=3600`, atau `password: wajib diisi`). Ini disengaja.
 - **Tanggung Jawab Kode Aplikasi**: Developer bertanggung jawab penuh memastikan aplikasi dan build script mereka tidak mencetak password, private key, sertifikat TLS, atau file `.env` ke stream `stdout`/`stderr`.
 - **Imutabilitas Sisi Klien WebSocket**: Log yang sudah terlanjur dibroadcast ke browser yang sedang membuka console tidak dapat ditarik kembali secara retroaktif dari memori tab browser pengguna jika terjadi kebocoran sebelum deteksi.
+- **Log Lama**: perubahan pola hanya berlaku untuk baris yang diterima sesudahnya; baris yang sudah tersimpan tidak disaring ulang.
 
 ---
 
