@@ -89,7 +89,7 @@ Ruang peserta adalah workspace biasa dengan `type = class_seat`. Ia muncul di `G
 
 ## Endpoint
 
-Semua di bawah `/api/v1`. Pesan error berbahasa Indonesia; Console membaca `code`, seperti [Error Bisnis](API_CONVENTIONS.md#error-bisnis). Di endpoint `app/*`, pengguna yang bukan anggota host atau bukan staf kelas menerima `403` generik tanpa `code`; ID yang tidak ada menjadi `404` tanpa `code`.
+Semua di bawah `/api/v1`. Pesan error berbahasa Indonesia; Console membaca `code`, seperti [Error Bisnis](API_CONVENTIONS.md#error-bisnis). Di endpoint `app/*`, pengguna yang bukan anggota host atau bukan staf kelas menerima `403` generik tanpa `code`; ID yang tidak ada menjadi `404` tanpa `code` dengan body `{"message": "Data tidak ditemukan."}`, sama untuk semua resource API dan tanpa nama model atau ID ([Resource tidak ditemukan](API_CONVENTIONS.md#resource-tidak-ditemukan)).
 
 | Method | Path | Siapa | Body | Jawaban sukses | Error bisnis |
 | --- | --- | --- | --- | --- | --- |
@@ -113,7 +113,7 @@ Semua di bawah `/api/v1`. Pesan error berbahasa Indonesia; Console membaca `code
 | `POST` | `app/classrooms/{classroom}/invitations/{invitation}/resend` | pengajar | – | `200` `ClassroomParticipantResource` | `422 CLASSROOM_FULL`, `409 CLASSROOM_ARCHIVED`, `429 CLASSROOM_INVITE_RATE_LIMITED`, `503 EMAIL_DELIVERY_UNAVAILABLE` |
 | `DELETE` | `app/classrooms/{classroom}/invitations/{invitation}` | pengajar | – | `204` | `429` bawaan Laravel (batas permintaan) |
 
-`{staff}` dan `{invitation}` dicari lewat kelasnya (scoped binding), jadi ID milik kelas lain menjadi `404` tanpa `code`. `{invitation}` hanya cocok dengan undangan yang belum diterima, hidup atau kedaluwarsa; baris yang sudah `active` juga `404` di sana. Validasi gagal menjawab `422` dengan `errors.<field>`.
+`{staff}` dan `{invitation}` dicari lewat kelasnya (scoped binding), jadi ID milik kelas lain menjadi `404` tanpa `code`. `{invitation}` hanya cocok dengan undangan yang belum diterima, hidup atau kedaluwarsa; baris yang sudah `active` juga `404` di sana. Semua `404` itu, juga untuk `{workspace}` dan `{classroom}`, memakai body generik yang sama, jadi Console tidak bisa (dan tidak perlu) membedakan ID salah dari baris yang sudah diterima atau dicabut. Validasi gagal menjawab `422` dengan `errors.<field>`.
 
 Batas permintaan (jawaban `429` bawaan Laravel):
 
@@ -184,7 +184,7 @@ Setiap baris data mendapat satu hasil:
 
 Alamat dibandingkan setelah `trim` dan huruf kecil, **hanya dengan alamat yang pernah diundang lewat CSV** (`invited_email`). Email akun peserta tidak pernah dibandingkan, supaya pratinjau tidak bisa dipakai menebak apakah sebuah alamat adalah email akun peserta: jawaban untuk alamat itu sama persis dengan alamat yang tidak dipakai siapa pun. Akibatnya peserta yang bergabung lewat tautan bisa diundang lagi bila CSV menyebut alamat akunnya; undangan itu ditolak `409 CLASSROOM_ALREADY_JOINED` saat diterima, dan pengajar bisa mencabutnya. NIM hanya diperiksa dan disimpan bila kelas `asks_student_number`; bila tidak, kolom NIM diabaikan.
 
-Impor bersifat semua atau tidak sama sekali: kalau baris siap lebih banyak dari tempat tersisa, jawabannya `422 CLASSROOM_FULL` dan tidak ada yang diundang; kalau email melewati batas harian, `429 CLASSROOM_INVITE_RATE_LIMITED`. Mengimpor file yang sama lagi tidak menggandakan apa pun: baris yang sudah diundang menjadi `skipped`.
+Impor bersifat semua atau tidak sama sekali: kalau baris siap lebih banyak dari tempat tersisa, jawabannya `422 CLASSROOM_FULL` dan tidak ada yang diundang (pesannya untuk pengajar, lihat [Error](#error)); kalau email melewati batas harian, `429 CLASSROOM_INVITE_RATE_LIMITED`. Mengimpor file yang sama lagi tidak menggandakan apa pun: baris yang sudah diundang menjadi `skipped`.
 
 ### `ClassroomRosterPreviewResource`
 
@@ -198,9 +198,9 @@ Impor bersifat semua atau tidak sama sekali: kalau baris siap lebih banyak dari 
 | `rows` | array | Semua baris data sesuai urutan file. |
 | `rows[].line` | integer | Nomor baris seperti di spreadsheet (judul = 1). |
 | `rows[].status` | `ready` \| `skipped` \| `invalid` | Hasilnya. |
-| `rows[].issues` | array of string | Enum di atas; kosong bila `ready`. |
-| `rows[].name`, `rows[].email` | string | Nilai dari file (email huruf kecil). Nilai yang diawali `=`, `+`, `-`, `@`, tab, carriage return, atau `'` diberi awalan `'` (`EscapeFormula` dari `league/csv`) supaya tidak menjadi formula saat ditempel atau diekspor ke spreadsheet; nilai yang sudah diawali `'` mendapat satu lagi, jadi penanda itu tidak bisa diselundupkan. Yang disimpan tetap nilai aslinya. |
-| `rows[].student_number` | string atau null | NIM dari file, dengan awalan `'` yang sama; `null` bila kelas tidak meminta NIM atau sel kosong. |
+| `rows[].issues` | array of string | Enum di atas; kosong bila `ready`. Di OpenAPI berupa `$ref` ke skema `ClassroomRosterIssue` (dan `status` ke `ClassroomRosterRowStatus`), yang dibuat langsung dari enum PHP, jadi nilai baru seperti `name_invalid` tidak bisa tertinggal dari dokumen. Console menampilkan nilai yang tidak dikenal sebagai masalah umum. |
+| `rows[].name`, `rows[].email` | string | Nilai dari file apa adanya (email huruf kecil), juga yang diawali `=`, `+`, `-`, `@`, tab, atau `'`. JSON bukan spreadsheet, jadi nilai seperti `=HYPERLINK("x")` hanya teks di sini, dan Console wajib me-render-nya sebagai teks (interpolasi Svelte `{value}` sudah begitu; jangan `{@html}`). Pengaman formula (`SpreadsheetCell::neutralize()`, `EscapeFormula` dari `league/csv`) hanya dipakai saat menulis file CSV, misalnya ekspor daftar peserta nanti. |
+| `rows[].student_number` | string atau null | NIM dari file apa adanya; `null` bila kelas tidak meminta NIM atau sel kosong. |
 
 ### `ClassroomRosterImportResource`
 
@@ -213,13 +213,14 @@ Impor bersifat semua atau tidak sama sekali: kalau baris siap lebih banyak dari 
 
 Setiap baris yang diimpor menjadi baris `classroom_enrollments` berstatus `invited` dengan `source = csv`: nama dan alamat dari CSV, NIM (bila kelas memintanya), hash SHA-256 token, dan kedaluwarsa **14 hari**. Tokennya 32 byte acak base64url, hanya ada di email, dan halaman Console-nya sama dengan tautan kelas: `/kelas/gabung/{token}`.
 
-- **Membaca** `GET public/classroom-invites/{token}` menjawab `ClassroomInviteResource` dengan `kind: invitation`, tanpa nama, alamat, atau NIM dari CSV.
+- **Membaca** `GET public/classroom-invites/{token}` menjawab `ClassroomInviteResource` dengan `kind: invitation`, tanpa nama, alamat, atau NIM dari CSV. `student_number_provided` hanya memberi tahu apakah baris CSV-nya punya NIM, bukan NIM-nya.
 - **Menerima** `POST app/classroom-invites/{token}/accept` mengubah baris yang sama menjadi `active`, membuat ruang peserta seperti bergabung lewat tautan, dan menghapus hash tokennya (sekali pakai). Undangan yang hidup sudah memegang tempatnya, jadi menerima tidak pernah dijawab `CLASSROOM_FULL`.
 - **Bergabung lewat tautan kelas dengan alamat undangan.** Akun yang email terverifikasinya sama persis (huruf kecil) dengan undangan hidup di kelas itu, lalu bergabung lewat tautan kelas, memakai undangan itu: barisnya menjadi `active` (`source` tetap `csv`, NIM dari CSV menang), tokennya mati, dan hanya satu tempat terpakai. Varian alamat seperti `nama+kelas@...` atau titik di Gmail dianggap alamat lain dan bergabung sebagai baris `link` baru; undangan aslinya tetap memegang tempat sampai kedaluwarsa atau dicabut. Undangan yang sudah kedaluwarsa tidak dipakai.
 - **Akun yang menerima boleh memakai email lain** (design §5, keputusan nomor 7). Token membuktikan akses ke kotak surat itu; pengajar melihat akun penerima di samping baris CSV-nya (`account` di daftar peserta), jadi undangan yang diteruskan ke orang lain terlihat. Akun yang sudah aktif di kelas dijawab `409 CLASSROOM_ALREADY_JOINED` dan undangan itu tetap menunggu.
-- **NIM** dari CSV menang atas yang diketik saat bergabung. Kalau kelas meminta NIM dan baris CSV tidak punya, `student_number` wajib diisi saat bergabung.
+- **NIM** dari CSV menang atas yang diketik saat bergabung. Kalau kelas meminta NIM dan baris CSV tidak punya, `student_number` wajib diisi saat bergabung. Console meminta NIM hanya bila `asks_student_number` bernilai `true` dan `student_number_provided` bukan `true`.
+- **NIM yang diketik berbeda dari CSV diabaikan, tidak ditolak** (keputusan 1 Desember 2026). Yang disimpan dan dijawab di `ClassroomEnrollmentResource.student_number` adalah NIM dari CSV, jadi peserta melihat NIM mana yang dipakai. Alasannya: daftar dari pengajar adalah catatan resminya; jalur bergabung lewat tautan kelas dengan alamat undangan tidak bisa memberi tahu klien bahwa ada undangan, jadi di sana NIM ketikan memang harus diabaikan, dan aturan yang sama di kedua jalur lebih mudah dipahami; menolak hanya saat berbeda membuat pemegang token bisa mencoba NIM satu per satu sampai lolos.
 - **Kedaluwarsa**: setelah 14 hari token dijawab `404 CLASSROOM_INVITE_INVALID` seperti token salah, barisnya tampil `expired` dan tidak lagi memegang tempat.
-- **Kirim ulang** membuat token dan kedaluwarsa baru; token lama langsung mati. Undangan yang sudah kedaluwarsa memegang tempat lagi, jadi butuh tempat kosong (`422 CLASSROOM_FULL`).
+- **Kirim ulang** membuat token dan kedaluwarsa baru; token lama langsung mati. Undangan yang sudah kedaluwarsa memegang tempat lagi, jadi butuh tempat kosong (`422 CLASSROOM_FULL`, dengan pesan untuk pengajar).
 - **Cabut** menghapus baris beserta nama, alamat, dan NIM-nya; tokennya mati dan tempatnya kosong.
 - **Penyapu** `classrooms:prune-invitations` (per jam) menghapus undangan yang kedaluwarsa lebih dari **30 hari** beserta nama, alamat, dan NIM-nya. Ia berjalan walaupun `SAKALA_LEARN_ENABLED` mati, karena hanya menghapus data pribadi yang sudah lewat masa simpan.
 
@@ -266,6 +267,7 @@ Satu baris daftar peserta, untuk pengajar dan mentor kelas itu. Urutan: baris ya
 | `asks_student_number` | boolean | Bergabung meminta NIM. |
 | `participants_count` | integer | Peserta aktif. |
 | `invitations_count` | integer | Undangan CSV yang belum diterima dan belum kedaluwarsa. Masing-masing memegang satu tempat. |
+| `expired_invitations_count` | integer | Undangan CSV yang sudah lewat kedaluwarsa, belum diterima, dan belum dihapus penyapu (paling lama 30 hari setelah kedaluwarsa). Tidak memegang tempat; pengajar bisa mengirim ulang atau mencabutnya. Dihitung saat dibaca dari `invite_expires_at`, sama seperti status `expired` di daftar peserta, jadi tepat tanpa menunggu penyapu. Di daftar kelas dihitung di query yang sama (satu subquery per hitungan), jadi jumlah query tidak bertambah dengan jumlah kelas. |
 | `max_participants` | integer | Tempat di kelas, dari profil host atau default instalasi: peserta aktif ditambah undangan hidup tidak melewatinya. |
 | `role` | `teacher` \| `mentor` \| null | Peran pemanggil di kelas; `null` untuk anggota host yang bukan staf. |
 | `join_link_expires_at` | string ISO 8601 atau null | Kedaluwarsa tautan kelas yang berlaku; `null` bila tidak ada, sudah kedaluwarsa, atau pemanggil bukan staf. Token tidak pernah ada di sini. |
@@ -293,6 +295,7 @@ Halaman gabung hanya **menampilkan**, dan bisa dibuka tanpa masuk. Membuka tauta
 | `asks_student_number` | boolean | Bergabung meminta NIM. |
 | `kind` | `link` \| `invitation` | Token tautan kelas, atau token dari email undangan. Keduanya diterima dengan `POST .../accept` yang sama. |
 | `expires_at` | string ISO 8601 | Kapan tautan atau undangan ini berhenti berlaku. |
+| `student_number_provided` | boolean atau null, selalu ada | Untuk `kind: invitation`: `true` bila baris CSV undangan ini membawa NIM, yang dipakai saat bergabung menggantikan NIM ketikan; `false` bila tidak. Selalu `null` untuk `kind: link`, karena tautan kelas tidak tahu siapa yang membukanya. NIM-nya sendiri tidak pernah ada di jawaban ini. |
 
 Apakah akun ini bisa bergabung (email belum terverifikasi, sudah bergabung, kelas penuh) baru diketahui dari jawaban `POST .../accept`.
 
@@ -313,7 +316,7 @@ Apakah akun ini bisa bergabung (email belum terverifikasi, sudah bergabung, kela
 | `code` | HTTP | Kapan | Field tambahan |
 | --- | --- | --- | --- |
 | `CLASSROOM_LIMIT_REACHED` | `422` | Host sudah punya `limit` kelas. Workspace pribadi, ruang peserta, dan tim tanpa profil host (dengan default `0`) menerima `limit: 0`. Dihitung di bawah row lock workspace host. | `limit`, `current` (integer) |
-| `CLASSROOM_FULL` | `422` | Peserta aktif ditambah undangan hidup sudah `limit` (bergabung lewat tautan, kirim ulang undangan kedaluwarsa), atau baris siap sebuah impor tidak muat. Dihitung di bawah row lock kelas, jadi dua permintaan tidak bisa sama-sama mengambil tempat terakhir. | `limit` (integer) |
+| `CLASSROOM_FULL` | `422` | Peserta aktif ditambah undangan hidup sudah `limit` (bergabung lewat tautan, kirim ulang undangan kedaluwarsa), atau baris siap sebuah impor tidak muat. Dihitung di bawah row lock kelas, jadi dua permintaan tidak bisa sama-sama mengambil tempat terakhir. `code` sama di semua jalur; `message` menyapa pemanggilnya: saat bergabung "Kelas ini sudah penuh. Hubungi pengajarmu.", saat impor dan kirim ulang kalimat untuk pengajar (kurangi baris, cabut undangan yang tidak dipakai, atau minta admin Sakala menaikkan batas peserta kelas). | `limit` (integer) |
 | `CLASSROOM_ARCHIVED` | `409` | Kelas tidak `active` atau `ends_at` sudah lewat: bergabung, membaca tautan publik, dan membuat tautan ditolak. | – |
 | `CLASSROOM_INVITE_INVALID` | `404` | Token salah, sudah diganti, dicabut, atau kedaluwarsa. Jawabannya sama untuk semua kasus, jadi mencoba token tidak memberi tahu token mana yang pernah ada. | – |
 | `CLASSROOM_ALREADY_JOINED` | `409` | Akun sudah peserta aktif kelas itu. | `seat_workspace_id` (string UUID atau null) |

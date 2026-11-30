@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\ClassroomEnrollmentStatus;
 use App\Enums\ClassroomStaffRole;
 use App\Enums\WorkspaceRole;
+use App\Exceptions\Classroom\ClassroomFullException;
 use App\Models\AuditEvent;
 use App\Models\Classroom;
 use App\Models\ClassroomEnrollment;
@@ -120,10 +121,10 @@ test('campus exports with empty or repeated extra columns, quoted quotes, and qu
         ->and($rows[3]['name'])->toBe('Citra; S.Kom');
 });
 
-test('a value that already starts with the text marker gets one more, so the marker cannot be smuggled in', function (): void {
+test('a value that starts with the text marker comes back as written', function (): void {
     $rows = rosterRows(rosterPreview($this, "nama,email\n'=1+1,ani@example.test\n")->assertOk());
 
-    expect($rows[2]['name'])->toBe("''=1+1");
+    expect($rows[2]['name'])->toBe("'=1+1");
 });
 
 test('200 rows is the most a file may hold', function (): void {
@@ -263,16 +264,17 @@ test('regression: names with control, line break, or bidirectional characters, a
     expect($rows[10]['status'])->toBe('ready');
 });
 
-test('values that start like a spreadsheet formula come back with a leading quote, and are stored as typed', function (): void {
+test('regression: values that start like a spreadsheet formula come back in JSON as written, and are stored as typed', function (): void {
     $csv = "nama,email,nim\n=HYPERLINK(\"http://evil.example\"),\"=cmd@example.test\",-001\n+Budi,budi@example.test,002\n@Citra,citra@example.test,003\n";
 
     $rows = rosterRows(rosterPreview($this, $csv)->assertOk());
 
-    expect($rows[2]['name'])->toBe("'=HYPERLINK(\"http://evil.example\")")
-        ->and($rows[2]['email'])->toBe("'=cmd@example.test")
-        ->and($rows[2]['student_number'])->toBe("'-001")
-        ->and($rows[3]['name'])->toBe("'+Budi")
-        ->and($rows[4]['name'])->toBe("'@Citra");
+    // JSON is not a spreadsheet: the `'` marker belongs to a CSV export only.
+    expect($rows[2]['name'])->toBe('=HYPERLINK("http://evil.example")')
+        ->and($rows[2]['email'])->toBe('=cmd@example.test')
+        ->and($rows[2]['student_number'])->toBe('-001')
+        ->and($rows[3]['name'])->toBe('+Budi')
+        ->and($rows[4]['name'])->toBe('@Citra');
 
     rosterImport($this, $csv)->assertOk();
 
@@ -350,7 +352,11 @@ test('an import that does not fit the places left invites nobody', function (): 
     rosterImport($this, "nama,email\nBudi,budi@example.test\nCitra,citra@example.test\n")
         ->assertStatus(422)
         ->assertJsonPath('code', 'CLASSROOM_FULL')
-        ->assertJsonPath('limit', 2);
+        ->assertJsonPath('limit', 2)
+        ->assertJsonPath('message', ClassroomFullException::MESSAGE_IMPORT);
+
+    // The teacher reads this, so it says what a teacher can do, not "ask your teacher".
+    expect(ClassroomFullException::MESSAGE_IMPORT)->not->toContain('pengajarmu');
 
     expect(ClassroomEnrollment::query()->count())->toBe(1);
 });
@@ -474,7 +480,8 @@ test('the OpenAPI document describes staff, roster, invitation, and participant 
         ->and($participant)->not->toHaveKey('email')
         ->and($participant['account']['properties'])->not->toHaveKey('email')
         ->and($row['line']['type'])->toBe('integer')
-        ->and($row['issues']['items']['enum'])->toContain('duplicate_email', 'already_invited', 'student_number_taken')
+        ->and($row['issues']['items']['$ref'])->toBe('#/components/schemas/ClassroomRosterIssue')
+        ->and($row['status']['$ref'])->toBe('#/components/schemas/ClassroomRosterRowStatus')
         ->and($schemas['ClassroomRosterPreviewResource']['properties']['fits']['type'])->toBe('boolean')
         ->and($schemas['ClassroomRosterImportResource']['properties']['invited_count']['type'])->toBe('integer')
         ->and($schemas['ClassroomStaffResource']['properties']['role']['enum'])->toBe(['teacher', 'mentor'])

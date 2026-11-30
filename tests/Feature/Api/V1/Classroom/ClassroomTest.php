@@ -343,6 +343,7 @@ test('anyone reads a link without a session: names, the student number question,
             'asks_student_number' => false,
             'kind' => 'link',
             'expires_at' => now()->addDays(14)->toAtomString(),
+            'student_number_provided' => null,
         ]]);
 
     expect(ClassroomEnrollment::query()->count())->toBe(0)
@@ -451,7 +452,7 @@ test('a full class refuses the next participant', function (): void {
 
     joinClassroom($this, $late, $this->token)
         ->assertUnprocessable()
-        ->assertJson(['code' => 'CLASSROOM_FULL', 'limit' => 1]);
+        ->assertJson(['code' => 'CLASSROOM_FULL', 'limit' => 1, 'message' => 'Kelas ini sudah penuh. Hubungi pengajarmu.']);
 
     expect(Workspace::query()->where('type', WorkspaceType::ClassSeat)->count())->toBe(1);
 });
@@ -720,6 +721,9 @@ test('the OpenAPI document describes the Learn endpoints, their codes, and their
         ->and($invite['teacher_names']['items']['type'])->toBe('string')
         ->and($invite['asks_student_number']['type'])->toBe('boolean')
         ->and($invite['expires_at']['type'])->toBe('string')
+        ->and($invite['student_number_provided']['type'])->toBe(['boolean', 'null'])
+        ->and($invite)->not->toHaveKey('student_number')
+        ->and($classroom['expired_invitations_count']['type'])->toBe('integer')
         ->and($invite)->not->toHaveKeys(['seat_workspace_id', 'can_join', 'classroom_id'])
         ->and($schemas['ClassroomEnrollmentResource']['properties']['seat_workspace']['type'])->toContain('object')
         ->and($schemas['PilotLimitsResource']['properties']['learn']['properties']['max_classrooms']['type'])->toBe('integer')

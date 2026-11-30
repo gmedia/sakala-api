@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Resources\Api\V1\Classroom;
 
-use App\Enums\ClassroomEnrollmentStatus;
 use App\Models\Classroom;
 use App\Models\User;
 use App\Services\Learn\ClassroomRules;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -33,11 +31,9 @@ final class ClassroomResource extends JsonResource
             : $this->resource->staffRoleOf($user);
         $host = $this->resource->host ?? $this->resource->host()->firstOrFail();
 
-        if (! array_key_exists('participants_count', $this->resource->getAttributes())) {
-            $this->resource->loadCount([
-                'enrollments as participants_count' => fn (Builder $query) => $query->whereIn('status', ClassroomEnrollmentStatus::heldValues()),
-                'enrollments as invitations_count' => fn (Builder $query) => $query->where('status', ClassroomEnrollmentStatus::Invited)->where('invite_expires_at', '>', now()),
-            ]);
+        // Lists count in the query (Classroom::scopeWithParticipantsCount()); a single class counts here.
+        if (! array_key_exists('expired_invitations_count', $this->resource->getAttributes())) {
+            $this->resource->loadRosterCounts();
         }
 
         return [
@@ -56,6 +52,11 @@ final class ClassroomResource extends JsonResource
             'participants_count' => (int) $this->resource->participants_count,
             /** Invitations from a CSV roster that are not accepted and not expired. They hold a place each. */
             'invitations_count' => (int) $this->resource->invitations_count,
+            /**
+             * Invitations from a CSV roster past their expiry, not accepted and not swept yet. They hold no place;
+             * the teacher can send them again or revoke them. Decided on read, like the roster's `expired` status.
+             */
+            'expired_invitations_count' => (int) $this->resource->expired_invitations_count,
             /**
              * Places the class has, from the host's limit profile or the installation default: active participants
              * and live invitations together stay at or below it.
