@@ -58,6 +58,8 @@ Gunakan method dan status code sesuai semantik HTTP. Validation error memakai `4
 
 Error aturan bisnis yang dilihat console selalu memuat `code` yang stabil untuk dibaca mesin dan `message` berbahasa Indonesia untuk ditampilkan ke pengguna. Console memilih perilaku dari `code`, bukan dari isi `message`, karena teksnya boleh berubah. Pesan menyapa pengguna dengan `kamu` dan menyebut `proyek`, sedangkan istilah teknis seperti `deployment`, `repository`, dan `branch` tetap bahasa Inggris.
 
+Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya memakai `Illuminate\Contracts\Debug\ShouldntReport`, dan penolakan seperti kuota habis tidak menulis baris `ERROR` atau stack trace ke log. Yang tetap dilaporkan adalah exception dengan jawaban `5xx` karena layanan lain bermasalah (GitHub, penyimpanan avatar, pengiriman email). `tests/Unit/Exceptions/BusinessRuleReportingTest.php` memaksa setiap exception baru di `app/Exceptions` memilih salah satunya.
+
 | `code` | HTTP | Kapan | Field tambahan |
 | --- | --- | --- | --- |
 | `PROJECT_LIMIT_EXCEEDED` | `422` | Kuota project workspace habis. | `limit`, `current` |

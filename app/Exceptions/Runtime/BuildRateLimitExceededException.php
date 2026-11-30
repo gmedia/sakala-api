@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Exceptions\Runtime;
 
 use App\Services\Runtime\PilotRuntimeLimitService;
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -15,7 +16,7 @@ use Symfony\Component\HttpFoundation\Response;
  * allows in the rolling window. Every deployment builds an image, so every
  * deployment counts, whatever its status.
  */
-final class BuildRateLimitExceededException extends RuntimeException
+final class BuildRateLimitExceededException extends RuntimeException implements ShouldntReport
 {
     public const CODE = 'BUILD_RATE_LIMIT_EXCEEDED';
 

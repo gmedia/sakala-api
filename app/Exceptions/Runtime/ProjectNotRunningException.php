@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Runtime;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -14,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
  * sleeping one wakes on the next visit, a stopped or never deployed one needs
  * a deployment.
  */
-final class ProjectNotRunningException extends RuntimeException
+final class ProjectNotRunningException extends RuntimeException implements ShouldntReport
 {
     public const CODE = 'PROJECT_NOT_RUNNING';
 

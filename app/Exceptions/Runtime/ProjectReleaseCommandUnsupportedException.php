@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Runtime;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -16,7 +17,7 @@ use Symfony\Component\HttpFoundation\Response;
  * example before its database migrations, so the deployment is refused
  * instead.
  */
-final class ProjectReleaseCommandUnsupportedException extends RuntimeException
+final class ProjectReleaseCommandUnsupportedException extends RuntimeException implements ShouldntReport
 {
     public const CODE = 'PROJECT_RELEASE_COMMAND_UNSUPPORTED';
 

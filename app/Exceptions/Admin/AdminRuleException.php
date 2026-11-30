@@ -4,15 +4,16 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Admin;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
 
 /**
  * An admin API business rule the console reads by `code`; `message` is for
- * people and may change.
+ * people and may change. Never reported: a refusal is an answer, not a fault.
  */
-abstract class AdminRuleException extends RuntimeException
+abstract class AdminRuleException extends RuntimeException implements ShouldntReport
 {
     abstract public function errorCode(): string;
 
