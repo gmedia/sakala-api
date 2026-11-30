@@ -29,7 +29,7 @@ final class SecretKeyRules
      */
     private const CACHE_LIMIT = 1024;
 
-    /** @var array{keys: list<string>, contains: list<string>, words: list<string>, suffix_words: list<string>, not_secret_suffixes: list<string>, examples: array{secret: list<string>, not_secret: list<string>}}|null */
+    /** @var array{keys: list<string>, not_secret_last_words: list<string>, secret_despite_last_word: list<string>, word_endings: list<string>, words: list<string>, compound_words: list<string>, not_secret_key_qualifiers: list<string>, suffix_words: list<string>, examples: array{secret: list<string>, not_secret: list<string>}}|null */
     private static ?array $rules = null;
 
     /** @var array<string, bool> */
@@ -78,8 +78,9 @@ final class SecretKeyRules
     {
         $rules = self::rules();
         $words = self::words($name);
+        $count = count($words);
 
-        if ($words === []) {
+        if ($count === 0) {
             return false;
         }
 
@@ -87,31 +88,33 @@ final class SecretKeyRules
             return true;
         }
 
-        $compact = implode('', $words);
+        if (in_array($words[$count - 1], $rules['not_secret_last_words'], true)) {
+            return array_intersect($words, $rules['secret_despite_last_word']) !== [];
+        }
 
-        foreach ($rules['contains'] as $fragment) {
-            if (str_contains($compact, $fragment)) {
+        foreach ($words as $index => $word) {
+            foreach ($rules['word_endings'] as $ending) {
+                if (str_ends_with($word, $ending)) {
+                    return true;
+                }
+            }
+
+            if (in_array($word, $rules['words'], true)) {
+                return true;
+            }
+
+            if ($count >= 2
+                && in_array($word, $rules['compound_words'], true)
+                && ($index === 0 || ! in_array($words[$index - 1], $rules['not_secret_key_qualifiers'], true))) {
                 return true;
             }
         }
 
-        if (array_intersect($words, $rules['words']) !== []) {
-            return true;
-        }
-
-        $count = count($words);
-
-        if ($count < 2 || ! in_array($words[$count - 1], $rules['suffix_words'], true)) {
-            return false;
-        }
-
-        $suffix = $words[$count - 2].self::WORD_SEPARATOR.$words[$count - 1];
-
-        return ! in_array($suffix, $rules['not_secret_suffixes'], true);
+        return $count >= 2 && in_array($words[$count - 1], $rules['suffix_words'], true);
     }
 
     /**
-     * @return array{keys: list<string>, contains: list<string>, words: list<string>, suffix_words: list<string>, not_secret_suffixes: list<string>, examples: array{secret: list<string>, not_secret: list<string>}}
+     * @return array{keys: list<string>, not_secret_last_words: list<string>, secret_despite_last_word: list<string>, word_endings: list<string>, words: list<string>, compound_words: list<string>, not_secret_key_qualifiers: list<string>, suffix_words: list<string>, examples: array{secret: list<string>, not_secret: list<string>}}
      */
     private static function rules(): array
     {
@@ -125,7 +128,7 @@ final class SecretKeyRules
             throw new RuntimeException('The secret key rules file is missing.');
         }
 
-        /** @var array{keys: list<string>, contains: list<string>, words: list<string>, suffix_words: list<string>, not_secret_suffixes: list<string>, examples: array{secret: list<string>, not_secret: list<string>}} $rules */
+        /** @var array{keys: list<string>, not_secret_last_words: list<string>, secret_despite_last_word: list<string>, word_endings: list<string>, words: list<string>, compound_words: list<string>, not_secret_key_qualifiers: list<string>, suffix_words: list<string>, examples: array{secret: list<string>, not_secret: list<string>}} $rules */
         $rules = json_decode($contents, true, flags: JSON_THROW_ON_ERROR);
 
         return self::$rules = $rules;

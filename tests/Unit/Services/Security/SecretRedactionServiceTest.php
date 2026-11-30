@@ -182,6 +182,114 @@ test('a line without a credential is left alone', function (string|Closure $inpu
     expect(redactLine($input))->toBe($input);
 })->with('lines without a credential');
 
+/*
+ * Findings of the independent security review of 1 December 2026. Each set
+ * leaked or broke on the first version of this rewrite.
+ */
+dataset('authorization in every shape', [
+    'php array' => ["'Authorization' => 'Token 4f9a8b7c6d5e4f3a2b1c'", "'Authorization' => 'Token [REDACTED]'"],
+    'php array, bare credential' => ['"Authorization" => "c2VjcmV0LWFwaS1rZXktdmFsdWU="', '"Authorization" => "[REDACTED]"'],
+    'vardumper' => ['"authorization" => array:1 [ 0 => "Bearer abcDEFghiJKLmnoPQR" ]', '"authorization" => array:1 [ 0 => "Bearer [REDACTED]" ]'],
+    'go map' => ['map[Authorization:[Bearer abcdefghijklmnopqrst] Content-Type:[application/json]]', 'map[Authorization:[Bearer [REDACTED]] Content-Type:[application/json]]'],
+    'python tuple' => ["[('Authorization', 'Bearer abcdefghijklmnopqrst')]", "[('Authorization', 'Bearer [REDACTED]')]"],
+    'go short assignment' => ['Authorization := "Bearer abcdefghijklmnopqrst"', 'Authorization := "Bearer [REDACTED]"'],
+    'x-authorization' => ['X-Authorization: abc123def456ghi789', 'X-Authorization: [REDACTED]'],
+    'comma inside the credential' => ['Authorization: Bearer abc123,def456', 'Authorization: Bearer [REDACTED]'],
+    'digest parameters' => ['Authorization: Digest username="app", nonce="abc", response="6629fae49393a05397450978507c4ef1"', 'Authorization: Digest [REDACTED]'],
+    'header keeps its scheme' => ['Authorization: Bearer abc123def456ghi789', 'Authorization: Bearer [REDACTED]'],
+    'upper-case bearer' => ['BEARER abc123def456ghi789', 'BEARER [REDACTED]'],
+    'upper-case basic' => ['sent BASIC YXBwOlMzY3IzdA== upstream', 'sent BASIC [REDACTED] upstream'],
+]);
+
+test('an authorization credential is masked in every shape and the scheme stays', function (string $input, string $expected): void {
+    expect(redactLine($input))->toBe($expected);
+})->with('authorization in every shape');
+
+dataset('provider tokens', [
+    'openai project' => [fn (): string => 'key '.fakeSecretToken('sk-'.'proj-', 40).' used'],
+    'openai legacy' => [fn (): string => 'key '.fakeSecretToken('sk-', 20, 'Ab1').'T3Blbk'.'FJ'.fakeSecretToken('', 20, 'Cd2').' used'],
+    'anthropic' => [fn (): string => 'key '.fakeSecretToken('sk-'.'ant-api03-', 95).' used'],
+    'groq' => [fn (): string => 'key '.fakeSecretToken('gs'.'k_', 52).' used'],
+    'huggingface' => [fn (): string => 'key '.fakeSecretToken('h'.'f_', 34, 'abcdefghijKLMNOP').' used'],
+    'sendgrid' => [fn (): string => 'key '.fakeSecretToken('S'.'G.', 22).'.'.fakeSecretToken('', 43).' used'],
+    'digitalocean' => [fn (): string => 'key '.fakeSecretToken('do'.'p_v1_', 64, 'abcdef0123456789').' used'],
+    'gitlab deploy token' => [fn (): string => 'key '.fakeSecretToken('gl'.'dt-', 20).' used'],
+    'gitlab runner token' => [fn (): string => 'key '.fakeSecretToken('gl'.'rt-', 20).' used'],
+    'shopify' => [fn (): string => 'key '.fakeSecretToken('shp'.'at_', 32, 'abcdef0123456789').' used'],
+    'doppler' => [fn (): string => 'key '.fakeSecretToken('dp'.'.pt.', 43).' used'],
+    'twilio' => [fn (): string => 'key '.fakeSecretToken('S'.'K', 32, 'abcdef0123456789').' used'],
+    'stripe webhook secret' => [fn (): string => 'key '.fakeSecretToken('wh'.'sec_', 32).' used'],
+    'telegram bot' => [fn (): string => 'key 1234567890:'.fakeSecretToken('A'.'A', 33).' used'],
+    'discord webhook' => [fn (): string => 'post https://discord.com/api/webhooks/123456789012345678/'.fakeSecretToken('', 40).' done'],
+]);
+
+test('a provider token is masked', function (Closure $input): void {
+    $line = $input();
+    $redacted = redactLine($line);
+
+    expect($redacted)->toContain('[REDACTED]')
+        ->and($redacted)->toEndWith(' '.explode(' ', $line)[array_key_last(explode(' ', $line))]);
+})->with('provider tokens');
+
+dataset('broken or open values', [
+    'unclosed double quote' => ['password="S3cr3t Passw0rd', 'password="[REDACTED]'],
+    'unclosed single quote' => ["password='S3cr3t Passw0rd", "password='[REDACTED]"],
+    'cut json value' => ['{"password":"S3cr3tPassw0rd', '{"password":"[REDACTED]'],
+    'quoted across lines' => ["password=\"first line\nsecond line\" next=1", 'password="[REDACTED]" next=1'],
+    'json number keeps braces' => ['{"db":{"password":12345678}}', '{"db":{"password":[REDACTED]}}'],
+    'json number before next key' => ['{"token":1234567890,"ok":true}', '{"token":[REDACTED],"ok":true}'],
+    'object under a secret name' => ['{"credentials":{"user":"app","value":"S3cr3tPassw0rd"}}', '{"credentials":{[REDACTED]}}'],
+    'json env var' => [fn (): string => 'COMPOSER_AUTH={"github-oauth":{"github.com":"'.fakeSecretToken('gh'.'p_', 36).'"}}', 'COMPOSER_AUTH={[REDACTED]}'],
+    'unclosed object' => ['COMPOSER_AUTH={"http-basic":{"repo":{"pwd":"S3cr3t', 'COMPOSER_AUTH={[REDACTED]'],
+]);
+
+test('a value that is cut, multi-line, or structured is masked whole', function (string|Closure $input, string $expected): void {
+    $input = $input instanceof Closure ? $input() : $input;
+
+    expect(redactLine($input))->toBe($expected);
+})->with('broken or open values');
+
+dataset('cookies, xml, and command lines', [
+    'session cookie by name' => ['laravel_session=eyJpdiI6IjEyMyIsInZhbHVlIjoiYWJjIn0%3D', 'laravel_session=[REDACTED]'],
+    'php session id' => ['PHPSESSID=abcdef1234567890 path=/', 'PHPSESSID=[REDACTED] path=/'],
+    'express session' => ['connect.sid=s%3Aabcdef.123456', 'connect.sid=[REDACTED]'],
+    'django session' => ['sessionid=abcdef1234567890', 'sessionid=[REDACTED]'],
+    'document cookie' => ['document.cookie = "session=abcdef1234567890"', 'document.cookie = "[REDACTED]"'],
+    'xml element' => ['<password>S3cr3tPassw0rd</password>', '<password>[REDACTED]</password>'],
+    'xml element with namespace' => ['<ns:ApiKey>abc123</ns:ApiKey>', '<ns:ApiKey>[REDACTED]</ns:ApiKey>'],
+    'app settings attribute' => ['<add key="ApiKey" value="abcdef1234567890" />', '<add key="ApiKey" value="[REDACTED]" />'],
+    'html input' => ['<input type="password" name="password" value="hunter2xyz">', '<input type="password" name="password" value="[REDACTED]">'],
+    'curl user' => ['curl -u admin:S3cr3tPassw0rd https://api.example.com', 'curl -u admin:[REDACTED] https://api.example.com'],
+    'docker login' => ['docker login -u user -p S3cr3tPassw0rd registry.example.com', 'docker login -u user -p [REDACTED] registry.example.com'],
+    'mysql glued password' => ['mysql -uroot -pS3cr3tPassw0rd -h db app', 'mysql -uroot -p[REDACTED] -h db app'],
+    'url password under a secret name' => ['dsn=postgresql://app:S3cr3tPassw0rd@db/app', 'dsn=postgresql://app:[REDACTED]@db/app'],
+]);
+
+test('session cookies, xml values, and command-line passwords are masked', function (string $input, string $expected): void {
+    expect(redactLine($input))->toBe($expected);
+})->with('cookies, xml, and command lines');
+
+dataset('lines that only look like a credential', [
+    'token usage' => ['{"usage":{"prompt_tokens":123,"completion_tokens":456,"total_tokens":579}}'],
+    'max tokens' => ['max_tokens=4096 model=gpt-4o'],
+    'tokenizers warning' => ['huggingface/tokenizers: The current process just got forked, after parallelism has already been used.'],
+    'key id' => ['api_key_id=key_01HXYZ status=revoked'],
+    'timeout' => ['PASSWORD_TIMEOUT=10800'],
+    'token type' => ['token_type=Bearer expires_in=3600'],
+    'mysql answer' => ["Access denied for user 'app'@'10.0.0.5' (using password: YES)"],
+    'secret name' => ['secret_name: app-env mounted'],
+    'reset url' => ['password_reset_url=https://app.example.com/reset'],
+    'key rotation' => ['auth_key_rotation: scheduled'],
+    'session uuid' => ['request_id=0b1e9a6c-3c2e-4f62-9d7e-8a1b2c3d4e5f session_id=9b8a7c6d-1234-4f62-9d7e-8a1b2c3d4e5f'],
+    'docker run user' => ['docker run -u 1000:1000 app'],
+    'mysql prompt' => ['mysql -u root -p -h db'],
+    'xml non-secret' => ['<username>app</username>'],
+]);
+
+test('a line that only looks like a credential is left alone', function (string $input): void {
+    expect(redactLine($input))->toBe($input);
+})->with('lines that only look like a credential');
+
 test('the project secret values are removed first and still win', function (): void {
     $known = ['plain-value-1234', 'TOKEN=abcdef1234'];
 
@@ -256,6 +364,15 @@ test('ten thousand log lines redact quickly and hostile input stays linear', fun
         '-----BEGIN RSA PRIVATE KEY-----'.str_repeat('x', 60_000),
         'Bearer '.str_repeat('a', 60_000),
         str_repeat('ey', 30_000),
+        str_repeat('ey-', 20_000),
+        str_repeat('{', 60_000),
+        'password='.str_repeat('{', 60_000),
+        str_repeat('password="', 6_000),
+        str_repeat('<password>', 6_000),
+        str_repeat('Authorization: ', 4_000),
+        'curl '.str_repeat('-u a', 15_000),
+        str_repeat('curl ', 12_000),
+        str_repeat('mysql ', 10_000),
     ];
 
     $start = hrtime(true);
