@@ -9,6 +9,7 @@ All notable changes to Sakala API will be documented in this file. The format fo
 ### Changed
 
 - The privacy notice default is `privasi-v3`, in force from 7 December 2026 00:00 WIB; until then the API keeps reporting and recording `privasi-v2`. `LegalChangeCatalog` gains the `privasi-v3` summary (managed buckets), so `legal:announce-change privasi-v3` can announce it, and `mail:preview legal-document-changed` shows it.
+- The images are built on PHP 8.5.13 (`php:8.5.13-fpm-alpine`, #218).
 
 ## [0.13.0] - 2026-11-29
 
