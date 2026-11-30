@@ -65,6 +65,13 @@ final readonly class SkippedPushData
         );
     }
 
+    /**
+     * Scramble (0.13.55 and later) would otherwise type the API fields from these
+     * constructor arguments, which it cannot infer from the metadata array,
+     * instead of from the property types.
+     *
+     * @scramble-return SkippedPushData
+     */
     public static function fromAuditEvent(AuditEvent $event): self
     {
         $metadata = $event->metadata ?? [];

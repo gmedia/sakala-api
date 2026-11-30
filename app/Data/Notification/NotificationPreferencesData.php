@@ -18,8 +18,13 @@ final readonly class NotificationPreferencesData
     ) {}
 
     /**
+     * Scramble (0.13.55 and later) would otherwise type the API fields from the
+     * arrays built below, which it infers as strings, instead of from the property types.
+     *
      * @param  array<array-key, mixed>|null  $stored
      * @param  array<array-key, mixed>|null  $storedEmail
+     *
+     * @scramble-return NotificationPreferencesData
      */
     public static function fromStored(?array $stored, ?array $storedEmail = null): self
     {
