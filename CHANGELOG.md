@@ -4,6 +4,8 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-07
+
 ### Added
 
 - **Campus email verification (ADR-025), behind `SAKALA_CAMPUS_VERIFICATION_ENABLED` (off by default).** `GET`, `POST`, and `DELETE /api/v1/auth/institution-verification` and `POST .../confirm` for the signed-in account: a 6-digit code (30 minutes, 5 attempts, stored as HMAC-SHA256) is mailed to an address whose ICANN public suffix or registrable domain is in `SAKALA_CAMPUS_EMAIL_SUFFIXES` (hosted: `ac.id`), and confirming it makes the claim `verified` for 12 months and attaches the "Kampus terverifikasi" limit profile to the personal workspace. After `verified_until` a claim enters a 30-day `grace`; then it is `expired`, the profile is released, and the existing storage quota sweep locks databases that no longer fit (nothing is deleted). Releasing ("Lepas verifikasi") starts the grace at once. An address held by another account gets the same `202` and a notice instead of a code. Statuses `pending`, `verified`, `grace`, `expired`, `released`, `revoked`. New tables `institution_verifications` (partial unique indexes: one active address per account across the installation, one active and one pending claim per account) and `institution_domains`.
@@ -18,6 +20,7 @@ All notable changes to Sakala API will be documented in this file. The format fo
 - **The five base fields of a limit profile are nullable in the database** (`max_projects`, `max_active_containers`, `max_active_deployments`, `max_memory_mb`, `max_cpu_millis`): `null` follows the default of the workspace type. `POST admin/limit-profiles` still requires them; only `institutions:install-campus-profile` writes `null`. The admin limit profile resource therefore answers `null` for them on the campus profile only, and gains `automatic_grant`; the Console must accept `null` there.
 - The database lock notice for a storage quota of 0 says the workspace has no database quota instead of "penyimpanan penuh".
 - Dependencies updated through Dependabot: dedoc/scramble 0.13.55, laravel/framework 13.44.1, laravel/reverb 1.14.0, and laravel/pao 1.1.6 (#220). Scramble 0.13.55 types the result of a static factory declared `: self` from its constructor arguments, which changed `SkippedPushResource` (`commit_message` untyped, `reason` without its enum, `example_paths` items untyped) and `AccountExportResource` (`notification_preferences` and `notification_email_preferences` as strings); `SkippedPushData::fromAuditEvent()` and `NotificationPreferencesData::fromStored()` now carry `@scramble-return`, so the OpenAPI document stays as it was.
+- The privacy notice default is `privasi-v4`, announced on 7 December 2026 and in force from 14 December 2026 00:00 WIB; until then the API keeps reporting and recording `privasi-v3`. `LegalChangeCatalog` gains the `privasi-v4` summary (managed Valkey, custom domains with Let's Encrypt and Certificate Transparency, campus email verification as built in #222, worker processes and schedules), so `legal:announce-change privasi-v4` can announce it, and `mail:preview legal-document-changed` shows it.
 
 ### Fixed
 
@@ -432,7 +435,8 @@ All notable changes to Sakala API will be documented in this file. The format fo
 - A correctly signed GitHub webhook whose `X-GitHub-Delivery` is not a UUID gets `422` instead of a 500 from PostgreSQL.
 - A manual deployment of a commit whose first line is longer than 500 characters no longer gets a 500 from PostgreSQL. `commit_message` is now the first line without control characters, cut to 500 characters, for manual and push deployments alike; a push used to keep the whole multi-line message.
 
-[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.13.1...HEAD
+[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/gmedia/sakala-api/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/gmedia/sakala-api/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/gmedia/sakala-api/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/gmedia/sakala-api/compare/v0.11.1...v0.12.0
