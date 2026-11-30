@@ -104,6 +104,22 @@ test('the OpenAPI document gives the field types the API sends', function (): vo
     }
 });
 
+test('the OpenAPI document types DTO fields by their property types, not by the factory arguments', function (): void {
+    $schemas = openApiDocumentForTypes()['components']['schemas'];
+    $skip = $schemas['SkippedPushResource']['properties'];
+    $account = $schemas['AccountExportResource']['properties']['account']['properties'];
+
+    expect($skip['commit_message']['type'])->toBe(['string', 'null'])
+        ->and($skip['reason']['type'])->toBe('string')
+        ->and($skip['reason']['enum'])->toBe(['no_changes_in_root_directory', 'auto_deploy_paused'])
+        ->and($skip['example_paths']['items']['type'])->toBe('string');
+
+    foreach (['notification_preferences', 'notification_email_preferences'] as $field) {
+        expect($account[$field]['type'])->toBe('object', $field)
+            ->and($account[$field]['additionalProperties']['type'])->toBe('boolean', $field);
+    }
+});
+
 test('the OpenAPI document gives the status and body the API answers with', function (): void {
     $paths = openApiDocumentForTypes()['paths'];
     $data = fn (string $path, string $method, int $status): ?string => $paths[$path][$method]['responses'][$status]['content']['application/json']['schema']['properties']['data']['$ref'] ?? null;
