@@ -4,6 +4,10 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+### Changed
+
+- Dependencies updated through Dependabot: dedoc/scramble 0.13.55, laravel/framework 13.44.1, laravel/reverb 1.14.0, and laravel/pao 1.1.6 (#220). Scramble 0.13.55 types the result of a static factory declared `: self` from its constructor arguments, which changed `SkippedPushResource` (`commit_message` untyped, `reason` without its enum, `example_paths` items untyped) and `AccountExportResource` (`notification_preferences` and `notification_email_preferences` as strings); `SkippedPushData::fromAuditEvent()` and `NotificationPreferencesData::fromStored()` now carry `@scramble-return`, so the OpenAPI document stays as it was.
+
 ## [0.13.1] - 2026-11-30
 
 ### Changed
