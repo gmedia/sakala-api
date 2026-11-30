@@ -256,8 +256,14 @@ final class JoinClassroomAction
     /**
      * The student number to keep: required when the class asks for one,
      * dropped when it does not. An invitation's number from the CSV wins over
-     * the one typed on joining. Read under the lock, so a teacher switching
-     * the setting meanwhile is honoured.
+     * the one typed on joining, and a different typed number is ignored, not
+     * refused: the teacher's roster is the record, joining through the class
+     * link with an invited address cannot tell the client an invitation
+     * exists (so it must ignore one there anyway), and refusing only on a
+     * mismatch would let a token holder test numbers until one passes. The
+     * response carries the number kept, and the public invitation says
+     * `student_number_provided`, so the Console does not ask. Read under the
+     * lock, so a teacher switching the setting meanwhile is honoured.
      */
     private function studentNumberFor(Classroom $classroom, ?string $studentNumber): ?string
     {

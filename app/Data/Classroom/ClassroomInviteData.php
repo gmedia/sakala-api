@@ -22,6 +22,8 @@ final readonly class ClassroomInviteData
     /**
      * @param  list<string>  $teacherNames
      * @param  self::KIND_*  $kind
+     * @param  bool|null  $studentNumberProvided  Whether the invitation carries a student number from the CSV; null
+     *                                            for a class link. Never the number itself.
      */
     public function __construct(
         public Classroom $classroom,
@@ -29,5 +31,6 @@ final readonly class ClassroomInviteData
         public array $teacherNames,
         public string $kind,
         public CarbonImmutable $expiresAt,
+        public ?bool $studentNumberProvided,
     ) {}
 }

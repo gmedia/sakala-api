@@ -54,6 +54,16 @@ Untuk ketentuan lengkap durasi retensi, batasan akses (owner, admin, machine age
 
 Gunakan method dan status code sesuai semantik HTTP. Validation error memakai `422`, unauthenticated `401`, forbidden `403`, missing resource `404`, dan conflict `409` bila state tidak memungkinkan operasi.
 
+### Resource tidak ditemukan
+
+ID yang tidak ada, atau tidak bisa dicapai lewat route itu (scoped binding, misalnya deployment milik project lain atau undangan kelas yang sudah diterima), dijawab `404` tanpa `code` dengan body yang sama untuk semua resource:
+
+```json
+{ "message": "Data tidak ditemukan." }
+```
+
+Sebelum 1 Desember 2026 pesannya pesan bawaan Laravel, `No query results for model [App\Models\<Model>] <id>`, yang terkirim juga saat `APP_DEBUG=false`: nama class internal dan ID yang diminta ikut keluar. Sekarang `ModelNotFoundException` dipetakan sekali di `bootstrap/app.php` (`App\Support\Http\MissingModel`), jadi route baru otomatis mengikuti. Path yang tidak cocok dengan route mana pun dan fitur yang dimatikan flag tetap memakai `404` bawaan framework. Console tidak menampilkan `message` dari `404` tanpa `code`.
+
 ## Error Bisnis
 
 Error aturan bisnis yang dilihat console selalu memuat `code` yang stabil untuk dibaca mesin dan `message` berbahasa Indonesia untuk ditampilkan ke pengguna. Console memilih perilaku dari `code`, bukan dari isi `message`, karena teksnya boleh berubah. Pesan menyapa pengguna dengan `kamu` dan menyebut `proyek`, sedangkan istilah teknis seperti `deployment`, `repository`, dan `branch` tetap bahasa Inggris.

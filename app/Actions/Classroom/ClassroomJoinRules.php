@@ -55,7 +55,7 @@ final class ClassroomJoinRules
         $limit = $this->rules->maxParticipantsFor($classroom->host()->firstOrFail());
 
         if ($this->rules->heldPlacesIn($classroom) >= $limit) {
-            return new ClassroomFullException($limit);
+            return ClassroomFullException::forJoin($limit);
         }
 
         return null;

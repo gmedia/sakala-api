@@ -8,6 +8,7 @@ use App\Enums\ClassroomEnrollmentStatus;
 use App\Enums\ClassroomStaffRole;
 use App\Enums\OAuthProvider;
 use App\Enums\WorkspaceRole;
+use App\Exceptions\Classroom\ClassroomFullException;
 use App\Models\AuditEvent;
 use App\Models\ClassroomEnrollment;
 use App\Models\OAuthAccount;
@@ -16,8 +17,10 @@ use App\Models\Workspace;
 use App\Notifications\Classroom\ClassroomInvitationNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 // Accepting class invitations, resending and revoking them, the sweep, and
@@ -62,7 +65,7 @@ test('the invitation endpoints answer 404 while the flag is off', function (): v
     acceptInvitation($this, User::factory()->create(), $this->tokens['ani@kampus.example.test'])->assertNotFound()->assertJsonMissingPath('code');
 });
 
-test('an invitation reads like a class link, without the invited name or address', function (): void {
+test('an invitation reads like a class link, without the invited name, address, or student number', function (): void {
     $response = $this->getJson("/api/v1/public/classroom-invites/{$this->tokens['ani@kampus.example.test']}")->assertOk();
 
     expect($response->json('data'))->toBe([
@@ -72,8 +75,33 @@ test('an invitation reads like a class link, without the invited name or address
         'asks_student_number' => true,
         'kind' => 'invitation',
         'expires_at' => now()->addDays(14)->toAtomString(),
+        'student_number_provided' => true,
     ])->and($response->getContent())->not->toContain('ani@kampus')
+        ->and($response->getContent())->not->toContain('Ani Lestari')
         ->and($response->getContent())->not->toContain('A11.001');
+});
+
+test('regression: an invitation says whether its CSV row gave a student number, so the join page asks only when needed', function (): void {
+    $show = fn (string $token) => $this->getJson("/api/v1/public/classroom-invites/{$token}")->assertOk();
+
+    // Ani's row has a number, Budi's an empty cell; a class link cannot tell.
+    $show($this->tokens['ani@kampus.example.test'])->assertJsonPath('data.student_number_provided', true);
+    $show($this->tokens['budi@kampus.example.test'])->assertJsonPath('data.student_number_provided', false);
+    $show(learnJoinToken($this->teacher, $this->classroom))
+        ->assertJsonPath('data.kind', 'link')
+        ->assertJsonPath('data.student_number_provided', null);
+});
+
+test('regression: a typed student number that differs from the CSV is ignored, not refused, and the response shows the one kept', function (): void {
+    $student = User::factory()->create();
+
+    // Refusing only on a mismatch would let a token holder test numbers.
+    acceptInvitation($this, $student, $this->tokens['ani@kampus.example.test'], ['student_number' => 'X99.999'])
+        ->assertCreated()
+        ->assertJsonPath('data.student_number', 'A11.001');
+
+    expect(invitationOf('ani@kampus.example.test')->student_number)->toBe('A11.001')
+        ->and(ClassroomEnrollment::query()->where('student_number', 'X99.999')->exists())->toBeFalse();
 });
 
 test('an account with another address accepts the invitation, and the teacher sees which account took the row', function (): void {
@@ -184,7 +212,12 @@ test('an expired invitation sent again needs a free place', function (): void {
         ->postJson("/api/v1/app/classrooms/{$this->classroom->id}/invitations/{$invitation->id}/resend");
 
     $resend($ani)->assertOk();
-    $resend($budi)->assertStatus(422)->assertJsonPath('code', 'CLASSROOM_FULL');
+    // The teacher reads this, so it says what a teacher can do, not "ask your teacher".
+    $resend($budi)->assertStatus(422)
+        ->assertJsonPath('code', 'CLASSROOM_FULL')
+        ->assertJsonPath('limit', 1)
+        ->assertJsonPath('message', ClassroomFullException::MESSAGE_RESEND);
+    expect(ClassroomFullException::MESSAGE_RESEND)->not->toContain('pengajarmu');
     // A live invitation sent again already holds its place.
     $resend($ani)->assertOk();
 });
@@ -428,4 +461,50 @@ test('an unverified or different address joining through the link does not touch
     acceptInvitation($this, User::factory()->create(['email' => 'ani+kelas@kampus.example.test']), $link, ['student_number' => 'X1'])->assertCreated()->assertJsonPath('data.source', 'link');
 
     expect(invitationOf('ani@kampus.example.test')->status)->toBe(ClassroomEnrollmentStatus::Invited);
+});
+
+test('regression: a class counts its expired invitations on read, and they hold no place', function (): void {
+    $this->actingAs($this->teacher, 'web');
+    $show = fn () => $this->getJson("/api/v1/app/classrooms/{$this->classroom->id}")->assertOk();
+
+    $show()->assertJsonPath('data.invitations_count', 2)->assertJsonPath('data.expired_invitations_count', 0);
+
+    // Nothing is written when an invitation expires; the count follows the clock.
+    $this->travel(14 * 24 * 60 + 1)->minutes();
+    $show()->assertJsonPath('data.invitations_count', 0)->assertJsonPath('data.expired_invitations_count', 2);
+
+    $this->postJson("/api/v1/app/classrooms/{$this->classroom->id}/invitations/".invitationOf('ani@kampus.example.test')->id.'/resend')->assertOk();
+    $show()->assertJsonPath('data.invitations_count', 1)->assertJsonPath('data.expired_invitations_count', 1);
+
+    $this->getJson("/api/v1/app/workspaces/{$this->host->id}/classrooms")
+        ->assertOk()
+        ->assertJsonPath('data.0.invitations_count', 1)
+        ->assertJsonPath('data.0.expired_invitations_count', 1);
+});
+
+test('regression: listing classes costs the same queries for one class or many', function (): void {
+    $this->host->limitProfile->update(['max_classrooms' => 5]);
+    $this->actingAs($this->teacher, 'web');
+    $queriesFor = function (): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->getJson("/api/v1/app/workspaces/{$this->host->id}/classrooms")->assertOk();
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+
+    $one = $queriesFor();
+
+    foreach (['Kelas B', 'Kelas C', 'Kelas D'] as $name) {
+        $classroom = learnClassroom($this->teacher, $this->host, ['name' => $name]);
+        learnInvite($this->teacher, $classroom, "nama,email\nX,x.".Str::slug($name)."@example.test\n");
+    }
+
+    $this->travel(15)->days();
+
+    $response = $this->getJson("/api/v1/app/workspaces/{$this->host->id}/classrooms")->assertOk()->assertJsonCount(4, 'data');
+
+    expect($queriesFor())->toBe($one)
+        ->and(collect($response->json('data'))->sum('expired_invitations_count'))->toBe(5);
 });

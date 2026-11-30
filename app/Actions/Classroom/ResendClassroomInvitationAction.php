@@ -59,7 +59,7 @@ final class ResendClassroomInvitationAction
                     $limit = $this->rules->maxParticipantsFor($locked->host()->firstOrFail());
 
                     if ($this->rules->heldPlacesIn($locked) >= $limit) {
-                        throw new ClassroomFullException($limit);
+                        throw ClassroomFullException::forResend($limit);
                     }
                 }
 

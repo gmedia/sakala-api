@@ -8,14 +8,14 @@ use App\Data\Classroom\ClassroomRosterReviewData;
 use App\Data\Classroom\ClassroomRosterRowResultData;
 use App\Enums\ClassroomRosterIssue;
 use App\Enums\ClassroomRosterRowStatus;
-use App\Support\Learn\SpreadsheetCell;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * What importing a CSV roster would do (ADR-026). Values read from the file
- * that start like a spreadsheet formula carry a leading `'` here, so pasting
- * or exporting them cannot run a formula.
+ * come back exactly as written: JSON is not a spreadsheet, so a value that
+ * starts like a formula is plain text here, and the Console renders it as
+ * text. A CSV export must escape it with \App\Support\Learn\SpreadsheetCell::neutralize().
  *
  * @mixin ClassroomRosterReviewData
  *
@@ -47,19 +47,23 @@ final class ClassroomRosterPreviewResource extends JsonResource
             'places_left' => $review->placesLeft,
             /** Whether every ready row fits; importing is refused with `CLASSROOM_FULL` otherwise. */
             'fits' => $review->fits(),
+            // `status` and `issues` name the PHP enums, so the OpenAPI document lists every case without this
+            // line being edited (tests/Feature/Api/V1/Classroom/ClassroomOpenApiEnumTest.php).
             /**
              * Every data row, in file order. `line` is the row number a spreadsheet shows (the header is 1).
              * `issues` lists every problem of an invalid row, or the reason a row is skipped; empty when ready.
+             * `name`, `email` (lower-cased), and `student_number` are the values of the file as written, also when
+             * they start like a spreadsheet formula.
              *
-             * @var list<array{line: int, status: 'ready'|'skipped'|'invalid', issues: list<'malformed'|'name_missing'|'name_too_long'|'email_missing'|'email_invalid'|'student_number_invalid'|'duplicate_email'|'duplicate_student_number'|'student_number_taken'|'already_invited'|'already_participant'>, name: string, email: string, student_number: string|null}>
+             * @var list<array{line: int, status: ClassroomRosterRowStatus, issues: list<ClassroomRosterIssue>, name: string, email: string, student_number: string|null}>
              */
             'rows' => array_map(static fn (ClassroomRosterRowResultData $row): array => [
                 'line' => $row->line,
                 'status' => $row->status->value,
                 'issues' => array_map(static fn (ClassroomRosterIssue $issue): string => $issue->value, $row->issues),
-                'name' => (string) SpreadsheetCell::neutralize($row->name),
-                'email' => (string) SpreadsheetCell::neutralize($row->email),
-                'student_number' => SpreadsheetCell::neutralize($row->studentNumber),
+                'name' => $row->name,
+                'email' => $row->email,
+                'student_number' => $row->studentNumber,
             ], $review->rows),
         ];
     }

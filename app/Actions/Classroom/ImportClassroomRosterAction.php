@@ -75,7 +75,7 @@ final class ImportClassroomRosterAction
                 $ready = $review->rowsWith(ClassroomRosterRowStatus::Ready);
 
                 if (! $review->fits()) {
-                    throw new ClassroomFullException($review->maxParticipants);
+                    throw ClassroomFullException::forImport($review->maxParticipants);
                 }
 
                 // Every address of the batch, against the class, installation,
