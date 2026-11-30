@@ -76,8 +76,8 @@ return [
             'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_VERSION', 'privasi-v4'),
         ],
         'effective_at' => [
-            // PLACEHOLDER for the privasi-v4 draft: the date is not decided yet
-            // (proposal: announce 7 December, in force 14 December 2026 WIB).
+            // privasi-v4 is announced on 7 December 2026 and in force from
+            // 14 December 2026 00:00 WIB; privasi-v3 applies until then.
             'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_EFFECTIVE_AT', '2026-12-14T00:00:00+07:00'),
         ],
         'previous_versions' => [
