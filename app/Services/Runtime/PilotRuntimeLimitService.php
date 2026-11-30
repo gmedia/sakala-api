@@ -96,6 +96,27 @@ class PilotRuntimeLimitService
     /** Scheduled runs such a workspace runs at once (option A). */
     public const DEFAULT_MAX_CONCURRENT_JOB_RUNS = 1;
 
+    /**
+     * Limits of a class seat (ADR-026) for every field its profile leaves
+     * null, and for a seat without a profile: the pilot seat decided on 30
+     * November 2026 (design ADR-026 §17 no. 4). Deliberately not the team
+     * defaults: a class of 30 seats would otherwise hold 60 containers and
+     * 60 databases. Nothing managed, no workers, no schedules.
+     */
+    public const CLASS_SEAT_DEFAULT_MAX_PROJECTS = 2;
+
+    public const CLASS_SEAT_DEFAULT_MAX_ACTIVE_CONTAINERS = 1;
+
+    public const CLASS_SEAT_DEFAULT_MAX_ACTIVE_DEPLOYMENTS = 1;
+
+    public const CLASS_SEAT_DEFAULT_MAX_MEMORY_MB = 256;
+
+    public const CLASS_SEAT_DEFAULT_MAX_CPU_MILLIS = 500;
+
+    public const CLASS_SEAT_DEFAULT_MAX_BUILDS_PER_HOUR = 4;
+
+    public const CLASS_SEAT_DEFAULT_IDLE_SLEEP_MINUTES = 10;
+
     /** The rolling window the build rate limit counts deployments in: one hour. */
     public const BUILD_RATE_WINDOW_SECONDS = 3600;
 
@@ -104,14 +125,62 @@ class PilotRuntimeLimitService
      * workspace without a profile runs under exactly the pilot limits every
      * account had before workspaces. A team without one gets the small team
      * defaults (2 projects, 2 running containers, 1 deployment at a time), never
-     * the personal values, so creating teams does not multiply quota.
+     * the personal values, so creating teams does not multiply quota. A class
+     * seat follows the class seat defaults, with or without a profile.
      */
     public function limitsFor(Workspace $workspace): WorkspaceLimitsData
     {
         $profile = $workspace->limit_profile_id === null ? null : $workspace->limitProfile;
         $defaults = $this->defaultLimitsFor($workspace);
 
+        if ($profile !== null && $workspace->isClassSeat()) {
+            return $this->classSeatLimitsUnder($profile, $defaults, $workspace->limit_profile_source);
+        }
+
         return $profile === null ? $defaults : $this->limitsUnder($profile, $defaults, $workspace->limit_profile_source);
+    }
+
+    /**
+     * Minutes without a request before a project of a class seat under this
+     * profile sleeps: the profile's value, else
+     * CLASS_SEAT_DEFAULT_IDLE_SLEEP_MINUTES, never the global setting.
+     */
+    public function classSeatIdleSleepMinutesFor(?LimitProfile $profile): int
+    {
+        return max(0, $profile->idle_sleep_minutes ?? self::CLASS_SEAT_DEFAULT_IDLE_SLEEP_MINUTES);
+    }
+
+    /**
+     * A class seat under a profile: every field the profile leaves null
+     * follows the class seat defaults, not the global settings (ADR-026).
+     */
+    private function classSeatLimitsUnder(LimitProfile $profile, WorkspaceLimitsData $seat, ?LimitProfileSource $source): WorkspaceLimitsData
+    {
+        $builds = $profile->max_builds_per_hour ?? $seat->max_builds_per_hour;
+
+        return new WorkspaceLimitsData(
+            max_projects: $profile->max_projects ?? $seat->max_projects,
+            max_active_containers: $profile->max_active_containers ?? $seat->max_active_containers,
+            max_active_deployments: $profile->max_active_deployments ?? $seat->max_active_deployments,
+            max_memory_mb: $profile->max_memory_mb ?? $seat->max_memory_mb,
+            max_cpu_millis: $profile->max_cpu_millis ?? $seat->max_cpu_millis,
+            max_builds_per_hour: $builds !== null && $builds > 0 ? $builds : null,
+            profile: $profile,
+            idle_sleep_minutes: $this->classSeatIdleSleepMinutesFor($profile),
+            max_replicas: $this->maxReplicasFor($profile),
+            max_databases: max(0, $profile->max_databases ?? $seat->max_databases),
+            max_database_storage_mb: max(0, $profile->max_database_storage_mb ?? $seat->max_database_storage_mb),
+            max_buckets: max(0, $profile->max_buckets ?? $seat->max_buckets),
+            max_bucket_storage_mb: max(0, $profile->max_bucket_storage_mb ?? $seat->max_bucket_storage_mb),
+            max_worker_containers: max(0, $profile->max_worker_containers ?? $seat->max_worker_containers),
+            max_schedules: max(0, $profile->max_schedules ?? $seat->max_schedules),
+            min_schedule_interval_minutes: max(LimitProfile::MIN_SCHEDULE_INTERVAL_FLOOR, $profile->min_schedule_interval_minutes ?? $seat->min_schedule_interval_minutes),
+            max_concurrent_job_runs: max(0, $profile->max_concurrent_job_runs ?? $seat->max_concurrent_job_runs),
+            max_valkeys: max(0, $profile->max_valkeys ?? $seat->max_valkeys),
+            max_valkey_memory_mb: max(0, $profile->max_valkey_memory_mb ?? $seat->max_valkey_memory_mb),
+            max_custom_domains: max(0, $profile->max_custom_domains ?? $seat->max_custom_domains),
+            profile_source: $source,
+        );
     }
 
     /**
@@ -179,6 +248,30 @@ class PilotRuntimeLimitService
 
         if ($workspace->type === WorkspaceType::Personal) {
             return $personal;
+        }
+
+        if ($workspace->type === WorkspaceType::ClassSeat) {
+            return new WorkspaceLimitsData(
+                max_projects: self::CLASS_SEAT_DEFAULT_MAX_PROJECTS,
+                max_active_containers: self::CLASS_SEAT_DEFAULT_MAX_ACTIVE_CONTAINERS,
+                max_active_deployments: self::CLASS_SEAT_DEFAULT_MAX_ACTIVE_DEPLOYMENTS,
+                max_memory_mb: self::CLASS_SEAT_DEFAULT_MAX_MEMORY_MB,
+                max_cpu_millis: self::CLASS_SEAT_DEFAULT_MAX_CPU_MILLIS,
+                max_builds_per_hour: self::CLASS_SEAT_DEFAULT_MAX_BUILDS_PER_HOUR,
+                idle_sleep_minutes: self::CLASS_SEAT_DEFAULT_IDLE_SLEEP_MINUTES,
+                max_replicas: Project::DEFAULT_REPLICAS,
+                max_databases: 0,
+                max_database_storage_mb: 0,
+                max_buckets: 0,
+                max_bucket_storage_mb: 0,
+                max_worker_containers: 0,
+                max_schedules: 0,
+                min_schedule_interval_minutes: $personal->min_schedule_interval_minutes,
+                max_concurrent_job_runs: 0,
+                max_valkeys: 0,
+                max_valkey_memory_mb: 0,
+                max_custom_domains: 0,
+            );
         }
 
         $team = static fn (string $key, int $fallback): int => self::configuredOr("sakala.workspaces.team_limits.{$key}", $fallback);

@@ -1,0 +1,43 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Policies;
+
+use App\Models\Classroom;
+use App\Models\User;
+use App\Models\Workspace;
+
+/**
+ * Classes (ADR-026). Owners and members of a team create classes on it; any
+ * member lists them. Inside a class only its staff read it, and only its
+ * teachers change it, both while they still belong to the host: being an
+ * owner of the host is not enough to see a class's participants. Everyone
+ * else gets the generic 403. No admin bypass: admin management of classes
+ * belongs to the admin API.
+ */
+final class ClassroomPolicy
+{
+    public function viewAny(User $user, Workspace $host): bool
+    {
+        return $host->roleOf($user) !== null;
+    }
+
+    public function create(User $user, Workspace $host): bool
+    {
+        return $host->roleOf($user)?->managesProjects() === true;
+    }
+
+    public function view(User $user, Classroom $classroom): bool
+    {
+        return $classroom->staffRoleOf($user) !== null
+            && $classroom->host?->roleOf($user) !== null;
+    }
+
+    /** Settings and the class link. */
+    public function update(User $user, Classroom $classroom): bool
+    {
+        return $classroom->staffRoleOf($user)?->managesClassroom() === true
+            && $classroom->host?->roleOf($user)?->managesProjects() === true;
+    }
+}

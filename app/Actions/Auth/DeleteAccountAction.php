@@ -11,12 +11,15 @@ use App\Actions\Project\DeleteProjectAction;
 use App\Actions\Project\PurgeDeletedProjectsAction;
 use App\Actions\Valkey\DeleteValkeyAction;
 use App\Actions\Workspace\WorkspaceOwnership;
+use App\Enums\ClassroomEnrollmentStatus;
 use App\Enums\WorkspaceRole;
 use App\Enums\WorkspaceType;
 use App\Exceptions\Auth\AccountDeletionConflictException;
 use App\Exceptions\Auth\AdminAccountDeletionException;
 use App\Exceptions\Workspace\LastWorkspaceOwnerException;
 use App\Models\AuditEvent;
+use App\Models\Classroom;
+use App\Models\ClassroomEnrollment;
 use App\Models\GithubInstallation;
 use App\Models\ManagedBucket;
 use App\Models\ManagedDatabase;
@@ -26,6 +29,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Notifications\Account\AccountDeletedNotification;
+use App\Support\Learn\ClassroomAudit;
 use App\Support\Workspace\WorkspaceAudit;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -43,6 +47,10 @@ use Throwable;
  * are dropped on their nodes the same way; one whose creation a node is
  * still running answers DATABASE_BUSY, BUCKET_BUSY, or VALKEY_BUSY, and the request can simply be
  * repeated a moment later.
+ *
+ * Class seats the account owns (ADR-026) go the same way as the personal
+ * workspace, and its enrollments end: status `ended`, student number and
+ * links cleared.
  *
  * Teams outlive the account. Projects it created on a team stay with the team
  * and lose only their creator. A team it solely owns is deleted with it when
@@ -92,36 +100,42 @@ final class DeleteAccountAction
         $personalId = $user->personalWorkspace()->value('id');
 
         for ($attempt = 1; $attempt <= self::MAX_ATTEMPTS; $attempt++) {
+            // Class seats the account owns go with it like the personal
+            // workspace (ADR-026); read again on every attempt, so a class
+            // joined meanwhile is not left behind.
+            $seatIds = $this->ownedClassSeatIds($user);
+            $ownedIds = array_values(array_filter([$personalId, ...$seatIds]));
+
             // Outside the final transaction: each delete commits on its own, and
             // cancelling attempts afterwards needs that commit to have happened.
-            // Without a personal workspace there is nothing to delete here: a null
-            // ID must never become `workspace_id IS NULL`.
-            if ($personalId !== null) {
+            // Without a personal workspace or a seat there is nothing to delete
+            // here: a null ID must never become `workspace_id IS NULL`.
+            if ($ownedIds !== []) {
                 Project::query()
-                    ->where('workspace_id', $personalId)
+                    ->whereIn('workspace_id', $ownedIds)
                     ->each(fn (Project $project) => $this->deleteProject->handle($project, $user));
 
                 // Their projects are gone, so nothing is attached: each one is
                 // dropped on its node, and finishes without a workspace.
                 ManagedDatabase::query()
-                    ->where('workspace_id', $personalId)
+                    ->whereIn('workspace_id', $ownedIds)
                     ->holdingWorkspace()
                     ->each(fn (ManagedDatabase $database) => $this->deleteDatabase->handle($user, $database, self::DATABASE_DELETE_REASON));
 
                 ManagedBucket::query()
-                    ->where('workspace_id', $personalId)
+                    ->whereIn('workspace_id', $ownedIds)
                     ->holdingWorkspace()
                     ->each(fn (ManagedBucket $bucket) => $this->deleteBucket->handle($user, $bucket, self::BUCKET_DELETE_REASON));
 
                 ManagedValkey::query()
-                    ->where('workspace_id', $personalId)
+                    ->whereIn('workspace_id', $ownedIds)
                     ->holdingWorkspace()
                     ->each(fn (ManagedValkey $valkey) => $this->deleteValkey->handle($user, $valkey, self::VALKEY_DELETE_REASON));
             }
 
             $this->removeAvatar->handle($user);
 
-            if ($this->removeUser($user, $personalId, $emails)) {
+            if ($this->removeUser($user, $personalId, $seatIds, $emails)) {
                 $this->sendConfirmation($email);
 
                 return;
@@ -132,33 +146,42 @@ final class DeleteAccountAction
     }
 
     /**
+     * @param  list<string>  $seatIds
      * @param  list<string>  $emails
      */
-    private function removeUser(User $user, ?string $personalId, array $emails): bool
+    private function removeUser(User $user, ?string $personalId, array $seatIds, array $emails): bool
     {
-        return DB::transaction(function () use ($user, $personalId, $emails): bool {
+        return DB::transaction(function () use ($user, $personalId, $seatIds, $emails): bool {
             User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
-            if ($personalId !== null) {
-                Workspace::query()->whereKey($personalId)->lockForUpdate()->first();
+            // A seat joined since the list was read: start over.
+            if ($this->ownedClassSeatIds($user) !== $seatIds) {
+                return false;
+            }
+
+            $ownedIds = array_values(array_filter([$personalId, ...$seatIds]));
+
+            // The personal workspace and the seats, in ID order.
+            if ($ownedIds !== []) {
+                Workspace::query()->whereKey($ownedIds)->orderBy('id')->lockForUpdate()->get();
             }
 
             // Creating a project or a database takes the same locks, so this
             // answer stays true.
-            if ($personalId !== null && (
-                Project::query()->where('workspace_id', $personalId)->exists()
-                || ManagedDatabase::query()->where('workspace_id', $personalId)->holdingWorkspace()->exists()
-                || ManagedBucket::query()->where('workspace_id', $personalId)->holdingWorkspace()->exists()
-                || ManagedValkey::query()->where('workspace_id', $personalId)->holdingWorkspace()->exists()
+            if ($ownedIds !== [] && (
+                Project::query()->whereIn('workspace_id', $ownedIds)->exists()
+                || ManagedDatabase::query()->whereIn('workspace_id', $ownedIds)->holdingWorkspace()->exists()
+                || ManagedBucket::query()->whereIn('workspace_id', $ownedIds)->holdingWorkspace()->exists()
+                || ManagedValkey::query()->whereIn('workspace_id', $ownedIds)->holdingWorkspace()->exists()
             )) {
                 return false;
             }
 
             $emptyTeams = $this->assertNoTeamLeftWithoutOwner($user, lock: true);
 
-            $projects = $personalId === null
+            $projects = $ownedIds === []
                 ? new Collection
-                : Project::onlyTrashed()->where('workspace_id', $personalId)->get();
+                : Project::onlyTrashed()->whereIn('workspace_id', $ownedIds)->get();
             $projects->each(fn (Project $project) => $this->purge->eraseSecrets($project));
             Project::onlyTrashed()->whereKey($projects->modelKeys())->update(['user_id' => null, 'workspace_id' => null]);
 
@@ -176,8 +199,10 @@ final class DeleteAccountAction
             WorkspaceMember::query()->where('user_id', $user->id)->delete();
             WorkspaceOwnership::revokeInvitationsSentBy($user, $user->id, reason: 'account_deleted');
 
-            if ($personalId !== null) {
-                Workspace::query()->whereKey($personalId)->delete();
+            $this->endEnrollments($user, $seatIds);
+
+            if ($ownedIds !== []) {
+                Workspace::query()->whereKey($ownedIds)->delete();
             }
 
             $installationIds = $user->githubInstallations()->pluck('github_installations.id')->all();
@@ -245,13 +270,68 @@ final class DeleteAccountAction
         $withProjects = $soleOwned->filter(fn (Workspace $team): bool => $team->projects()->exists()
             || $team->databases()->holdingWorkspace()->exists()
             || $team->buckets()->holdingWorkspace()->exists()
-            || $team->valkeys()->holdingWorkspace()->exists());
+            || $team->valkeys()->holdingWorkspace()->exists()
+            // A host keeps its classes (ADR-026), as DeleteTeamWorkspaceAction does.
+            || Classroom::query()->where('host_workspace_id', $team->id)->exists());
 
         if ($withProjects->isNotEmpty()) {
             throw new LastWorkspaceOwnerException($withProjects->values(), accountDeletion: true);
         }
 
         return $soleOwned;
+    }
+
+    /**
+     * Class seats the account owns, in ID order (ADR-026).
+     *
+     * @return list<string>
+     */
+    private function ownedClassSeatIds(User $user): array
+    {
+        /** @var list<string> */
+        return Workspace::query()
+            ->where('type', WorkspaceType::ClassSeat)
+            ->whereIn('id', WorkspaceMember::query()
+                ->select('workspace_id')
+                ->where('user_id', $user->id)
+                ->where('role', WorkspaceRole::Owner))
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+    }
+
+    /**
+     * The account's enrollments end with it: the student number and the
+     * links to the account and its seat are cleared, and the row stays for
+     * the class's counts (ADR-026).
+     *
+     * @param  list<string>  $seatIds
+     */
+    private function endEnrollments(User $user, array $seatIds): void
+    {
+        ClassroomEnrollment::query()
+            ->where('user_id', $user->id)
+            ->with('classroom')
+            ->orderBy('id')
+            ->get()
+            ->each(function (ClassroomEnrollment $enrollment) use ($user): void {
+                $enrollment->update([
+                    'status' => ClassroomEnrollmentStatus::Ended,
+                    'student_number' => null,
+                    'user_id' => null,
+                    'seat_workspace_id' => null,
+                ]);
+
+                if ($enrollment->classroom !== null) {
+                    ClassroomAudit::record($user, 'classroom.enrollment_ended', $enrollment->classroom, [
+                        'enrollment_id' => $enrollment->id,
+                        'reason' => 'account_deleted',
+                    ]);
+                }
+            });
+
+        Workspace::query()->whereKey($seatIds)->get()
+            ->each(fn (Workspace $seat) => WorkspaceAudit::record($user, 'workspace.deleted', $seat, ['reason' => 'account_deleted', 'type' => WorkspaceType::ClassSeat->value]));
     }
 
     private function sendConfirmation(string $email): void

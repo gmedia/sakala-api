@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Gate;
 final class WorkspaceMemberController extends Controller
 {
     /**
-     * Members of the workspace. Any member may list them; only owners see email addresses.
+     * Members of the workspace. Any member may list them; only owners see email addresses, and nobody on a class seat.
      */
     public function index(Request $request, Workspace $workspace): AnonymousResourceCollection
     {
@@ -28,7 +28,8 @@ final class WorkspaceMemberController extends Controller
 
         /** @var User $user */
         $user = $request->user();
-        $showEmail = WorkspaceMemberResource::canSeeEmails($workspace->roleOf($user));
+        // A class seat's owner invites nobody (ADR-026), so the staff's addresses stay hidden there.
+        $showEmail = ! $workspace->isClassSeat() && WorkspaceMemberResource::canSeeEmails($workspace->roleOf($user));
 
         $members = $workspace->members()
             ->with('user')

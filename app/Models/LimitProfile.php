@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -40,6 +41,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $max_schedules Enabled schedules the workspace may hold. Null follows `SAKALA_SCHEDULE_DEFAULT_MAX_COUNT`; 0 allows none.
  * @property int|null $min_schedule_interval_minutes Shortest gap between two slots of a schedule. Null follows `SAKALA_SCHEDULE_DEFAULT_MIN_INTERVAL_MINUTES`.
  * @property int|null $max_concurrent_job_runs Scheduled runs the workspace runs at once. Null follows `SAKALA_SCHEDULE_DEFAULT_MAX_CONCURRENT_RUNS`; 0 runs none.
+ * @property int|null $max_classrooms Classes a team under this profile may hold, active and archived (ADR-026). Null follows `SAKALA_CLASSROOM_DEFAULT_MAX_COUNT` (0); only team workspaces host classes.
+ * @property int|null $max_classroom_participants Active participants per class of such a host. Null follows `SAKALA_CLASSROOM_DEFAULT_MAX_PARTICIPANTS`.
+ * @property string|null $classroom_seat_limit_profile_id Profile attached to every class seat made in such a host's classes; null leaves seats on the class seat defaults.
+ * @property int|null $max_classroom_active_containers Running containers of all seats of one class together. Stored; enforced from a later release.
+ * @property int|null $max_classroom_builds_per_hour Builds of all seats of one class per rolling hour. Stored; enforced from a later release.
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
@@ -65,6 +71,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'max_schedules',
     'min_schedule_interval_minutes',
     'max_concurrent_job_runs',
+    'max_classrooms',
+    'max_classroom_participants',
+    'classroom_seat_limit_profile_id',
+    'max_classroom_active_containers',
+    'max_classroom_builds_per_hour',
 ])]
 class LimitProfile extends Model
 {
@@ -117,10 +128,29 @@ class LimitProfile extends Model
     /** Most concurrent scheduled runs a profile may allow per workspace. */
     public const MAX_CONCURRENT_JOB_RUNS_CEILING = 100;
 
+    /** Most classes a profile may allow per host. */
+    public const MAX_CLASSROOMS_CEILING = 100;
+
+    /** Most participants a profile may allow per class. */
+    public const MAX_CLASSROOM_PARTICIPANTS_CEILING = 500;
+
+    /** Most running containers or builds per hour a profile may allow per class. */
+    public const MAX_CLASSROOM_CAPACITY_CEILING = 1000;
+
     /** The profile attached for this reason, if an operator installed it. */
     public static function forGrant(LimitProfileGrant $grant): ?self
     {
         return self::query()->where('automatic_grant', $grant->value)->first();
+    }
+
+    /**
+     * The profile every class seat of a host under this profile gets (ADR-026).
+     *
+     * @return BelongsTo<self, $this>
+     */
+    public function classroomSeatProfile(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'classroom_seat_limit_profile_id');
     }
 
     /** @return HasMany<Workspace, $this> */
@@ -153,6 +183,10 @@ class LimitProfile extends Model
             'max_schedules' => 'integer',
             'min_schedule_interval_minutes' => 'integer',
             'max_concurrent_job_runs' => 'integer',
+            'max_classrooms' => 'integer',
+            'max_classroom_participants' => 'integer',
+            'max_classroom_active_containers' => 'integer',
+            'max_classroom_builds_per_hour' => 'integer',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

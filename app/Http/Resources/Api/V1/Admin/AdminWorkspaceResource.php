@@ -33,10 +33,11 @@ final class AdminWorkspaceResource extends JsonResource
              */
             'limit_profile' => $profile === null ? null : ['id' => $profile->id, 'name' => $profile->name],
             /**
-             * Who attached the profile: `admin`, or `institution` for the campus profile of a verified campus email
-             * (ADR-025); null without a profile. Only `institution` is ever detached automatically.
+             * Who attached the profile: `admin`, `institution` for the campus profile of a verified campus email
+             * (ADR-025), or `classroom` for the seat profile of a class seat (ADR-026); null without a profile. Only
+             * `institution` is ever detached automatically.
              *
-             * @var 'admin'|'institution'|null
+             * @var 'admin'|'institution'|'classroom'|null
              */
             'limit_profile_source' => $workspace->limit_profile_source?->value,
             /**

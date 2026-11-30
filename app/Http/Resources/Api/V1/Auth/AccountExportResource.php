@@ -6,6 +6,7 @@ namespace App\Http\Resources\Api\V1\Auth;
 
 use App\Data\Auth\AccountExportData;
 use App\Http\Resources\Api\V1\Notification\NotificationResource;
+use App\Models\ClassroomEnrollment;
 use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\Feedback;
@@ -85,6 +86,19 @@ final class AccountExportResource extends JsonResource
                     'grace_ends_at' => $claim->grace_ends_at?->toAtomString(),
                     'ended_at' => $claim->ended_at?->toAtomString(),
                     'created_at' => $claim->created_at?->toAtomString(),
+                ])->all(),
+                /**
+                 * Places in classes (ADR-026): the class, the status, the student number given when joining, and
+                 * when. An enrollment that ended with a deleted account is no longer linked to it.
+                 *
+                 * @var list<array{classroom_id: string, classroom_name: string|null, status: string, student_number: string|null, joined_at: string|null}>
+                 */
+                'classroom_enrollments' => $user->classroomEnrollments->sortBy('created_at')->values()->map(static fn (ClassroomEnrollment $enrollment): array => [
+                    'classroom_id' => $enrollment->classroom_id,
+                    'classroom_name' => $enrollment->classroom?->name,
+                    'status' => $enrollment->status->value,
+                    'student_number' => $enrollment->student_number,
+                    'joined_at' => $enrollment->joined_at?->toAtomString(),
                 ])->all(),
                 'workspaces' => $user->workspaces->map(static fn (Workspace $workspace): array => [
                     'id' => $workspace->id,

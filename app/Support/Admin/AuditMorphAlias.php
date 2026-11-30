@@ -6,6 +6,7 @@ namespace App\Support\Admin;
 
 use App\Models\AgentCommand;
 use App\Models\AgentNode;
+use App\Models\Classroom;
 use App\Models\Deployment;
 use App\Models\Feedback;
 use App\Models\InstitutionDomain;
@@ -36,6 +37,7 @@ final class AuditMorphAlias
         'usage_signal' => UsageSignalRecord::class,
         'institution_verification' => InstitutionVerification::class,
         'institution_domain' => InstitutionDomain::class,
+        'classroom' => Classroom::class,
     ];
 
     /** Aliases stored as they are. */

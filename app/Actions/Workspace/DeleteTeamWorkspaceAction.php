@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Actions\Workspace;
 
 use App\Actions\Project\PurgeDeletedProjectsAction;
-use App\Exceptions\Workspace\WorkspaceIsPersonalException;
 use App\Exceptions\Workspace\WorkspaceNotEmptyException;
+use App\Models\Classroom;
 use App\Models\ManagedBucket;
 use App\Models\ManagedDatabase;
 use App\Models\ManagedValkey;
@@ -31,9 +31,7 @@ final class DeleteTeamWorkspaceAction
 
     public function handle(User $actor, Workspace $workspace): void
     {
-        if ($workspace->isPersonal()) {
-            throw new WorkspaceIsPersonalException;
-        }
+        WorkspaceOwnership::ensureTeam($workspace);
 
         DB::transaction(function () use ($actor, $workspace): void {
             Workspace::query()->whereKey($workspace->id)->lockForUpdate()->firstOrFail();
@@ -46,9 +44,12 @@ final class DeleteTeamWorkspaceAction
             $buckets = ManagedBucket::query()->where('workspace_id', $workspace->id)->holdingWorkspace()->count();
             // And for a Valkey store being deleted (ADR-023).
             $valkeys = ManagedValkey::query()->where('workspace_id', $workspace->id)->holdingWorkspace()->count();
+            // A host keeps its classes, whatever their status (ADR-026); creating
+            // one takes the same row lock.
+            $classrooms = Classroom::query()->where('host_workspace_id', $workspace->id)->count();
 
-            if ($projects > 0 || $databases > 0 || $buckets > 0 || $valkeys > 0) {
-                throw new WorkspaceNotEmptyException($projects, $databases, $buckets, $valkeys);
+            if ($projects > 0 || $databases > 0 || $buckets > 0 || $valkeys > 0 || $classrooms > 0) {
+                throw new WorkspaceNotEmptyException($projects, $databases, $buckets, $valkeys, $classrooms);
             }
 
             Project::onlyTrashed()->where('workspace_id', $workspace->id)->get()

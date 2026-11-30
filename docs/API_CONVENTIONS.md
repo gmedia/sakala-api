@@ -94,11 +94,12 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `ADMIN_ACCOUNT_CANNOT_BE_DELETED` | `409` | Admin menghapus akunnya sendiri. | - |
 | `ACCOUNT_DELETION_CONFLICT` | `409` | Proyek baru terus muncul selama akun dihapus. Aman diulang. | - |
 | `WORKSPACE_IS_PERSONAL` | `409` | Mengganti nama, menghapus, meninggalkan, atau mengundang ke workspace pribadi. | - |
-| `LAST_WORKSPACE_OWNER` | `409` | Pemilik terakhir tim keluar, dikeluarkan, atau diturunkan perannya, atau menghapus akun selagi timnya masih punya proyek, database, bucket, atau Valkey. | `workspaces` (`id`, `name`, `slug`) |
-| `WORKSPACE_NOT_EMPTY` | `409` | Menghapus tim yang masih punya proyek, database, bucket, atau Valkey. Database, bucket, dan Valkey yang sedang dihapus tidak dihitung. | `projects`, `databases`, `buckets`, `valkeys` (integer, selalu ada) |
+| `WORKSPACE_MANAGED_BY_CLASSROOM` | `409` | Action kelola anggota, ganti nama, hapus, atau keluar dipanggil untuk ruang peserta (`class_seat`, ADR-026). Lewat HTTP, `WorkspacePolicy` sudah menolaknya dengan `403` generik. Lihat [Sakala Learn](LEARN.md). | - |
+| `LAST_WORKSPACE_OWNER` | `409` | Pemilik terakhir tim keluar, dikeluarkan, atau diturunkan perannya, atau menghapus akun selagi timnya masih punya proyek, database, bucket, Valkey, atau kelas. | `workspaces` (`id`, `name`, `slug`) |
+| `WORKSPACE_NOT_EMPTY` | `409` | Menghapus tim yang masih punya proyek, database, bucket, Valkey, atau kelas (ADR-026, status apa pun; kelas tanpa peserta aktif bisa dihapus pengajarnya). Database, bucket, dan Valkey yang sedang dihapus tidak dihitung. | `projects`, `databases`, `buckets`, `valkeys`, `classrooms` (integer, selalu ada) |
 | `TEAM_LIMIT_EXCEEDED` | `422` | Menjadi owner satu tim lagi akan melewati batas tim yang dimiliki: membuat tim, menerima undangan owner, atau dijadikan owner. | `limit`, `current` |
 | `INVITATION_EMAIL_MISMATCH` | `403` | Menerima undangan sebagai `owner` dari akun yang email terverifikasinya bukan alamat undangan, walaupun membawa token. Saat membaca undangan, kode ini muncul di `accept_error_code`, bukan sebagai error. | - |
-| `EMAIL_VERIFICATION_REQUIRED` | `403` | Membuat atau bergabung ke tim dengan email yang belum diverifikasi. | - |
+| `EMAIL_VERIFICATION_REQUIRED` | `403` | Membuat atau bergabung ke tim, atau bergabung ke kelas (ADR-026), dengan email yang belum diverifikasi. | - |
 | `ALREADY_WORKSPACE_MEMBER` | `409` | Mengundang alamat milik anggota, atau menerima undangan saat sudah menjadi anggota. | - |
 | `INVITATION_EXPIRED` | `409` | Membaca, menerima, atau menolak undangan yang sudah kedaluwarsa, dengan bukti yang benar. | - |
 | `INVITATION_ALREADY_ACCEPTED` | `409` | Membaca, menerima, atau menolak undangan yang sudah diterima, dengan bukti yang benar. | - |
@@ -861,6 +862,8 @@ Langganan realtime berbeda: channel privat `deployment.{id}` diotorisasi sekali,
 
 Tim selalu punya setidaknya satu owner: pemilik terakhir tidak bisa keluar, dikeluarkan, atau diturunkan (`409 LAST_WORKSPACE_OWNER`). Keputusan itu diambil di bawah row lock workspace, juga saat menghapus akun, yang mengunci semua tim tempat akun itu menjadi owner sebelum menghitung ulang siapa pemilik lainnya, sehingga dua owner yang keluar bersamaan tidak bisa meninggalkan tim tanpa owner. Owner yang keluar, dikeluarkan, diturunkan, atau menghapus akunnya ikut mencabut undangan tertunda yang ia kirim (`workspace.invitation_revoked` dengan `reason`). Workspace pribadi tidak bisa diganti namanya, dihapus, ditinggalkan, atau diberi anggota (`409 WORKSPACE_IS_PERSONAL`).
 
+Ruang peserta (`type = class_seat`, ADR-026) dibuat saat seseorang bergabung ke kelas: peserta menjadi `owner`, staf kelas menjadi `viewer`. Anggotanya hanya berubah lewat kelas: staf yang keluar dari host, dikeluarkan, atau (untuk pengajar) diturunkan menjadi `viewer` di host langsung kehilangan peran `viewer`-nya di semua ruang peserta kelas host itu. Menghapus akun peserta ikut menghapus ruang pesertanya seperti workspace pribadi. `WorkspacePolicy` menolak ganti nama, hapus, kelola anggota, undangan, dan keluar untuk siapa pun (`403` generik), dan action-nya menolak lagi dengan `409 WORKSPACE_MANAGED_BY_CLASSROOM`. Ruang peserta tidak menghitung jatah tim. Lihat [Sakala Learn](LEARN.md).
+
 | Endpoint | Siapa | Hasil |
 | --- | --- | --- |
 | `GET /api/v1/app/workspaces` | Pengguna | Workspace pemanggil, yang pribadi lebih dulu, masing-masing dengan `role` pemanggil, `projects_count`, dan `active_deployments_count`. |
@@ -869,7 +872,7 @@ Tim selalu punya setidaknya satu owner: pemilik terakhir tidak bisa keluar, dike
 | `PATCH /api/v1/app/workspaces/{workspace}` | Owner tim | Body `name`. `slug` tidak berubah. |
 | `DELETE /api/v1/app/workspaces/{workspace}` | Owner tim | `204`, hanya bila tidak ada project dan database (database yang sedang dihapus tidak dihitung); selain itu `409 WORKSPACE_NOT_EMPTY`. Project yang sudah dihapus menunggu purge tanpa workspace, dan environment variable-nya langsung dihapus. |
 | `POST /api/v1/app/workspaces/{workspace}/leave` | Anggota tim | `204`. |
-| `GET /api/v1/app/workspaces/{workspace}/members` | Anggota | `id` (ID keanggotaan), `role`, `joined_at`, `user` (`id`, `name`, `username`, `avatar_url`). `user.email` hanya untuk owner. |
+| `GET /api/v1/app/workspaces/{workspace}/members` | Anggota | `id` (ID keanggotaan), `role`, `joined_at`, `user` (`id`, `name`, `username`, `avatar_url`). `user.email` hanya untuk owner, dan tidak pernah di ruang peserta (`class_seat`). |
 | `PATCH /api/v1/app/workspaces/{workspace}/members/{member}` | Owner tim | Body `role`. |
 | `DELETE /api/v1/app/workspaces/{workspace}/members/{member}` | Owner tim | `204`. Keanggotaan dari workspace lain dijawab `404`. |
 | `GET /api/v1/app/workspaces/{workspace}/invitations` | Owner tim | Undangan yang masih tertunda, termasuk yang kedaluwarsa sampai dibersihkan. Yang sudah diterima, ditolak, atau dicabut tidak ikut. |
@@ -926,7 +929,7 @@ Setelah itu, menerima masih bisa dijawab `403 INVITATION_EMAIL_MISMATCH` (undang
 
 ### Batas Workspace
 
-Batas dihitung per workspace, tidak pernah per anggota, dan datang dari profil batas (`limit_profiles`) yang dipasang admin ke workspace, atau profil "Kampus terverifikasi" yang dipasang verifikasi email kampus ke workspace pribadi (ADR-025, lihat [Verifikasi Email Kampus](CAMPUS_VERIFICATION.md)). `workspaces.limit_profile_source` mencatat sumbernya, dan profil admin selalu menang. Field profil yang `null`, termasuk lima field dasar, mengikuti default di bawah. Workspace tanpa profil memakai default tipenya:
+Batas dihitung per workspace, tidak pernah per anggota, dan datang dari profil batas (`limit_profiles`) yang dipasang admin ke workspace, atau profil "Kampus terverifikasi" yang dipasang verifikasi email kampus ke workspace pribadi (ADR-025, lihat [Verifikasi Email Kampus](CAMPUS_VERIFICATION.md)), atau profil ruang peserta yang dipasang saat bergabung ke kelas (sumber `classroom`, ADR-026, lihat [Sakala Learn](LEARN.md)). Ruang peserta tanpa profil, dan field profilnya yang `null`, memakai default ruang peserta (2 proyek, 1 container, 1 deployment, 256 MB, 500 milli CPU, 4 build per jam, tidur 10 menit, tanpa database, bucket, Valkey, custom domain, worker, atau jadwal), bukan default di bawah. `workspaces.limit_profile_source` mencatat sumbernya, dan profil admin selalu menang. Field profil yang `null`, termasuk lima field dasar, mengikuti default di bawah. Workspace tanpa profil memakai default tipenya:
 
 | Batas | Workspace pribadi tanpa profil | Tim tanpa profil |
 | --- | --- | --- |
@@ -972,7 +975,7 @@ Aturan yang sama dipakai saat deploy manual, webhook `push`, dan lease credentia
 
 ### Menghapus Akun dan Tim
 
-Menghapus akun menghapus workspace pribadi dan project-nya seperti sebelumnya, juga semua keanggotaannya dan undangan tertunda yang dikirimnya. Tim yang dimiliki sendirian ikut dihapus bila kosong; bila masih punya project, penghapusan ditolak `409 LAST_WORKSPACE_OWNER` dengan daftar tim itu, sebelum apa pun dihapus. Project tim yang dibuat akun itu tetap milik timnya dengan `user_id` kosong. Lihat [Menghapus Akun](AUTHENTICATION.md#menghapus-akun).
+Menghapus akun menghapus workspace pribadi dan project-nya seperti sebelumnya, juga ruang peserta kelas yang dimilikinya dengan cara yang sama (ADR-026; keanggotaan kelasnya menjadi `ended` tanpa NIM), semua keanggotaannya, dan undangan tertunda yang dikirimnya. Tim yang dimiliki sendirian ikut dihapus bila kosong; bila masih punya project, penghapusan ditolak `409 LAST_WORKSPACE_OWNER` dengan daftar tim itu, sebelum apa pun dihapus. Project tim yang dibuat akun itu tetap milik timnya dengan `user_id` kosong. Lihat [Menghapus Akun](AUTHENTICATION.md#menghapus-akun).
 
 ### Audit
 
