@@ -246,7 +246,7 @@ test('privasi-v4 has a summary that follows privasi-v3', function (): void {
         ->and($change->document)->toBe(LegalDocument::PrivacyNotice)
         ->and($change->version)->toBe('privasi-v4')
         ->and($change->previousVersion)->toBe('privasi-v3')
-        ->and($change->changes)->toHaveCount(6)
+        ->and($change->changes)->toHaveCount(7)
         ->and(collect($change->changes)->every(fn (string $line): bool => trim($line) !== ''))->toBeTrue()
         ->and(app(LegalChangeCatalog::class)->find('privasi-v3'))->not->toBeNull();
 });

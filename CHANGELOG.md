@@ -6,7 +6,7 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ### Changed
 
-- The privacy notice default is `privasi-v4` (DRAFT: the dates are placeholders, proposed in force from 14 December 2026 00:00 WIB); until then the API keeps reporting and recording `privasi-v3`. `LegalChangeCatalog` gains the `privasi-v4` summary (managed Valkey, custom domains with Let's Encrypt and Certificate Transparency, worker processes and schedules), so `legal:announce-change privasi-v4` can announce it, and `mail:preview legal-document-changed` shows it.
+- The privacy notice default is `privasi-v4` (DRAFT: the dates are placeholders, proposed in force from 14 December 2026 00:00 WIB); until then the API keeps reporting and recording `privasi-v3`. `LegalChangeCatalog` gains the `privasi-v4` summary (managed Valkey, custom domains with Let's Encrypt and Certificate Transparency, campus email verification as designed in ADR-025, worker processes and schedules), so `legal:announce-change privasi-v4` can announce it, and `mail:preview legal-document-changed` shows it.
 
 ## [0.13.1] - 2026-11-30
 

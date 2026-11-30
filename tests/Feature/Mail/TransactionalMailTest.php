@@ -458,7 +458,7 @@ test('a legal change reaches every verified account once, with the date, the cha
         ->and($text)->toContain('Versi baru, privasi-v4, berlaku mulai 14 Desember 2026. Sampai tanggal itu, yang berlaku masih privasi-v3.')
         ->and($text)->toContain('- Ada bagian baru tentang custom domain. Untuk menerbitkan sertifikat TLS')
         ->and($text)->toContain('tidak meminta persetujuanmu')
-        ->and(substr_count($html, '<li'))->toBe(6);
+        ->and(substr_count($html, '<li'))->toBe(7);
 
     expectAddressLink($email, (string) config('sakala.contact.privacy_email'));
 

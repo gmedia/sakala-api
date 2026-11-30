@@ -57,6 +57,7 @@ final class LegalChangeCatalog
                     'Menghapus Valkey langsung menghapus isinya dari server, tetapi salinan mode persisten masih ada di backup sekitar 14 hari. Valkey tidak ikut terhapus saat proyek dihapus. Valkey di workspace pribadi ikut dihapus saat akunmu dihapus.',
                     'Ada bagian baru tentang custom domain. Untuk menerbitkan sertifikat TLS, nama domainmu dikirim ke Let\'s Encrypt, yang berkedudukan di Amerika Serikat, dan setiap sertifikat tercatat di log Certificate Transparency yang terbuka untuk umum dan tidak bisa dihapus.',
                     'DNS custom domain diperiksa ulang setiap 6 jam. Domain yang pemeriksaannya terus gagal selama 72 jam dinonaktifkan dengan pemberitahuan email, tidak dihapus.',
+                    'Ada bagian baru tentang verifikasi email kampus .ac.id, yang memberi workspace pribadimu satu database kecil. Alamat email kampus disimpan terpisah dari email akun, dibuktikan dengan kode 6 digit, dan dikosongkan saat verifikasinya berakhir. Verifikasi berlaku 12 bulan, dan setelah masa tenggang 30 hari database-nya dikunci, tidak dihapus.',
                     'Tabel data kini menyebut proses worker, jadwal, dan riwayat run jadwal: perintah yang kamu tulis, 100 run terbaru per jadwal, dan jadwal yang langsung dihapus saat proyeknya dihapus.',
                 ],
             ),
