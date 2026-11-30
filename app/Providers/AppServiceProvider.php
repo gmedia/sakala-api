@@ -157,11 +157,8 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
-        // Campus verification (ADR-025): requesting, confirming, and releasing,
-        // per user. Code emails have their own limits (CampusCodeThrottle), and
-        // each code allows 5 attempts.
-        // Reading and using a class link (ADR-026): a token is 256 random
-        // bits, and this keeps anyone from trying tokens at volume.
+        // Joining a class through its link (ADR-026), per account. A token is
+        // 256 random bits; this keeps anyone from trying tokens at volume.
         RateLimiter::for('classroom-join', function (Request $request): Limit {
             $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
 
@@ -169,6 +166,17 @@ class AppServiceProvider extends ServiceProvider
                 ->by('classroom-join:'.(string) $identifier);
         });
 
+        // Reading a class link without a session (ADR-026), per IP. Higher than
+        // the join limit: a whole class behind one campus NAT opens the link at
+        // the same moment.
+        RateLimiter::for('classroom-invite', function (Request $request): Limit {
+            return Limit::perMinute((int) config('sakala.rate_limits.classroom_invite', 60))
+                ->by('classroom-invite:'.(string) $request->ip());
+        });
+
+        // Campus verification (ADR-025): requesting, confirming, and releasing,
+        // per user. Code emails have their own limits (CampusCodeThrottle), and
+        // each code allows 5 attempts.
         RateLimiter::for('campus-verification', function (Request $request): Limit {
             $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
 

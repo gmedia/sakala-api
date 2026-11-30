@@ -2,8 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\Classroom\ClassroomInviteController;
 use App\Http\Controllers\Api\V1\PublicNotification\NotificationUnsubscribeController;
 use App\Http\Controllers\Api\V1\PublicProject\ProjectWakeController;
+use App\Http\Middleware\EnsureRuntimeFeatureEnabled;
+use App\Services\Learn\ClassroomRules;
+use App\Support\Runtime\RuntimeFeatures;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 
@@ -13,7 +17,8 @@ use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 |--------------------------------------------------------------------------
 |
 | Reached without credentials from pages Sakala serves on project domains,
-| and from mail clients following a signed link in an email.
+| from mail clients following a signed link in an email, and from the
+| Console's class join page before the visitor signs in (ADR-026).
 | Never stateful: no session, no cookie, no CSRF token, whatever the origin.
 | Project domains must never be added to SANCTUM_STATEFUL_DOMAINS.
 |
@@ -34,4 +39,10 @@ Route::prefix('public')
         Route::post('notifications/unsubscribe', [NotificationUnsubscribeController::class, 'store'])
             ->middleware(['throttle:notification-unsubscribe', 'signed'])
             ->name('api.v1.public.notifications.unsubscribe');
+
+        // A class link (ADR-026); 404 while SAKALA_LEARN_ENABLED is off.
+        Route::get('classroom-invites/{token}', [ClassroomInviteController::class, 'show'])
+            ->where('token', ClassroomRules::JOIN_TOKEN_ROUTE_PATTERN)
+            ->middleware([EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::LEARN, 'throttle:classroom-invite'])
+            ->name('api.v1.public.classroom-invites.show');
     });

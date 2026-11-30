@@ -336,8 +336,8 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
         });
     });
 
-    // Sakala Learn (ADR-026); 404 while SAKALA_LEARN_ENABLED is off. A class
-    // link is read and used by any signed-in account, rate limited per
+    // Sakala Learn (ADR-026); 404 while SAKALA_LEARN_ENABLED is off. Joining
+    // through a class link is open to any signed-in account, rate limited per
     // account; everything else checks class staff in ClassroomPolicy.
     Route::middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::LEARN)->group(function (): void {
         Route::whereUuid(['workspace'])->group(function (): void {
@@ -352,20 +352,21 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
                 ->name('api.v1.app.classrooms.show');
             Route::patch('/classrooms/{classroom}', [ClassroomController::class, 'update'])
                 ->name('api.v1.app.classrooms.update');
+            Route::delete('/classrooms/{classroom}', [ClassroomController::class, 'destroy'])
+                ->name('api.v1.app.classrooms.destroy');
+            Route::get('/classrooms/{classroom}/join-link', [ClassroomJoinLinkController::class, 'show'])
+                ->name('api.v1.app.classrooms.join-link.show');
             Route::post('/classrooms/{classroom}/join-link', [ClassroomJoinLinkController::class, 'store'])
                 ->name('api.v1.app.classrooms.join-link.store');
             Route::delete('/classrooms/{classroom}/join-link', [ClassroomJoinLinkController::class, 'destroy'])
                 ->name('api.v1.app.classrooms.join-link.destroy');
         });
 
-        Route::middleware('throttle:classroom-join')
-            ->where(['token' => '[A-Za-z0-9_-]{1,'.ClassroomRules::JOIN_TOKEN_MAX_LENGTH.'}'])
-            ->group(function (): void {
-                Route::get('/classroom-invites/{token}', [ClassroomInviteController::class, 'show'])
-                    ->name('api.v1.app.classroom-invites.show');
-                Route::post('/classroom-invites/{token}/accept', [ClassroomInviteController::class, 'accept'])
-                    ->name('api.v1.app.classroom-invites.accept');
-            });
+        // Reading a link is public (routes/api/v1/public.php); joining needs a session.
+        Route::post('/classroom-invites/{token}/accept', [ClassroomInviteController::class, 'accept'])
+            ->where('token', ClassroomRules::JOIN_TOKEN_ROUTE_PATTERN)
+            ->middleware('throttle:classroom-join')
+            ->name('api.v1.app.classroom-invites.accept');
     });
 
     // Invitations addressed to the caller

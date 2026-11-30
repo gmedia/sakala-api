@@ -60,9 +60,11 @@ return [
         // verification (ADR-025). Code emails have their own limits in
         // campus_verification.
         'campus_verification' => (int) env('SAKALA_CAMPUS_VERIFICATION_RATE_LIMIT', 10),
-        // Per minute per user: reading a class link and joining through it
-        // (ADR-026), so a link cannot be guessed by trying tokens.
+        // Per minute per user: joining a class through its link (ADR-026),
+        // so a link cannot be guessed by trying tokens.
         'classroom_join' => (int) env('SAKALA_CLASSROOM_JOIN_RATE_LIMIT', 10),
+        // Per minute per IP: reading a class link without a session (ADR-026).
+        'classroom_invite' => (int) env('SAKALA_CLASSROOM_INVITE_RATE_LIMIT', 60),
     ],
 
     // Current versions of the published documents, stored per user on acceptance.

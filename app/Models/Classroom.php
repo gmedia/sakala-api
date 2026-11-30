@@ -23,8 +23,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * classroom_staff, participants in classroom_enrollments; each participant
  * owns a class seat workspace where the staff are viewers.
  *
- * The class link token only ever exists in the response that created it; the
- * row keeps its SHA-256 hash and expiry. Replacing the link overwrites both.
+ * The class link is found by the SHA-256 hash of its token; the token itself
+ * is kept encrypted with APP_KEY so its teacher can copy it again, and is
+ * hidden from serialization. Replacing the link overwrites both.
  *
  * @property string $id
  * @property string $host_workspace_id
@@ -35,14 +36,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable|null $purge_at
  * @property bool $asks_student_number
  * @property string|null $join_token_hash
+ * @property string|null $join_token_encrypted The class link token, decrypted on read.
  * @property CarbonImmutable|null $join_expires_at
  * @property int|null $created_by
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property int|null $participants_count Present after withParticipantsCount().
  */
-#[Fillable(['host_workspace_id', 'name', 'status', 'ends_at', 'archive_days', 'purge_at', 'asks_student_number', 'join_token_hash', 'join_expires_at', 'created_by'])]
-#[Hidden(['join_token_hash'])]
+#[Fillable(['host_workspace_id', 'name', 'status', 'ends_at', 'archive_days', 'purge_at', 'asks_student_number', 'join_token_hash', 'join_token_encrypted', 'join_expires_at', 'created_by'])]
+#[Hidden(['join_token_hash', 'join_token_encrypted'])]
 class Classroom extends Model
 {
     /** @use HasFactory<ClassroomFactory> */
@@ -113,6 +115,7 @@ class Classroom extends Model
             'archive_days' => 'integer',
             'purge_at' => 'immutable_datetime',
             'asks_student_number' => 'boolean',
+            'join_token_encrypted' => 'encrypted',
             'join_expires_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',

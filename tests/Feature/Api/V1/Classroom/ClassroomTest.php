@@ -26,6 +26,8 @@ use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
 
@@ -64,7 +66,9 @@ test('every Learn endpoint answers 404 while the flag is off, and pilot-limits s
     $this->patchJson("/api/v1/app/classrooms/{$classroom}", ['name' => 'Y'])->assertNotFound();
     $this->postJson("/api/v1/app/classrooms/{$classroom}/join-link")->assertNotFound();
     $this->deleteJson("/api/v1/app/classrooms/{$classroom}/join-link")->assertNotFound();
-    $this->getJson("/api/v1/app/classroom-invites/{$this->token}")->assertNotFound()->assertJsonMissingPath('code');
+    $this->getJson("/api/v1/app/classrooms/{$classroom}/join-link")->assertNotFound();
+    $this->deleteJson("/api/v1/app/classrooms/{$classroom}")->assertNotFound();
+    $this->getJson("/api/v1/public/classroom-invites/{$this->token}")->assertNotFound()->assertJsonMissingPath('code');
     joinClassroom($this, User::factory()->create(), $this->token)->assertNotFound()->assertJsonMissingPath('code');
 
     $this->actingAs($this->teacher, 'web')
@@ -247,7 +251,7 @@ test('a teacher who leaves the host loses the class', function (): void {
     $this->actingAs($teacher, 'web')->getJson("/api/v1/app/classrooms/{$this->classroom->id}")->assertForbidden();
 });
 
-test('a class link is shown once, stored as a hash, and replacing it kills the old one', function (): void {
+test('a class link is stored as a hash and encrypted, read again by its teacher, and replacing it kills the old one', function (): void {
     $response = $this->actingAs($this->teacher, 'web')
         ->postJson("/api/v1/app/classrooms/{$this->classroom->id}/join-link")
         ->assertCreated()
@@ -257,15 +261,24 @@ test('a class link is shown once, stored as a hash, and replacing it kills the o
     $token = $response->json('data.token');
     $row = Classroom::query()->findOrFail($this->classroom->id);
 
+    $stored = DB::table('classrooms')->where('id', $this->classroom->id)->value('join_token_encrypted');
+
     expect($token)->toMatch('/^[A-Za-z0-9_-]{43}$/')
         ->and($row->join_token_hash)->toBe(hash('sha256', $token))
-        ->and($row->toArray())->not->toHaveKey('join_token_hash')
+        ->and($stored)->not->toBeNull()->not->toContain($token)
+        ->and(Crypt::decryptString($stored))->toBe($token)
+        ->and($row->toArray())->not->toHaveKeys(['join_token_hash', 'join_token_encrypted'])
         ->and(json_encode(AuditEvent::query()->pluck('metadata')))->not->toContain($token);
 
-    $this->getJson("/api/v1/app/classroom-invites/{$this->token}")
+    // The teacher copies it again later.
+    $this->getJson("/api/v1/app/classrooms/{$this->classroom->id}/join-link")
+        ->assertOk()
+        ->assertExactJson(['data' => ['classroom_id' => $this->classroom->id, 'token' => $token, 'expires_at' => now()->addDays(14)->toAtomString()]]);
+
+    $this->getJson("/api/v1/public/classroom-invites/{$this->token}")
         ->assertNotFound()
         ->assertJsonPath('code', 'CLASSROOM_INVITE_INVALID');
-    $this->getJson("/api/v1/app/classroom-invites/{$token}")->assertOk();
+    $this->getJson("/api/v1/public/classroom-invites/{$token}")->assertOk();
 
     $replaced = AuditEvent::query()->where('action', 'classroom.join_link_created')->latest('id')->firstOrFail();
     expect($replaced->metadata['replaced'])->toBeTrue();
@@ -282,7 +295,7 @@ test('a wrong, revoked, or expired link gets one answer', function (string $case
         'too long' => $token = str_repeat('a', 128),
     };
 
-    $show = $this->actingAs($participant, 'web')->getJson("/api/v1/app/classroom-invites/{$token}");
+    $show = $this->getJson("/api/v1/public/classroom-invites/{$token}");
     $join = joinClassroom($this, $participant, $token);
 
     foreach ([$show, $join] as $response) {
@@ -301,37 +314,49 @@ test('revoking a class link twice is fine', function (): void {
     $this->actingAs($this->teacher, 'web')->deleteJson($url)->assertNoContent();
 
     expect(AuditEvent::query()->where('action', 'classroom.join_link_revoked')->count())->toBe(1);
+
+    // Nothing left to copy, for teachers only.
+    $this->actingAs($this->teacher, 'web')->getJson($url)->assertNotFound()->assertJsonPath('code', 'CLASSROOM_JOIN_LINK_MISSING');
 });
 
-test('reading a link shows the class, host, and teachers without joining', function (): void {
-    $participant = User::factory()->create();
+test('only teachers read the class link again', function (): void {
+    $mentor = User::factory()->create();
+    addWorkspaceMember($this->host, $mentor, WorkspaceRole::Member);
+    addClassroomStaff($this->classroom, $mentor, ClassroomStaffRole::Mentor);
+    $url = "/api/v1/app/classrooms/{$this->classroom->id}/join-link";
 
-    $this->actingAs($participant, 'web')
-        ->getJson("/api/v1/app/classroom-invites/{$this->token}")
+    $this->actingAs($mentor, 'web')->getJson($url)->assertForbidden();
+    $this->actingAs(User::factory()->create(), 'web')->getJson($url)->assertForbidden();
+    $this->actingAs($this->teacher, 'web')->getJson($url)->assertOk()->assertJsonPath('data.token', $this->token);
+
+    $this->travel(14)->days();
+    $this->actingAs($this->teacher, 'web')->getJson($url)->assertNotFound()->assertJsonPath('code', 'CLASSROOM_JOIN_LINK_MISSING');
+});
+
+test('anyone reads a link without a session: names, the student number question, and the expiry only', function (): void {
+    $this->getJson("/api/v1/public/classroom-invites/{$this->token}")
         ->assertOk()
         ->assertExactJson(['data' => [
-            'classroom' => [
-                'id' => $this->classroom->id,
-                'name' => 'Pemrograman Web A',
-                'ends_at' => $this->classroom->ends_at->toAtomString(),
-                'asks_student_number' => false,
-            ],
+            'classroom_name' => 'Pemrograman Web A',
             'host_name' => $this->host->name,
             'teacher_names' => ['Bu Rani'],
-            'seat_workspace_id' => null,
-            'can_join' => true,
-            'join_error_code' => null,
+            'asks_student_number' => false,
+            'expires_at' => now()->addDays(14)->toAtomString(),
         ]]);
-
-    $unverified = User::factory()->unverified()->create();
-    $this->actingAs($unverified, 'web')
-        ->getJson("/api/v1/app/classroom-invites/{$this->token}")
-        ->assertOk()
-        ->assertJsonPath('data.can_join', false)
-        ->assertJsonPath('data.join_error_code', 'EMAIL_VERIFICATION_REQUIRED');
 
     expect(ClassroomEnrollment::query()->count())->toBe(0)
         ->and(Workspace::query()->where('type', WorkspaceType::ClassSeat)->count())->toBe(0);
+});
+
+test('reading the link of a class past its end date answers archived', function (): void {
+    // The link still has days left when the class ends.
+    $this->classroom->update(['ends_at' => now()->addDays(3)]);
+    $this->travel(3)->days();
+    $this->travel(1)->minutes();
+
+    $this->getJson("/api/v1/public/classroom-invites/{$this->token}")
+        ->assertConflict()
+        ->assertJsonPath('code', 'CLASSROOM_ARCHIVED');
 });
 
 test('joining makes a class seat the participant owns, with the staff as viewers under the seat profile', function (): void {
@@ -351,7 +376,7 @@ test('joining makes a class seat the participant owns, with the staff as viewers
         ->assertJsonPath('data.student_number', null)
         ->assertJsonPath('data.seat_workspace.id', $seat->id)
         ->assertJsonPath('data.seat_workspace.type', 'class_seat')
-        ->assertJsonPath('data.seat_workspace.name', 'Pemrograman Web A · Andi');
+        ->assertJsonPath('data.seat_workspace.name', 'Pemrograman Web A · Kursi 1');
 
     expect($seat->type)->toBe(WorkspaceType::ClassSeat)
         ->and($seat->limit_profile_id)->toBe($hostProfile->classroom_seat_limit_profile_id)
@@ -415,11 +440,6 @@ test('joining twice answers already joined with the seat to open', function (): 
         ->assertConflict()
         ->assertJson(['code' => 'CLASSROOM_ALREADY_JOINED', 'seat_workspace_id' => seatOf($participant)->id]);
 
-    $this->actingAs($participant, 'web')
-        ->getJson("/api/v1/app/classroom-invites/{$this->token}")
-        ->assertJsonPath('data.join_error_code', 'CLASSROOM_ALREADY_JOINED')
-        ->assertJsonPath('data.seat_workspace_id', seatOf($participant)->id);
-
     expect(ClassroomEnrollment::query()->count())->toBe(1);
 });
 
@@ -427,9 +447,6 @@ test('a full class refuses the next participant', function (): void {
     LimitProfile::query()->whereKey($this->host->limit_profile_id)->update(['max_classroom_participants' => 1]);
     joinClassroom($this, User::factory()->create(), $this->token)->assertCreated();
     $late = User::factory()->create();
-
-    $this->actingAs($late, 'web')->getJson("/api/v1/app/classroom-invites/{$this->token}")
-        ->assertJsonPath('data.join_error_code', 'CLASSROOM_FULL');
 
     joinClassroom($this, $late, $this->token)
         ->assertUnprocessable()
@@ -572,17 +589,54 @@ test('a host with classes cannot be deleted, and its sole owner cannot delete th
     expect(fn () => app(DeleteAccountAction::class)->handle($this->teacher))->toThrow(LastWorkspaceOwnerException::class);
 });
 
-test('reading and using class links is rate limited per account', function (): void {
-    config(['sakala.rate_limits.classroom_join' => 3]);
+test('regression: a teacher deletes a class without participants, and then the team and the account can go', function (): void {
+    $this->actingAs($this->teacher, 'web')->deleteJson("/api/v1/app/classrooms/{$this->classroom->id}")->assertNoContent();
+
+    expect(Classroom::query()->whereKey($this->classroom->id)->exists())->toBeFalse()
+        ->and(AuditEvent::query()->where('action', 'classroom.deleted')->where('subject_id', $this->classroom->id)->exists())->toBeTrue();
+
+    $this->actingAs($this->teacher, 'web')->deleteJson("/api/v1/app/workspaces/{$this->host->id}")->assertNoContent();
+    app(DeleteAccountAction::class)->handle($this->teacher);
+
+    expect(User::query()->whereKey($this->teacher->id)->exists())->toBeFalse();
+});
+
+test('regression: deleting the host owner account works once its classes are gone', function (): void {
+    $this->actingAs($this->teacher, 'web')->deleteJson("/api/v1/app/classrooms/{$this->classroom->id}")->assertNoContent();
+
+    app(DeleteAccountAction::class)->handle($this->teacher);
+
+    expect(Workspace::query()->whereKey($this->host->id)->exists())->toBeFalse();
+});
+
+test('a class with active participants is not deleted, and mentors cannot delete one', function (): void {
+    joinClassroom($this, User::factory()->create(), $this->token)->assertCreated();
+    $mentor = User::factory()->create();
+    addWorkspaceMember($this->host, $mentor, WorkspaceRole::Member);
+    addClassroomStaff($this->classroom, $mentor, ClassroomStaffRole::Mentor);
+
+    $this->actingAs($mentor, 'web')->deleteJson("/api/v1/app/classrooms/{$this->classroom->id}")->assertForbidden();
+    $this->actingAs($this->teacher, 'web')
+        ->deleteJson("/api/v1/app/classrooms/{$this->classroom->id}")
+        ->assertConflict()
+        ->assertJson(['code' => 'CLASSROOM_NOT_EMPTY', 'participants' => 1]);
+
+    expect(Classroom::query()->whereKey($this->classroom->id)->exists())->toBeTrue();
+});
+
+test('joining is rate limited per account, and reading a link per IP', function (): void {
+    config(['sakala.rate_limits.classroom_join' => 3, 'sakala.rate_limits.classroom_invite' => 3]);
     $user = User::factory()->create();
     RateLimiter::clear('classroom-join:'.$user->id);
+    RateLimiter::clear('classroom-invite:127.0.0.1');
 
     for ($i = 0; $i < 3; $i++) {
-        $this->actingAs($user, 'web')->getJson('/api/v1/app/classroom-invites/'.str_repeat('y', 43))->assertNotFound();
+        joinClassroom($this, $user, str_repeat('y', 43))->assertNotFound();
+        $this->getJson('/api/v1/public/classroom-invites/'.str_repeat('y', 43))->assertNotFound();
     }
 
-    $this->actingAs($user, 'web')->getJson("/api/v1/app/classroom-invites/{$this->token}")->assertTooManyRequests();
     joinClassroom($this, $user, $this->token)->assertTooManyRequests();
+    $this->getJson("/api/v1/public/classroom-invites/{$this->token}")->assertTooManyRequests();
 });
 
 test('an admin sets the host fields on a limit profile; a profile cannot be its own seat profile', function (): void {
@@ -635,7 +689,7 @@ test('the OpenAPI document describes the Learn endpoints, their codes, and their
     };
 
     $accept = $paths['/v1/app/classroom-invites/{token}/accept']['post']['responses'];
-    $show = $paths['/v1/app/classroom-invites/{token}']['get']['responses'];
+    $show = $paths['/v1/public/classroom-invites/{token}']['get']['responses'];
     $create = $paths['/v1/app/workspaces/{workspace}/classrooms']['post']['responses'];
     $link = $paths['/v1/app/classrooms/{classroom}/join-link'];
 
@@ -645,6 +699,9 @@ test('the OpenAPI document describes the Learn endpoints, their codes, and their
         ->and($codesOf($accept[409]))->toContain('CLASSROOM_ARCHIVED', 'CLASSROOM_ALREADY_JOINED')
         ->and($codesOf($accept[422]))->toContain('CLASSROOM_FULL')
         ->and($codesOf($show[404]))->toContain('CLASSROOM_INVITE_INVALID')
+        ->and($codesOf($show[409]))->toContain('CLASSROOM_ARCHIVED')
+        ->and($codesOf($link['get']['responses'][404]))->toContain('CLASSROOM_JOIN_LINK_MISSING')
+        ->and($codesOf($paths['/v1/app/classrooms/{classroom}']['delete']['responses'][409]))->toContain('CLASSROOM_NOT_EMPTY')
         ->and($codesOf($create[422]))->toContain('CLASSROOM_LIMIT_REACHED')
         ->and($codesOf($link['post']['responses'][409]))->toContain('CLASSROOM_ARCHIVED')
         ->and($link['delete']['responses'])->toHaveKey(204);
@@ -660,8 +717,9 @@ test('the OpenAPI document describes the Learn endpoints, their codes, and their
         ->and($schemas['ClassroomJoinLinkResource']['properties']['token']['type'])->toBe('string')
         ->and($invite['teacher_names']['type'])->toBe('array')
         ->and($invite['teacher_names']['items']['type'])->toBe('string')
-        ->and($invite['can_join']['type'])->toBe('boolean')
-        ->and($invite['join_error_code']['enum'])->toContain('CLASSROOM_FULL', 'EMAIL_VERIFICATION_REQUIRED')
+        ->and($invite['asks_student_number']['type'])->toBe('boolean')
+        ->and($invite['expires_at']['type'])->toBe('string')
+        ->and($invite)->not->toHaveKeys(['seat_workspace_id', 'can_join', 'classroom_id'])
         ->and($schemas['ClassroomEnrollmentResource']['properties']['seat_workspace']['type'])->toContain('object')
         ->and($schemas['PilotLimitsResource']['properties']['learn']['properties']['max_classrooms']['type'])->toBe('integer')
         ->and($schemas['PilotLimitsResource']['properties']['learn']['properties']['enabled']['type'])->toBe('boolean')

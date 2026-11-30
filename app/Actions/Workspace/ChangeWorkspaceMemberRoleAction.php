@@ -9,6 +9,7 @@ use App\Enums\WorkspaceRole;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
+use App\Services\Learn\ClassroomStaffAccess;
 use App\Services\Notification\UserNotifier;
 use App\Support\Workspace\WorkspaceAudit;
 use Illuminate\Support\Facades\DB;
@@ -16,13 +17,15 @@ use Illuminate\Support\Facades\DB;
 /**
  * Owners change roles. Demoting the last owner is refused, promoting someone
  * to owner respects their owned-team cap, and an owner who is demoted loses
- * the invitations they sent. The member gets a `workspace` notification unless
- * they changed their own role.
+ * the invitations they sent, and a teacher demoted to viewer stops being one
+ * in the team's classes (ADR-026). The member gets a `workspace`
+ * notification unless they changed their own role.
  */
 final class ChangeWorkspaceMemberRoleAction
 {
     public function __construct(
         private readonly UserNotifier $notifier,
+        private readonly ClassroomStaffAccess $classroomStaff,
     ) {}
 
     public function handle(User $actor, Workspace $workspace, WorkspaceMember $member, WorkspaceRole $role): WorkspaceMember
@@ -57,6 +60,11 @@ final class ChangeWorkspaceMemberRoleAction
 
             if ($previous === WorkspaceRole::Owner) {
                 WorkspaceOwnership::revokeInvitationsSentBy($actor, $locked->user_id, reason: 'inviter_lost_role', workspace: $workspace);
+            }
+
+            // A teacher demoted to viewer no longer qualifies (ADR-026).
+            if (! $role->managesProjects()) {
+                $this->classroomStaff->dropLapsedStaff($actor, $workspace, $locked->user_id, 'demoted_in_host');
             }
 
             WorkspaceAudit::record($actor, 'workspace.member_role_changed', $workspace, [

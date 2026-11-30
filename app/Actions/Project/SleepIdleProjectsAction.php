@@ -13,12 +13,14 @@ use App\Enums\AgentNodeStatus;
 use App\Enums\DeploymentStatus;
 use App\Enums\ProjectStatus;
 use App\Enums\RuntimeStatus;
+use App\Enums\WorkspaceType;
 use App\Models\AgentCommand;
 use App\Models\AgentNode;
 use App\Models\AuditEvent;
 use App\Models\Deployment;
 use App\Models\LimitProfile;
 use App\Models\Project;
+use App\Models\Workspace;
 use App\Services\Runtime\IdleSleepBackoffService;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use Carbon\CarbonImmutable;
@@ -137,23 +139,38 @@ final class SleepIdleProjectsAction
      */
     private function windows(CarbonImmutable $now): array
     {
-        /** @var array<int, array{profile_ids: list<string>, unprofiled: bool}> $byMinutes */
+        /** @var array<int, array{profile_ids: list<string>, unprofiled: bool, seat_profile_ids: list<string>, unprofiled_seats: bool}> $byMinutes */
         $byMinutes = [];
+        $empty = ['profile_ids' => [], 'unprofiled' => false, 'seat_profile_ids' => [], 'unprofiled_seats' => false];
         $global = $this->limits->idleSleepMinutesFor(null);
+        // Class seat windows only while class seats exist (ADR-026), so an
+        // installation without Learn still reports the sweep as off.
+        $hasSeats = Workspace::query()->where('type', WorkspaceType::ClassSeat->value)->exists();
+        $seatDefault = $hasSeats ? $this->limits->classSeatIdleSleepMinutesFor(null) : 0;
 
         if ($global > 0) {
-            $byMinutes[$global] = ['profile_ids' => [], 'unprofiled' => true];
+            $byMinutes[$global] = [...$empty, 'unprofiled' => true];
+        }
+
+        if ($seatDefault > 0) {
+            $byMinutes[$seatDefault] ??= $empty;
+            $byMinutes[$seatDefault]['unprofiled_seats'] = true;
         }
 
         foreach (LimitProfile::query()->get(['id', 'idle_sleep_minutes']) as $profile) {
             $minutes = $this->limits->idleSleepMinutesFor($profile);
 
-            if ($minutes < 1) {
-                continue;
+            if ($minutes > 0) {
+                $byMinutes[$minutes] ??= $empty;
+                $byMinutes[$minutes]['profile_ids'][] = $profile->id;
             }
 
-            $byMinutes[$minutes] ??= ['profile_ids' => [], 'unprofiled' => false];
-            $byMinutes[$minutes]['profile_ids'][] = $profile->id;
+            $seatMinutes = $hasSeats ? $this->limits->classSeatIdleSleepMinutesFor($profile) : 0;
+
+            if ($seatMinutes > 0) {
+                $byMinutes[$seatMinutes] ??= $empty;
+                $byMinutes[$seatMinutes]['seat_profile_ids'][] = $profile->id;
+            }
         }
 
         $windows = [];
@@ -164,6 +181,8 @@ final class SleepIdleProjectsAction
                 cutoff: $now->subMinutes($minutes),
                 profileIds: $workspaces['profile_ids'],
                 unprofiled: $workspaces['unprofiled'],
+                seatProfileIds: $workspaces['seat_profile_ids'],
+                unprofiledSeats: $workspaces['unprofiled_seats'],
             );
         }
 
@@ -234,8 +253,16 @@ final class SleepIdleProjectsAction
             ->where('status', '!=', ProjectStatus::Suspended)
             ->whereNotNull('active_deployment_id')
             ->whereHas('workspace', fn (Builder $workspace) => $workspace->where(fn (Builder $query) => $query
-                ->whereIn('limit_profile_id', $window->profileIds)
-                ->when($window->unprofiled, fn (Builder $query) => $query->orWhereNull('limit_profile_id'))))
+                ->where(fn (Builder $others) => $others
+                    ->where('type', '!=', WorkspaceType::ClassSeat->value)
+                    ->where(fn (Builder $profiles) => $profiles
+                        ->whereIn('limit_profile_id', $window->profileIds)
+                        ->when($window->unprofiled, fn (Builder $query) => $query->orWhereNull('limit_profile_id'))))
+                ->orWhere(fn (Builder $seats) => $seats
+                    ->where('type', WorkspaceType::ClassSeat->value)
+                    ->where(fn (Builder $profiles) => $profiles
+                        ->whereIn('limit_profile_id', $window->seatProfileIds)
+                        ->when($window->unprofiledSeats, fn (Builder $query) => $query->orWhereNull('limit_profile_id'))))))
             ->where(fn (Builder $query) => $query
                 ->whereNull('last_request_at')
                 ->orWhere('last_request_at', '<', $cutoff))

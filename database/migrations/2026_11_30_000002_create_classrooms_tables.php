@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\Schema;
  * Sakala Learn, first slice (ADR-026).
  *
  * - `classrooms`: a class on a team workspace (the host). The class link is
- *   a hash on the row (unique), so one link per class, and replacing it kills
- *   the old one.
+ *   a hash on the row (unique) plus the token encrypted with APP_KEY, so one
+ *   link per class, and replacing it kills the old one.
  * - `classroom_staff`: teachers and mentors, one row per person per class.
  * - `classroom_enrollments`: participants. A partial unique index keeps an
  *   account active once per class; `seat_workspace_id` (unique) links the
@@ -52,8 +52,10 @@ return new class extends Migration
             // Set when the class ends (later release): ends_at + archive_days.
             $table->timestampTz('purge_at')->nullable();
             $table->boolean('asks_student_number')->default(false);
-            // SHA-256 of the class link token; the token itself is shown once.
+            // SHA-256 of the class link token, for the lookup, and the token
+            // itself encrypted with APP_KEY, so the teacher can copy it again.
             $table->string('join_token_hash', 64)->nullable()->unique();
+            $table->text('join_token_encrypted')->nullable();
             $table->timestampTz('join_expires_at')->nullable();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestampsTz();
@@ -99,6 +101,20 @@ return new class extends Migration
     public function down(): void
     {
         $this->limitLockWaits();
+
+        // Class seats and profiles attached by a class have no meaning without
+        // this feature, and the enum values they hold would no longer exist.
+        // Refuse instead of leaving them behind; delete the classes first.
+        $seats = DB::table('workspaces')->where('type', 'class_seat')->count();
+        $sources = DB::table('workspaces')->where('limit_profile_source', 'classroom')->count();
+
+        if ($seats > 0 || $sources > 0) {
+            throw new RuntimeException(sprintf(
+                'Cannot roll back Sakala Learn: %d class seat workspace(s) and %d workspace(s) with a classroom limit profile source still exist. Delete the classes and their seats first (docs/LEARN.md).',
+                $seats,
+                $sources,
+            ));
+        }
 
         DB::statement('DROP INDEX IF EXISTS classroom_enrollments_active_user_unique');
         Schema::dropIfExists('classroom_enrollments');

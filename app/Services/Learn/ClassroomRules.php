@@ -7,6 +7,7 @@ namespace App\Services\Learn;
 use App\Enums\ClassroomStatus;
 use App\Enums\WorkspaceType;
 use App\Models\Classroom;
+use App\Models\ClassroomEnrollment;
 use App\Models\LimitProfile;
 use App\Models\Workspace;
 
@@ -26,6 +27,9 @@ final class ClassroomRules
 
     /** Longest token the API reads from a link; anything longer is not one of ours. */
     public const JOIN_TOKEN_MAX_LENGTH = 128;
+
+    /** Route constraint of `{token}`: base64url characters, up to JOIN_TOKEN_MAX_LENGTH. */
+    public const JOIN_TOKEN_ROUTE_PATTERN = '[A-Za-z0-9_-]{1,'.self::JOIN_TOKEN_MAX_LENGTH.'}';
 
     /** Days a class's data is kept after it ends, when the teacher does not choose. */
     public const DEFAULT_ARCHIVE_DAYS = 30;
@@ -50,8 +54,13 @@ final class ClassroomRules
     /** Participants per class when neither the host profile nor the installation says: the pilot size. */
     public const DEFAULT_MAX_PARTICIPANTS = 10;
 
-    /** Separates the class name from the participant's name in a seat's name. */
+    /** A seat is named `<class> · Kursi <n>`, never after its participant. */
     public const SEAT_NAME_SEPARATOR = ' · ';
+
+    public const SEAT_NAME_PREFIX = 'Kursi ';
+
+    /** workspaces.name holds 100 characters. */
+    public const SEAT_NAME_MAX_LENGTH = 100;
 
     public static function enabled(): bool
     {
@@ -94,6 +103,24 @@ final class ClassroomRules
         $id = $this->profileOf($host)?->classroom_seat_limit_profile_id;
 
         return $id === null ? null : LimitProfile::query()->find($id);
+    }
+
+    /**
+     * The seat profile of the class a class seat belongs to, or null when the
+     * workspace is not a seat or its class's host has none.
+     */
+    public function seatProfileForSeat(Workspace $seat): ?LimitProfile
+    {
+        if (! $seat->isClassSeat()) {
+            return null;
+        }
+
+        $host = ClassroomEnrollment::query()
+            ->where('seat_workspace_id', $seat->id)
+            ->with('classroom.host.limitProfile')
+            ->first()?->classroom?->host;
+
+        return $host === null ? null : $this->seatProfileFor($host);
     }
 
     private function profileOf(Workspace $host): ?LimitProfile

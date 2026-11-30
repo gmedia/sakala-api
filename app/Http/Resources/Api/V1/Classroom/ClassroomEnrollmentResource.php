@@ -25,7 +25,7 @@ final class ClassroomEnrollmentResource extends JsonResource
         return [
             'id' => $this->resource->id,
             'classroom_id' => $this->resource->classroom_id,
-            /** `active`. */
+            /** `active` right after joining; `ended` once the participant's account is deleted. */
             'status' => $this->resource->status->value,
             /** How the participant joined: `link`. */
             'source' => $this->resource->source->value,

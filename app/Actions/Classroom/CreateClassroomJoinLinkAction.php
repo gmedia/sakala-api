@@ -15,8 +15,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * Makes a new class link for ClassroomRules::JOIN_LINK_TTL_DAYS days. A class
  * has one link: making another replaces it, and the old one stops working at
- * once. The token is 32 random bytes in base64url; only its SHA-256 hash is
- * stored, so this response is the only place the link ever appears.
+ * once. The token is 32 random bytes in base64url; the class keeps its
+ * SHA-256 hash for the lookup and the token encrypted with APP_KEY, so its
+ * teachers can read it again (ShowClassroomJoinLinkAction).
  */
 final class CreateClassroomJoinLinkAction
 {
@@ -40,6 +41,7 @@ final class CreateClassroomJoinLinkAction
 
             $locked->update([
                 'join_token_hash' => Classroom::hashToken($token),
+                'join_token_encrypted' => $token,
                 'join_expires_at' => $expiresAt,
             ]);
 

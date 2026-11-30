@@ -6,29 +6,29 @@ namespace App\Actions\Classroom;
 
 use App\Data\Classroom\ClassroomInviteData;
 use App\Enums\ClassroomStaffRole;
+use App\Exceptions\Classroom\ClassroomArchivedException;
 use App\Exceptions\Classroom\ClassroomInviteInvalidException;
 use App\Models\ClassroomStaff;
-use App\Models\User;
 
 /**
- * Reads a class from its link for a signed-in account, without joining:
- * the class name, the host's name, and the teachers' names, as the design
- * shows on the join page. Nothing about other participants. A link scanner
- * that opens it changes nothing.
+ * Reads a class from its link, without a session (ADR-026): the class name,
+ * the host's name, the teachers' names, whether it asks for a student number,
+ * and when the link expires. Nothing about the reader, the participants, or
+ * any ID. Opening it joins nobody, so a link scanner changes nothing.
  */
 final class ShowClassroomInviteAction
 {
-    public function __construct(
-        private readonly ClassroomJoinRules $joinRules,
-    ) {}
-
     /**
      * @throws ClassroomInviteInvalidException
+     * @throws ClassroomArchivedException
      */
-    public function handle(User $user, string $token): ClassroomInviteData
+    public function handle(string $token): ClassroomInviteData
     {
         $classroom = ClassroomJoinLinks::find($token);
-        $host = $classroom->host()->firstOrFail();
+
+        if (! $classroom->acceptsParticipants()) {
+            throw new ClassroomArchivedException;
+        }
 
         $teacherNames = ClassroomStaff::query()
             ->where('classroom_id', $classroom->id)
@@ -41,14 +41,10 @@ final class ShowClassroomInviteAction
             ->filter(fn (string $name): bool => $name !== '')
             ->all();
 
-        $refusal = $this->joinRules->refusal($user, $classroom);
-
         return new ClassroomInviteData(
             classroom: $classroom,
-            hostName: $host->name,
+            hostName: $classroom->host()->firstOrFail()->name,
             teacherNames: array_values($teacherNames),
-            seatWorkspaceId: $this->joinRules->activeEnrollmentOf($user, $classroom)?->seat_workspace_id,
-            joinErrorCode: $refusal === null ? null : $refusal::CODE,
         );
     }
 }

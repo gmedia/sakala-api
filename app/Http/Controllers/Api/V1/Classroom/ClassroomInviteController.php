@@ -12,27 +12,25 @@ use App\Http\Resources\Api\V1\Classroom\ClassroomEnrollmentResource;
 use App\Http\Resources\Api\V1\Classroom\ClassroomInviteResource;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 /**
- * Reading and using a class link (ADR-026), for any signed-in account.
- * A wrong, replaced, revoked, or expired token answers
+ * Reading a class link without a session, and joining through it with one
+ * (ADR-026). A wrong, replaced, revoked, or expired token answers
  * `404 CLASSROOM_INVITE_INVALID` in every case.
  */
 final class ClassroomInviteController extends Controller
 {
     /**
-     * Read the class behind a link without joining: its name, end date, host, and teachers, whether it asks for a
-     * student number, and whether joining would succeed now (`can_join`, `join_error_code`).
+     * Read the class behind a link without a session and without joining: the class and host names, the teachers'
+     * names, whether it asks for a student number, and when the link expires. Rate limited per IP.
+     *
+     * @unauthenticated
      *
      * @scramble-return ClassroomInviteResource
      */
-    public function show(Request $request, string $token, ShowClassroomInviteAction $action): ClassroomInviteResource
+    public function show(string $token, ShowClassroomInviteAction $action): ClassroomInviteResource
     {
-        /** @var User $user */
-        $user = $request->user();
-
-        return new ClassroomInviteResource($action->handle($user, $token));
+        return new ClassroomInviteResource($action->handle($token));
     }
 
     /**

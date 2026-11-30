@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Classroom;
 
 use App\Actions\Classroom\CreateClassroomAction;
+use App\Actions\Classroom\DeleteClassroomAction;
 use App\Actions\Classroom\UpdateClassroomAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Classroom\StoreClassroomRequest;
@@ -17,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -73,6 +75,22 @@ final class ClassroomController extends Controller
         Gate::authorize('view', $classroom);
 
         return new ClassroomResource($classroom);
+    }
+
+    /**
+     * Delete a class nobody takes part in, with its staff. Teachers only. Its team can then be deleted.
+     *
+     * @status 204
+     */
+    public function destroy(Request $request, Classroom $classroom, DeleteClassroomAction $action): Response
+    {
+        Gate::authorize('update', $classroom);
+
+        /** @var User $user */
+        $user = $request->user();
+        $action->handle($user, $classroom);
+
+        return response()->noContent();
     }
 
     /**

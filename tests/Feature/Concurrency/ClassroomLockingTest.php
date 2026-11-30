@@ -2,11 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Actions\Auth\DeleteAccountAction;
 use App\Actions\Classroom\CreateClassroomAction;
 use App\Actions\Classroom\CreateClassroomJoinLinkAction;
 use App\Actions\Classroom\JoinClassroomAction;
+use App\Actions\Workspace\RemoveWorkspaceMemberAction;
 use App\Data\Classroom\ClassroomSettingsData;
 use App\Enums\ClassroomEnrollmentStatus;
+use App\Enums\ClassroomStaffRole;
+use App\Enums\WorkspaceRole;
 use App\Enums\WorkspaceType;
 use App\Exceptions\Classroom\ClassroomAlreadyJoinedException;
 use App\Exceptions\Classroom\ClassroomFullException;
@@ -17,8 +21,10 @@ use App\Models\ClassroomEnrollment;
 use App\Models\LimitProfile;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceMember;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
 
 beforeEach(function (): void {
@@ -105,6 +111,83 @@ test('the partial unique index refuses a second active enrollment of one account
         'status' => ClassroomEnrollmentStatus::Active,
         'source' => 'link',
     ]))->toThrow(UniqueConstraintViolationException::class, 'classroom_enrollments_active_user_unique');
+});
+
+test('regression: a join waiting on a teacher deleting the account goes through afterwards without that teacher', function (): void {
+    Notification::fake();
+    LimitProfile::query()->whereKey($this->host->limit_profile_id)->update(['max_classroom_participants' => 10]);
+    // The teacher is a member of a host someone else owns, so the account can go.
+    $leaving = User::factory()->create();
+    addWorkspaceMember($this->host, $leaving, WorkspaceRole::Member);
+    addClassroomStaff($this->classroom, $leaving, ClassroomStaffRole::Teacher);
+    $participant = User::factory()->create();
+    $join = app(JoinClassroomAction::class);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => app(DeleteAccountAction::class)->handle($leaving),
+        fn () => $join->handle($participant, $this->token, null),
+    );
+
+    // Users come first, so the join waits on the deleted row instead of
+    // holding the class while the deletion reaches it (40P01 before).
+    expect(lockTimeoutTable($blocked))->toBe('users');
+
+    $enrollment = $join->handle($participant, $this->token, null);
+    $seat = Workspace::query()->findOrFail($enrollment->seat_workspace_id);
+
+    expect($seat->roleOf($this->teacher))->toBe(WorkspaceRole::Viewer)
+        ->and(WorkspaceMember::query()->where('workspace_id', $seat->id)->where('user_id', $leaving->id)->exists())->toBeFalse();
+});
+
+test('regression: a join waiting on a teacher leaving the host does not make them a viewer', function (): void {
+    LimitProfile::query()->whereKey($this->host->limit_profile_id)->update(['max_classroom_participants' => 10]);
+    $leaving = User::factory()->create();
+    $membership = addWorkspaceMember($this->host, $leaving, WorkspaceRole::Member);
+    addClassroomStaff($this->classroom, $leaving, ClassroomStaffRole::Teacher);
+    $participant = User::factory()->create();
+    $join = app(JoinClassroomAction::class);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => app(RemoveWorkspaceMemberAction::class)->handle($this->teacher, $this->host, $membership),
+        fn () => $join->handle($participant, $this->token, null),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('classrooms');
+
+    $seat = Workspace::query()->findOrFail($join->handle($participant, $this->token, null)->seat_workspace_id);
+
+    expect($seat->roleOf($leaving))->toBeNull()
+        ->and($seat->roleOf($this->teacher))->toBe(WorkspaceRole::Viewer);
+});
+
+test('regression: removing a teacher waits on a join holding the class, then takes the new seat too', function (): void {
+    LimitProfile::query()->whereKey($this->host->limit_profile_id)->update(['max_classroom_participants' => 10]);
+    $leaving = User::factory()->create();
+    $membership = addWorkspaceMember($this->host, $leaving, WorkspaceRole::Member);
+    addClassroomStaff($this->classroom, $leaving, ClassroomStaffRole::Teacher);
+    $participant = User::factory()->create();
+    $remove = app(RemoveWorkspaceMemberAction::class);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => app(JoinClassroomAction::class)->handle($participant, $this->token, null),
+        fn () => $remove->handle($this->teacher, $this->host, $membership),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('classrooms');
+
+    $remove->handle($this->teacher, $this->host, $membership->fresh());
+    $seat = Workspace::query()->findOrFail(ClassroomEnrollment::query()->where('user_id', $participant->id)->value('seat_workspace_id'));
+
+    expect($seat->roleOf($leaving))->toBeNull();
+});
+
+test('regression: rolling the migration back is refused while class seats exist', function (): void {
+    app(JoinClassroomAction::class)->handle(User::factory()->create(), $this->token, null);
+
+    expect(fn () => $this->artisan('migrate:rollback', ['--path' => 'database/migrations/2026_11_30_000002_create_classrooms_tables.php']))
+        ->toThrow(RuntimeException::class, 'class seat workspace');
+
+    expect(Schema::hasTable('classrooms'))->toBeTrue();
 });
 
 test('the migration rolls back and forward cleanly', function (): void {

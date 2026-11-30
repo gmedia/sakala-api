@@ -119,8 +119,9 @@ class StoreLimitProfileRequest extends FormRequest
             'max_classroom_participants' => ['sometimes', 'nullable', 'integer', 'between:0,'.LimitProfile::MAX_CLASSROOM_PARTICIPANTS_CEILING],
             /**
              * Limit profile attached to each class seat made from now on in such a team's classes. `null` (the
-             * default) leaves seats on the class seat defaults (those of a team without a profile). Not this profile
-             * itself.
+             * default) leaves seats on the class seat defaults: 2 projects, 1 container, 256 MB, 500 milli CPU, 4
+             * builds per hour, sleep after 10 minutes, nothing managed. A seat profile's null fields follow the
+             * same defaults. Not this profile itself.
              */
             'classroom_seat_limit_profile_id' => ['sometimes', 'nullable', 'uuid', Rule::exists(LimitProfile::class, 'id'), Rule::notIn($this->selfId())],
             /** Running containers of all seats of one class together. Stored now; enforced from a later release. */

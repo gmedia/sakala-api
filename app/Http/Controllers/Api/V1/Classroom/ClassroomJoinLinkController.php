@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1\Classroom;
 
 use App\Actions\Classroom\CreateClassroomJoinLinkAction;
 use App\Actions\Classroom\RevokeClassroomJoinLinkAction;
+use App\Actions\Classroom\ShowClassroomJoinLinkAction;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\Classroom\ClassroomJoinLinkResource;
 use App\Models\Classroom;
@@ -21,8 +22,19 @@ use Illuminate\Support\Facades\Gate;
 final class ClassroomJoinLinkController extends Controller
 {
     /**
-     * Make a new class link. It replaces the current one, which stops working at once. The token is only in this
-     * response.
+     * The class link that works now, for its teachers to copy again.
+     *
+     * @scramble-return ClassroomJoinLinkResource
+     */
+    public function show(Classroom $classroom, ShowClassroomJoinLinkAction $action): ClassroomJoinLinkResource
+    {
+        Gate::authorize('update', $classroom);
+
+        return new ClassroomJoinLinkResource($action->handle($classroom));
+    }
+
+    /**
+     * Make a new class link. It replaces the current one, which stops working at once.
      */
     public function store(Request $request, Classroom $classroom, CreateClassroomJoinLinkAction $action): JsonResponse
     {

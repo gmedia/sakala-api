@@ -7,7 +7,7 @@ namespace App\Data\Classroom;
 use App\Models\Classroom;
 
 /**
- * A class as the holder of its link sees it before joining.
+ * A class as anyone holding its link sees it, before signing in.
  */
 final readonly class ClassroomInviteData
 {
@@ -18,9 +18,5 @@ final readonly class ClassroomInviteData
         public Classroom $classroom,
         public string $hostName,
         public array $teacherNames,
-        /** The caller's class seat when already a participant. */
-        public ?string $seatWorkspaceId,
-        /** The code joining would answer now, or null when it would succeed. */
-        public ?string $joinErrorCode,
     ) {}
 }

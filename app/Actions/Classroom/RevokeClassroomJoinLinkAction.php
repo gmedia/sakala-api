@@ -25,7 +25,7 @@ final class RevokeClassroomJoinLinkAction
                 return;
             }
 
-            $locked->update(['join_token_hash' => null, 'join_expires_at' => null]);
+            $locked->update(['join_token_hash' => null, 'join_token_encrypted' => null, 'join_expires_at' => null]);
 
             ClassroomAudit::record($actor, 'classroom.join_link_revoked', $locked);
         });
