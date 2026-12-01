@@ -6,8 +6,10 @@ namespace App\Actions\Classroom;
 
 use App\Data\Learn\ClassroomSurveyAnswerData;
 use App\Enums\FeedbackCategory;
+use App\Exceptions\Classroom\ClassroomSurveyNotEligibleException;
 use App\Exceptions\Classroom\ClassroomSurveyNotOpenException;
 use App\Models\Classroom;
+use App\Models\ClassroomStaff;
 use App\Models\Feedback;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -19,6 +21,9 @@ use Illuminate\Support\Facades\DB;
  * teacher per class, changed in place when answered again. The suggestion is
  * the row's `message` (empty when none); `consent` stays false, since the
  * survey asks nothing about being contacted. An admin's `status` is kept.
+ * Only a teacher who was a teacher at the class's `ends_at` answers
+ * (`classroom_staff.teacher_since`): someone appointed after the class ended
+ * did not teach it (CLASSROOM_SURVEY_NOT_ELIGIBLE).
  *
  * The partial unique index `feedbacks_learn_pilot_unique (user_id,
  * classroom_id) WHERE category = 'learn_pilot'` holds the invariant. Two
@@ -29,11 +34,18 @@ final class SaveClassroomSurveyAction
 {
     private const ATTEMPTS = 2;
 
-    /** @throws ClassroomSurveyNotOpenException */
+    /**
+     * @throws ClassroomSurveyNotOpenException
+     * @throws ClassroomSurveyNotEligibleException
+     */
     public function handle(User $teacher, Classroom $classroom, ClassroomSurveyAnswerData $data): Feedback
     {
         if (! $classroom->hasEnded()) {
             throw new ClassroomSurveyNotOpenException($classroom->ends_at->toAtomString());
+        }
+
+        if (! self::taught($teacher, $classroom)) {
+            throw new ClassroomSurveyNotEligibleException;
         }
 
         for ($attempt = 1; ; $attempt++) {
@@ -45,6 +57,16 @@ final class SaveClassroomSurveyAction
                 }
             }
         }
+    }
+
+    /** Whether $teacher has been a teacher of the class since at least its `ends_at`. */
+    public static function taught(User $teacher, Classroom $classroom): bool
+    {
+        return ClassroomStaff::query()
+            ->where('classroom_id', $classroom->id)
+            ->where('user_id', $teacher->id)
+            ->first()
+            ?->wasTeacherAt($classroom->ends_at) === true;
     }
 
     /** The teacher's answer for the class, if any. */

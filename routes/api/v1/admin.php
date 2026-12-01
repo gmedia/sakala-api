@@ -105,6 +105,7 @@ Route::prefix('admin')->middleware(['auth:web', 'can:admin'])->group(function ()
     Route::get('classrooms', [ClassroomController::class, 'index']);
     Route::get('classrooms/{classroom}', [ClassroomController::class, 'show'])->whereUuid('classroom');
     Route::post('classrooms/{classroom}/end', [ClassroomController::class, 'end'])->whereUuid('classroom');
+    Route::post('classrooms/{classroom}/reopen', [ClassroomController::class, 'reopen'])->whereUuid('classroom');
     Route::post('classrooms/{classroom}/teachers', [ClassroomController::class, 'appointTeacher'])->whereUuid('classroom');
     Route::post('classrooms/{classroom}/staff/{staff}/revoke', [ClassroomController::class, 'revokeStaff'])
         ->whereUuid(['classroom', 'staff'])

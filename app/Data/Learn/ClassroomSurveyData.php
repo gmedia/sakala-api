@@ -13,5 +13,7 @@ final readonly class ClassroomSurveyData
     public function __construct(
         public Classroom $classroom,
         public ?Feedback $answer,
+        /** The caller was a teacher of the class at its `ends_at`. */
+        public bool $eligible,
     ) {}
 }

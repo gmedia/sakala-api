@@ -41,13 +41,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $join_token_encrypted The class link token, decrypted on read.
  * @property CarbonImmutable|null $join_expires_at
  * @property int|null $created_by
+ * @property CarbonImmutable|null $ended_by_admin_at An admin ended the class; its teachers cannot move `ends_at` until an admin opens it again.
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property int|null $participants_count Present after withParticipantsCount().
  * @property int|null $invitations_count Live invitations; present after withParticipantsCount().
  * @property int|null $expired_invitations_count Invitations past their expiry, not swept yet; present after withParticipantsCount().
  */
-#[Fillable(['host_workspace_id', 'name', 'status', 'ends_at', 'archive_days', 'purge_at', 'asks_student_number', 'join_token_hash', 'join_token_encrypted', 'join_expires_at', 'created_by'])]
+#[Fillable(['host_workspace_id', 'name', 'status', 'ends_at', 'archive_days', 'purge_at', 'asks_student_number', 'join_token_hash', 'join_token_encrypted', 'join_expires_at', 'created_by', 'ended_by_admin_at'])]
 #[Hidden(['join_token_hash', 'join_token_encrypted'])]
 class Classroom extends Model
 {
@@ -192,6 +193,7 @@ class Classroom extends Model
             'asks_student_number' => 'boolean',
             'join_token_encrypted' => 'encrypted',
             'join_expires_at' => 'immutable_datetime',
+            'ended_by_admin_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

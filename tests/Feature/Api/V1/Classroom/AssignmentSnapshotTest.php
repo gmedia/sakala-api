@@ -85,7 +85,8 @@ function snapshotCheck(AssignmentSubmission $submission, Deployment $deployment,
 }
 
 /**
- * Four participants: healthy and submitted, failed build, unhealthy, and not started.
+ * Five participants, the smallest class whose counts are stored: healthy and submitted, failed build, unhealthy,
+ * and two not started.
  *
  * @return list<User>
  */
@@ -104,8 +105,9 @@ function snapshotClass(object $test): array
     snapshotCheck($unhealthySubmission, $broken, AssignmentCheckResult::Failed, 500);
 
     [$idle] = snapshotParticipant($test, 'Dodi Diam', 'NIM-1004', link: false);
+    [$quiet] = snapshotParticipant($test, 'Euis Diam', 'NIM-1005', link: false);
 
-    return [$healthy, $failed, $unhealthy, $idle];
+    return [$healthy, $failed, $unhealthy, $idle, $quiet];
 }
 
 test('nothing is taken before the deadline', function (): void {
@@ -132,11 +134,12 @@ test('once the deadline passes, the sweep records the derived counts', function 
         ->and($snapshot->assignment_title)->toBe('Deploy halaman profil')
         ->and($snapshot->due_at->equalTo(CarbonImmutable::parse('2027-02-08 17:00:00')))->toBeTrue()
         ->and($snapshot->taken_at->equalTo(CarbonImmutable::parse('2027-02-08 17:01:00')))->toBeTrue()
-        ->and($snapshot->participants_count)->toBe(4)
+        ->and($snapshot->participants_count)->toBe(5)
+        ->and($snapshot->suppressed)->toBeFalse()
         ->and($snapshot->count(AssignmentParticipantStatus::Healthy))->toBe(1)
         ->and($snapshot->count(AssignmentParticipantStatus::Failed))->toBe(1)
         ->and($snapshot->count(AssignmentParticipantStatus::Unhealthy))->toBe(1)
-        ->and($snapshot->count(AssignmentParticipantStatus::NotStarted))->toBe(1)
+        ->and($snapshot->count(AssignmentParticipantStatus::NotStarted))->toBe(2)
         ->and($snapshot->count(AssignmentParticipantStatus::InProgress))->toBe(0)
         ->and($snapshot->count(AssignmentParticipantStatus::Unchecked))->toBe(0)
         ->and($snapshot->failure_categories)->toBe(['build' => 1])
@@ -165,7 +168,7 @@ test('a snapshot holds no participant: no such column, and nothing of theirs in 
 
     expect(Schema::getColumnListing('assignment_snapshots'))->toEqualCanonicalizing([
         'id', 'assignment_id', 'classroom_id', 'host_workspace_id', 'classroom_name', 'assignment_title',
-        'due_at', 'taken_at', 'participants_count', 'status_counts', 'failure_categories', 'submitted_count', 'late_count',
+        'due_at', 'taken_at', 'participants_count', 'suppressed', 'status_counts', 'failure_categories', 'submitted_count', 'late_count',
     ]);
 
     $row = json_encode(DB::table('assignment_snapshots')->sole(), JSON_THROW_ON_ERROR);
@@ -180,7 +183,7 @@ test('a snapshot holds no participant: no such column, and nothing of theirs in 
         ...array_map(static fn (User $user): string => $user->name, $participants),
         ...array_map(static fn (User $user): string => $user->username, $participants),
         ...array_map(static fn (User $user): string => $user->email, $participants),
-        'NIM-1001', 'NIM-1002', 'NIM-1003', 'NIM-1004',
+        'NIM-1001', 'NIM-1002', 'NIM-1003', 'NIM-1004', 'NIM-1005',
     ];
 
     foreach ($forbidden as $value) {
@@ -190,7 +193,7 @@ test('a snapshot holds no participant: no such column, and nothing of theirs in 
 
     expect(array_keys(json_decode($json, true)['data'][0]))->toBe([
         'id', 'assignment_id', 'classroom_id', 'host_workspace_id', 'classroom_name', 'assignment_title', 'due_at',
-        'taken_at', 'participants_count', 'counts', 'failure_categories', 'submitted_count', 'late_count',
+        'taken_at', 'participants_count', 'suppressed', 'counts', 'failure_categories', 'submitted_count', 'late_count',
     ]);
 });
 
@@ -276,6 +279,7 @@ test('a caller about to purge can snapshot one class first', function (): void {
 });
 
 test('every derived status has a count, so a status added later cannot be dropped silently', function (): void {
+    snapshotClass($this);
     $this->travelTo(CarbonImmutable::parse('2027-02-08 17:01:00'));
     app(TakeAssignmentSnapshotsAction::class)->handle();
 
@@ -330,16 +334,35 @@ test('flag off: the endpoint is a 404, and the sweep still counts so no deadline
         ->assertNotFound();
 });
 
-test('an assignment without any participant still gets a snapshot of zeros', function (): void {
+test('regression R3: a class under five participants keeps only its count, never stored per status', function (int $participants): void {
+    expect(AssignmentSnapshot::MIN_PARTICIPANTS)->toBe(5);
+
+    for ($i = 1; $i <= $participants; $i++) {
+        learnJoin(User::factory()->create(), $this->token, "NIM-30{$i}");
+    }
+
     $this->travelTo(CarbonImmutable::parse('2027-02-08 17:01:00'));
     app(TakeAssignmentSnapshotsAction::class)->handle();
 
-    $snapshot = AssignmentSnapshot::query()->sole();
+    $row = DB::table('assignment_snapshots')->sole();
 
-    expect($snapshot->participants_count)->toBe(0)
-        ->and(array_sum($snapshot->status_counts))->toBe(0)
-        ->and($snapshot->failure_categories)->toBe([]);
-});
+    expect($row->participants_count)->toBe($participants)
+        ->and((bool) $row->suppressed)->toBeTrue()
+        ->and($row->status_counts)->toBeNull()
+        ->and($row->failure_categories)->toBeNull()
+        ->and($row->submitted_count)->toBeNull()
+        ->and($row->late_count)->toBeNull();
+
+    $this->actingAs($this->teacher, 'web')
+        ->getJson("/api/v1/app/classrooms/{$this->classroom->id}/assignment-snapshots")
+        ->assertOk()
+        ->assertJsonPath('data.0.participants_count', $participants)
+        ->assertJsonPath('data.0.suppressed', true)
+        ->assertJsonPath('data.0.counts', null)
+        ->assertJsonPath('data.0.failure_categories', null)
+        ->assertJsonPath('data.0.submitted_count', null)
+        ->assertJsonPath('data.0.late_count', null);
+})->with(['no participant' => [0], 'one participant' => [1], 'four participants' => [4]]);
 
 test('the sweep catches up on every deadline that passed, oldest first', function (): void {
     Assignment::query()->whereKey($this->assignment->id)->update(['due_at' => CarbonImmutable::parse('2027-02-02 00:00:00')]);

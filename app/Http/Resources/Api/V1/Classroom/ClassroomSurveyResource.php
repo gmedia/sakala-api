@@ -28,6 +28,11 @@ final class ClassroomSurveyResource extends JsonResource
             'opens_at' => $classroom->ends_at->toAtomString(),
             /** True once the class has ended; `PUT` answers `409 CLASSROOM_SURVEY_NOT_OPEN` before that. */
             'is_open' => $classroom->hasEnded(),
+            /**
+             * True when the caller was a teacher of the class at its `ends_at`. A teacher appointed later did not
+             * teach it: `PUT` answers `409 CLASSROOM_SURVEY_NOT_ELIGIBLE`, and Console does not offer the survey.
+             */
+            'eligible' => $this->resource->eligible,
             /** True once the caller has answered; answering again changes the same answer. */
             'answered' => $answer !== null,
             /** Would use Sakala Learn again next semester; null before answering. */

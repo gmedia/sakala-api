@@ -33,6 +33,8 @@ final class AdminClassroomResource extends JsonResource
             /** True once the class is over: not `active`, or past `ends_at`. */
             'has_ended' => $classroom->hasEnded(),
             'ends_at' => $classroom->ends_at->toAtomString(),
+            /** When an admin ended the class; its teachers cannot move `ends_at` until an admin reopens it. Null otherwise. */
+            'ended_by_admin_at' => $classroom->ended_by_admin_at?->toAtomString(),
             /** Days participant data is kept after the class ends (7 to 90). */
             'archive_days' => $classroom->archive_days,
             /** When participant data is deleted; null until the end-of-class sweep sets it. */

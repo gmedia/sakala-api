@@ -16,6 +16,7 @@ final readonly class AdminAssignmentSnapshotTotalsData
      */
     public function __construct(
         public int $snapshots,
+        public int $suppressedSnapshots,
         public int $classrooms,
         public int $participants,
         public array $statusCounts,

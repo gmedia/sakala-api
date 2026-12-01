@@ -28,7 +28,9 @@ final class GetAdminAssignmentSnapshotsAction
     }
 
     /**
-     * Sums over every snapshot the filters match. The counts are JSON per
+     * Sums over every snapshot the filters match that is not suppressed (a
+     * class under AssignmentSnapshot::MIN_PARTICIPANTS stored no counts to
+     * add); the suppressed ones are only counted. The counts are JSON per
      * snapshot, so they are added up here, a chunk at a time; a pilot holds a
      * few hundred snapshots at most.
      */
@@ -37,16 +39,23 @@ final class GetAdminAssignmentSnapshotsAction
         $statusCounts = array_fill_keys(array_column(AssignmentParticipantStatus::cases(), 'value'), 0);
         $categories = [];
         $snapshots = 0;
+        $suppressed = 0;
         $participants = 0;
         $submitted = 0;
         $late = 0;
         $classrooms = [];
 
         foreach ($this->filtered($data)->orderBy('id')->lazyById() as $snapshot) {
+            if ($snapshot->suppressed) {
+                $suppressed++;
+
+                continue;
+            }
+
             $snapshots++;
             $participants += $snapshot->participants_count;
-            $submitted += $snapshot->submitted_count;
-            $late += $snapshot->late_count;
+            $submitted += (int) $snapshot->submitted_count;
+            $late += (int) $snapshot->late_count;
 
             if ($snapshot->classroom_id !== null) {
                 $classrooms[$snapshot->classroom_id] = true;
@@ -56,13 +65,14 @@ final class GetAdminAssignmentSnapshotsAction
                 $statusCounts[$status->value] += $snapshot->count($status);
             }
 
-            foreach ($snapshot->failure_categories as $category => $count) {
+            foreach ($snapshot->failure_categories ?? [] as $category => $count) {
                 $categories[$category] = ($categories[$category] ?? 0) + (int) $count;
             }
         }
 
         return new AdminAssignmentSnapshotTotalsData(
             snapshots: $snapshots,
+            suppressedSnapshots: $suppressed,
             classrooms: count($classrooms),
             participants: $participants,
             statusCounts: $statusCounts,

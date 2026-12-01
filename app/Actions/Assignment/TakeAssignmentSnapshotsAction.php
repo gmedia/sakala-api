@@ -19,7 +19,10 @@ use Illuminate\Support\Str;
  * Takes the deadline snapshot of every assignment whose `due_at` has passed
  * and has none for that deadline yet (ADR-026, design sections 4 and 13): the
  * counts of AssignmentSummaryResource at that moment, from the same derived
- * statuses (AssignmentProgress), with no participant in it.
+ * statuses (AssignmentProgress), with no participant in it. Below
+ * AssignmentSnapshot::MIN_PARTICIPANTS active participants only the count is
+ * stored and the snapshot is `suppressed`: the per-status counts, failure
+ * categories, submitted, and late are never written.
  *
  * Idempotent: the unique index on (assignment_id, due_at) and INSERT ... ON
  * CONFLICT DO NOTHING make a repeated or overlapping run insert nothing twice.
@@ -108,6 +111,7 @@ final class TakeAssignmentSnapshotsAction
             }
 
             $model = new AssignmentSnapshot;
+            $suppressed = AssignmentSnapshot::suppresses($summary->participants);
 
             return DB::table('assignment_snapshots')->insertOrIgnore([
                 'id' => (string) Str::uuid7(),
@@ -119,10 +123,11 @@ final class TakeAssignmentSnapshotsAction
                 'due_at' => $dueAt,
                 'taken_at' => $model->fromDateTime($now),
                 'participants_count' => $summary->participants,
-                'status_counts' => json_encode($summary->statusCounts, JSON_THROW_ON_ERROR),
-                'failure_categories' => json_encode((object) $categories, JSON_THROW_ON_ERROR),
-                'submitted_count' => $summary->submitted,
-                'late_count' => $summary->late,
+                'suppressed' => $suppressed,
+                'status_counts' => $suppressed ? null : json_encode($summary->statusCounts, JSON_THROW_ON_ERROR),
+                'failure_categories' => $suppressed ? null : json_encode((object) $categories, JSON_THROW_ON_ERROR),
+                'submitted_count' => $suppressed ? null : $summary->submitted,
+                'late_count' => $suppressed ? null : $summary->late,
             ]) === 1;
         }, 3);
     }

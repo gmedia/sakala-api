@@ -40,6 +40,7 @@ test('the survey stays closed while the class runs', function (): void {
             'classroom_id' => $this->classroom->id,
             'opens_at' => '2027-03-01T00:00:00+00:00',
             'is_open' => false,
+            'eligible' => true,
             'answered' => false,
             'reuse' => null,
             'technical_questions' => null,

@@ -18,7 +18,13 @@ use Illuminate\Support\Facades\Schema;
  *   and every link is `nullOnDelete`, so a snapshot outlives its assignment,
  *   its class, and the host team (design sections 4 and 13).
  *   Unique on (assignment, due_at): a repeated or overlapping sweep inserts
- *   nothing twice, and a deadline moved later gets its own row.
+ *   nothing twice, and a deadline moved later gets its own row. Below
+ *   AssignmentSnapshot::MIN_PARTICIPANTS participants only the participant
+ *   count is kept (`suppressed`): in a small class the counts name people.
+ * - `classrooms.ended_by_admin_at`: an admin ended the class; its teachers
+ *   cannot open it again by moving `ends_at`.
+ * - `classroom_staff.teacher_since`: when the row became a teacher, so the
+ *   survey goes only to teachers who taught before the class ended.
  * - `feedbacks`: the teacher survey at the end of a class is a feedback row
  *   of category `learn_pilot` with the class and two answers. A partial unique
  *   index keeps one per teacher per class.
@@ -44,14 +50,17 @@ return new class extends Migration
             $table->timestampTz('due_at');
             $table->timestampTz('taken_at');
             $table->unsignedInteger('participants_count');
+            // True below AssignmentSnapshot::MIN_PARTICIPANTS: the four
+            // columns below are null, never stored.
+            $table->boolean('suppressed');
             // AssignmentParticipantStatus value => participants, every case of
             // the enum at the time it was taken.
-            $table->json('status_counts');
+            $table->json('status_counts')->nullable();
             // DeploymentFailureCategory value => participants in `failed`,
             // only categories somebody hit.
-            $table->json('failure_categories');
-            $table->unsignedInteger('submitted_count');
-            $table->unsignedInteger('late_count');
+            $table->json('failure_categories')->nullable();
+            $table->unsignedInteger('submitted_count')->nullable();
+            $table->unsignedInteger('late_count')->nullable();
 
             $table->unique(['assignment_id', 'due_at'], 'assignment_snapshots_assignment_due_unique');
             // A class's snapshots, and the admin filters.
@@ -64,6 +73,18 @@ return new class extends Migration
             // The snapshot sweep looks for assignments past their due date.
             $table->index('due_at');
         });
+
+        Schema::table('classrooms', function (Blueprint $table): void {
+            $table->timestampTz('ended_by_admin_at')->nullable();
+        });
+
+        Schema::table('classroom_staff', function (Blueprint $table): void {
+            $table->timestampTz('teacher_since')->nullable();
+        });
+
+        // Teachers so far have been teachers since their row was made: a role
+        // change kept no time. Small table (the feature is off in production).
+        DB::table('classroom_staff')->where('role', 'teacher')->update(['teacher_since' => DB::raw('created_at')]);
 
         Schema::table('feedbacks', function (Blueprint $table): void {
             $table->foreignUuid('classroom_id')->nullable()->constrained('classrooms')->nullOnDelete();
@@ -107,6 +128,14 @@ return new class extends Migration
 
         Schema::table('assignments', function (Blueprint $table): void {
             $table->dropIndex(['due_at']);
+        });
+
+        Schema::table('classrooms', function (Blueprint $table): void {
+            $table->dropColumn('ended_by_admin_at');
+        });
+
+        Schema::table('classroom_staff', function (Blueprint $table): void {
+            $table->dropColumn('teacher_since');
         });
 
         Schema::dropIfExists('assignment_snapshots');

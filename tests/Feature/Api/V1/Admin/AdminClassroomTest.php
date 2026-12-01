@@ -277,6 +277,13 @@ test('flag off: the admin tools still work, so a class can be sorted out after L
 });
 
 test('admins read the snapshots of every class, and their totals, filtered by class or host', function (): void {
+    // Five participants in the main class, so its snapshots keep their counts; the other class has none.
+    $token = learnJoinToken($this->teacher, $this->classroom);
+
+    for ($i = 2; $i <= 5; $i++) {
+        learnJoin(User::factory()->create(), $token, "NIM-{$i}");
+    }
+
     learnAssignment($this->teacher, $this->classroom, ['title' => 'Satu', 'due_at' => CarbonImmutable::parse('2027-02-05 17:00:00')]);
     learnAssignment($this->teacher, $this->classroom, ['title' => 'Dua', 'due_at' => CarbonImmutable::parse('2027-02-06 17:00:00')]);
     learnAssignment($this->otherTeacher, $this->otherClassroom, ['title' => 'Lain', 'due_at' => CarbonImmutable::parse('2027-02-05 17:00:00')]);
@@ -290,20 +297,28 @@ test('admins read the snapshots of every class, and their totals, filtered by cl
         ->assertJsonPath('data.0.assignment_title', 'Dua');
 
     $this->getJson("/api/v1/admin/assignment-snapshots?host_workspace_id={$this->host->id}")->assertOk()->assertJsonCount(2, 'data');
-    $this->getJson("/api/v1/admin/assignment-snapshots?classroom_id={$this->otherClassroom->id}")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.assignment_title', 'Lain');
+    $this->getJson("/api/v1/admin/assignment-snapshots?classroom_id={$this->otherClassroom->id}")
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.assignment_title', 'Lain')
+        ->assertJsonPath('data.0.suppressed', true)
+        ->assertJsonPath('data.0.counts', null);
 
+    // The empty class is suppressed: left out of the sums, counted apart.
     $this->getJson('/api/v1/admin/assignment-snapshots/totals')
         ->assertOk()
-        ->assertJsonPath('data.snapshots_count', 3)
-        ->assertJsonPath('data.classrooms_count', 2)
-        // Ani counts once per assignment of her class; the other class is empty.
-        ->assertJsonPath('data.participants_count', 2)
-        ->assertJsonPath('data.counts.not_started', 2)
+        ->assertJsonPath('data.snapshots_count', 2)
+        ->assertJsonPath('data.suppressed_snapshots_count', 1)
+        ->assertJsonPath('data.classrooms_count', 1)
+        // Five participants, once per assignment of their class.
+        ->assertJsonPath('data.participants_count', 10)
+        ->assertJsonPath('data.counts.not_started', 10)
         ->assertJsonPath('data.submitted_count', 0);
 
     $this->getJson("/api/v1/admin/assignment-snapshots/totals?classroom_id={$this->otherClassroom->id}")
         ->assertOk()
-        ->assertJsonPath('data.snapshots_count', 1)
+        ->assertJsonPath('data.snapshots_count', 0)
+        ->assertJsonPath('data.suppressed_snapshots_count', 1)
         ->assertJsonPath('data.participants_count', 0);
 
     $this->getJson('/api/v1/admin/classrooms?host_workspace_id='.$this->host->id)->assertJsonPath('data.0.snapshots_count', 2);

@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1\Classroom;
 
 use App\Actions\Classroom\SaveClassroomSurveyAction;
 use App\Data\Learn\ClassroomSurveyData;
+use App\Exceptions\Classroom\ClassroomSurveyNotEligibleException;
 use App\Exceptions\Classroom\ClassroomSurveyNotOpenException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Classroom\SaveClassroomSurveyRequest;
@@ -34,14 +35,15 @@ final class ClassroomSurveyController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        return new ClassroomSurveyResource(new ClassroomSurveyData($classroom, SaveClassroomSurveyAction::answerOf($user, $classroom)));
+        return new ClassroomSurveyResource(new ClassroomSurveyData($classroom, SaveClassroomSurveyAction::answerOf($user, $classroom), SaveClassroomSurveyAction::taught($user, $classroom)));
     }
 
     /**
      * Answer the survey, or change the answer. One answer per teacher per class; sending it again replaces it.
-     * Open once the class has ended.
+     * Open once the class has ended, for teachers who taught it before it ended.
      *
      * @throws ClassroomSurveyNotOpenException
+     * @throws ClassroomSurveyNotEligibleException
      *
      * @scramble-return ClassroomSurveyResource
      */
@@ -50,6 +52,6 @@ final class ClassroomSurveyController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        return new ClassroomSurveyResource(new ClassroomSurveyData($classroom, $action->handle($user, $classroom, $request->toData())));
+        return new ClassroomSurveyResource(new ClassroomSurveyData($classroom, $action->handle($user, $classroom, $request->toData()), eligible: true));
     }
 }

@@ -94,6 +94,7 @@ function adminApiRoutes(): array
         'classrooms index' => ['GET', '/api/v1/admin/classrooms'],
         'classrooms show' => ['GET', "/api/v1/admin/classrooms/{$classroom->id}"],
         'classrooms end' => ['POST', "/api/v1/admin/classrooms/{$classroom->id}/end"],
+        'classrooms reopen' => ['POST', "/api/v1/admin/classrooms/{$classroom->id}/reopen"],
         'classrooms appoint teacher' => ['POST', "/api/v1/admin/classrooms/{$classroom->id}/teachers"],
         'classrooms revoke staff' => ['POST', "/api/v1/admin/classrooms/{$classroom->id}/staff/{$staff->id}/revoke"],
         'assignment snapshots index' => ['GET', '/api/v1/admin/assignment-snapshots'],

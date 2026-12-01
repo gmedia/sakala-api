@@ -10,8 +10,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Deadline snapshots added up across classes (ADR-026, slice A6). A participant counts once per snapshot: one
- * person in a class with three assignments counts three times. The pilot metric "healthy before the deadline" is
+ * Deadline snapshots added up across classes (ADR-026, slice A6), suppressed ones left out: a class under 5
+ * participants stored no counts. A participant counts once per snapshot: one person in a class with three
+ * assignments counts three times. The pilot metric "healthy before the deadline" is
  * `counts.healthy` over `participants_count`.
  *
  * @property AdminAssignmentSnapshotTotalsData $resource
@@ -24,9 +25,11 @@ final class AdminAssignmentSnapshotTotalsResource extends JsonResource
         $totals = $this->resource;
 
         return [
-            /** Snapshots matched by the filters. */
+            /** Snapshots matched by the filters and added up here (not suppressed). */
             'snapshots_count' => $totals->snapshots,
-            /** Distinct classes among them that still exist; a deleted class's snapshots are in the other totals. */
+            /** Snapshots matched by the filters but left out because they are suppressed (fewer than 5 participants). */
+            'suppressed_snapshots_count' => $totals->suppressedSnapshots,
+            /** Distinct classes among the added-up snapshots that still exist; a deleted class's snapshots are in the other totals. */
             'classrooms_count' => $totals->classrooms,
             /** Participants summed over the snapshots. */
             'participants_count' => $totals->participants,

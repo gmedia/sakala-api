@@ -12,7 +12,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 /**
  * How a class stood on an assignment once its deadline passed (ADR-026, slice A6). The same counts as
  * AssignmentSummaryResource, frozen shortly after `due_at`. Counts only: no participant, account, or student
- * number is ever part of it.
+ * number is ever part of it, and a class under 5 participants keeps only its participant count (`suppressed`).
  *
  * @mixin AssignmentSnapshot
  *
@@ -44,10 +44,16 @@ final class AssignmentSnapshotResource extends JsonResource
             /** Active participants of the class then. */
             'participants_count' => $snapshot->participants_count,
             /**
-             * Participants per derived status then; the values add up to `participants_count`. Every status the API
-             * knows is present; one added after the snapshot was taken reads 0.
+             * True when the class had fewer than 5 active participants: only `participants_count` was stored, and
+             * `counts`, `failure_categories`, `submitted_count`, and `late_count` are null, because in a class that
+             * small each count points at a person.
              */
-            'counts' => [
+            'suppressed' => $snapshot->suppressed,
+            /**
+             * Participants per derived status then; the values add up to `participants_count`. Every status the API
+             * knows is present; one added after the snapshot was taken reads 0. Null when `suppressed`.
+             */
+            'counts' => $snapshot->suppressed ? null : [
                 'not_started' => $snapshot->count(Status::NotStarted),
                 'in_progress' => $snapshot->count(Status::InProgress),
                 'failed' => $snapshot->count(Status::Failed),
@@ -55,11 +61,14 @@ final class AssignmentSnapshotResource extends JsonResource
                 'unhealthy' => $snapshot->count(Status::Unhealthy),
                 'healthy' => $snapshot->count(Status::Healthy),
             ],
-            /** Failure categories of participants in `failed`, most frequent first; categories nobody hit are left out. */
-            'failure_categories' => $snapshot->failureCategoryList(),
-            /** Participants who had pressed "Kumpulkan". */
+            /**
+             * Failure categories of participants in `failed`, most frequent first; categories nobody hit are left
+             * out. Null when `suppressed`.
+             */
+            'failure_categories' => $snapshot->suppressed ? null : $snapshot->failureCategoryList(),
+            /** Participants who had pressed "Kumpulkan"; null when `suppressed`. */
             'submitted_count' => $snapshot->submitted_count,
-            /** Of those, how many after `due_at`. */
+            /** Of those, how many after `due_at`; null when `suppressed`. */
             'late_count' => $snapshot->late_count,
         ];
     }

@@ -7,12 +7,15 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Actions\Admin\AppointClassroomTeacherAction;
 use App\Actions\Admin\EndClassroomByAdminAction;
 use App\Actions\Admin\GetAdminClassroomCollectionAction;
+use App\Actions\Admin\ReopenClassroomByAdminAction;
 use App\Actions\Admin\RevokeClassroomStaffByAdminAction;
+use App\Exceptions\Classroom\ClassroomNotEndedException;
 use App\Exceptions\Classroom\ClassroomStaffNotEligibleException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Admin\AdminReasonRequest;
 use App\Http\Requests\Api\V1\Admin\AppointClassroomTeacherRequest;
 use App\Http\Requests\Api\V1\Admin\IndexAdminClassroomRequest;
+use App\Http\Requests\Api\V1\Admin\ReopenClassroomRequest;
 use App\Http\Resources\Api\V1\Admin\AdminClassroomResource;
 use App\Models\Classroom;
 use App\Models\ClassroomStaff;
@@ -44,9 +47,11 @@ final class ClassroomController extends Controller
     }
 
     /**
-     * End a class now: `ends_at` becomes the current time, and the class is over from then on, as if its teacher had
-     * ended it (joining, links, and assignment writes answer `409 CLASSROOM_ARCHIVED`; the teacher survey opens). A
-     * class that has already ended is returned unchanged, without an audit event.
+     * End a class now: `ends_at` becomes the current time and `ended_by_admin_at` is set. The class is over from then
+     * on (joining, links, and assignment writes answer `409 CLASSROOM_ARCHIVED`; the teacher survey opens), and its
+     * teachers cannot move `ends_at` to open it again (`409 CLASSROOM_ENDED_BY_ADMIN`). A class that already ended on
+     * its own keeps its `ends_at` and only gets the mark. A class an admin already ended is returned unchanged,
+     * without an audit event.
      *
      * @scramble-return AdminClassroomResource
      */
@@ -56,6 +61,23 @@ final class ClassroomController extends Controller
         $admin = $request->user();
 
         return new AdminClassroomResource(AdminClassroomDetails::load($action->handle($admin, $classroom, $request->reason())));
+    }
+
+    /**
+     * Open an ended class again with a new `ends_at`, and clear `ended_by_admin_at`, so its teachers manage the end
+     * date again. The only way to undo `end`. The class link and invitations are not restored. `409
+     * CLASSROOM_NOT_ENDED` for a class still running.
+     *
+     * @throws ClassroomNotEndedException
+     *
+     * @scramble-return AdminClassroomResource
+     */
+    public function reopen(ReopenClassroomRequest $request, Classroom $classroom, ReopenClassroomByAdminAction $action): AdminClassroomResource
+    {
+        /** @var User $admin */
+        $admin = $request->user();
+
+        return new AdminClassroomResource(AdminClassroomDetails::load($action->handle($admin, $classroom, $request->endsAt(), $request->reason())));
     }
 
     /**
@@ -79,7 +101,9 @@ final class ClassroomController extends Controller
     /**
      * Take a teacher or mentor off the class, the last teacher included, which no other path allows. Their viewer
      * access to every class seat goes with it. A class left without a teacher shows no `teacher` in `staff` until an
-     * admin appoints one. `{staff}` must belong to the class (404 otherwise).
+     * admin appoints one; when it has not ended, the same request also clears its class link and revokes every
+     * invitation not yet accepted, so nobody joins a class no teacher reviews. `{staff}` must belong to the class
+     * (404 otherwise).
      *
      * @scramble-return AdminClassroomResource
      */
