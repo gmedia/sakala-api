@@ -33,17 +33,15 @@ use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\Project;
 use App\Models\User;
-use App\Models\Workspace;
 use App\Services\Agent\AgentNodeSchedulerService;
 use App\Services\Bucket\BucketConnectionEnvironment;
 use App\Services\Database\DatabaseConnectionEnvironment;
 use App\Services\Deployment\DeploymentInspectionHold;
 use App\Services\GitHub\GithubBranchService;
 use App\Services\GitHub\GithubRepositoryAccessService;
-use App\Services\Learn\ClassroomCapacity;
+use App\Services\Runtime\ContainerSlotLock;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Valkey\ValkeyConnectionEnvironment;
-use App\Support\Database\RowLock;
 use App\Support\Database\TransactionRetry;
 use App\Support\Deployment\DeploymentRollbackEligibility;
 use App\Support\GitHub\CommitMessage;
@@ -119,7 +117,7 @@ final class CreateDeploymentAction
         private readonly PlanDeploymentBuildAction $planBuild,
         private readonly RecordRollbackAction $recordRollback,
         private readonly DeploymentInspectionHold $inspectionHold,
-        private readonly ClassroomCapacity $classrooms,
+        private readonly ContainerSlotLock $slotLock,
     ) {}
 
     /**
@@ -205,26 +203,11 @@ final class CreateDeploymentAction
                 // A deadlock retry runs this again from the start.
                 $created = false;
 
-                // The workspace row first: its quotas span all of its projects,
-                // so two deployments in one workspace are counted one at a time.
-                // FOR NO KEY UPDATE excludes every other writer that counts
-                // (they take FOR UPDATE or the same), but not the FOR KEY SHARE
-                // of a row that only references the workspace: adding class
-                // staff holds the class and inserts `viewer` rows into its
-                // seats, and must not wait on a deployment that waits on the
-                // class.
-                $workspace = $project->workspace_id === null
-                    ? null
-                    : Workspace::query()
-                        ->whereKey($project->workspace_id)
-                        ->lock(RowLock::NO_KEY_UPDATE)
-                        ->firstOrFail();
-
-                // Then a class seat's class (ADR-026): the running containers
-                // and builds of all its seats are counted one at a time. Lock
-                // order: workspaces, classrooms, then projects
-                // (ClassroomCapacity).
-                $this->classrooms->lockClassroomOfSeat($workspace);
+                // The workspace row first, then a class seat's class: the
+                // quotas of a workspace span all of its projects, and those of
+                // a class all of its seats (ADR-026), so two deployments are
+                // counted one at a time (ContainerSlotLock for the lock order).
+                $classroom = $this->slotLock->lock($project->workspace_id);
 
                 /** @var Project $lockedProject */
                 $lockedProject = Project::query()
@@ -274,6 +257,7 @@ final class CreateDeploymentAction
                     $user,
                     $lockedProject,
                     $settings->workerContainers(),
+                    $classroom,
                 );
 
                 // Resolve effective runtime limits
@@ -346,6 +330,7 @@ final class CreateDeploymentAction
                     $this->runtimeLimitService->checkBuildRateLimit(
                         $user,
                         $lockedProject,
+                        $classroom,
                     );
                 }
 

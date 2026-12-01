@@ -12,7 +12,7 @@ use App\Exceptions\Runtime\ProjectWakeLimitExceededException;
 use App\Models\AgentCommand;
 use App\Models\Project;
 use App\Models\User;
-use App\Services\Learn\ClassroomCapacity;
+use App\Services\Runtime\ContainerSlotLock;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Runtime\ProjectWorkloadService;
 use App\Support\Database\TransactionRetry;
@@ -40,7 +40,7 @@ final class RequestProjectWakeAction
         private readonly PilotRuntimeLimitService $limits,
         private readonly ProjectWorkloadService $workloads,
         private readonly CreateWakeProjectCommandAction $createWakeCommand,
-        private readonly ClassroomCapacity $classrooms,
+        private readonly ContainerSlotLock $slotLock,
     ) {}
 
     /**
@@ -56,10 +56,10 @@ final class RequestProjectWakeAction
     public function handle(Project $project, ?User $user = null): AgentCommand
     {
         return DB::transaction(function () use ($project, $user): AgentCommand {
-            // A class seat's class before the project (lock order in
-            // ClassroomCapacity): wakes in two seats of one class are counted
-            // one at a time against the class limit (ADR-026).
-            $this->classrooms->lockClassroomOfSeat($project->workspace);
+            // The workspace, then a class seat's class, before the project
+            // (ContainerSlotLock): two wakes, or a wake and a deployment, in
+            // one workspace or one class are counted one at a time.
+            $classroom = $this->slotLock->lock($project->workspace_id);
 
             /** @var Project $locked */
             $locked = Project::query()->lockForUpdate()->findOrFail($project->id);
@@ -85,7 +85,7 @@ final class RequestProjectWakeAction
                 return $open;
             }
 
-            $this->limits->checkWakeLimit($locked, $deployment, exposeUsage: $user !== null);
+            $this->limits->checkWakeLimit($locked, $deployment, exposeUsage: $user !== null, classroom: $classroom);
 
             // A visitor is not identified: no address or user agent is kept.
             return $this->createWakeCommand->handle(

@@ -8,13 +8,17 @@ use App\Actions\Deployment\CreateDeploymentAction;
 use App\Actions\Project\RequestProjectWakeAction;
 use App\Data\Deployment\CreateDeploymentData;
 use App\Enums\AgentCommandStatus;
+use App\Enums\AgentCommandType;
 use App\Enums\DeploymentStatus;
 use App\Enums\RuntimeStatus;
 use App\Enums\WorkspaceRole;
 use App\Exceptions\Classroom\ClassroomContainerLimitException;
+use App\Exceptions\Runtime\ProjectWakeLimitExceededException;
+use App\Models\AgentCommand;
 use App\Models\AssignmentSubmission;
 use App\Models\ClassroomStaff;
 use App\Models\Deployment;
+use App\Models\LimitProfile;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\Workspace;
@@ -211,6 +215,53 @@ test('a wake and a deployment in two seats are counted one at a time', function 
 
     expect(lockTimeoutTable($blocked))->toBe('classrooms')
         ->and(fn () => $wake->handle($sleeping->fresh(), $sleeper))->toThrow(ClassroomContainerLimitException::class);
+});
+
+/** A project of a new seat asleep on the test node, with its participant. @return array{User, Project} */
+function capacitySleepingSeat(object $test): array
+{
+    [$participant, , $project] = capacitySeat($test);
+    $kept = learnDeployment($project, DeploymentStatus::Succeeded, 1, ['agent_node_id' => $test->node->id]);
+    $project->update(['runtime_status' => RuntimeStatus::Sleeping]);
+    idleSleepCommand($project, $kept, AgentCommandStatus::Succeeded, ['completed_at' => now()->subMinutes(30)]);
+
+    return [$participant, $project->fresh()];
+}
+
+test('two wakes in two seats at once: the second waits on the class, then sees the first wake', function (): void {
+    capacityRunningSeat($this);
+    [$first, $firstProject] = capacitySleepingSeat($this);
+    [$second, $secondProject] = capacitySleepingSeat($this);
+    $wake = app(RequestProjectWakeAction::class);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => $wake->handle($firstProject, $first),
+        fn () => $wake->handle($secondProject, $second),
+    );
+
+    // The first wake is not complete (the project still sleeps), yet it holds its slot.
+    expect(lockTimeoutTable($blocked))->toBe('classrooms')
+        ->and($firstProject->fresh()->runtime_status)->toBe(RuntimeStatus::Sleeping)
+        ->and(fn () => $wake->handle($secondProject->fresh(), $second))->toThrow(ClassroomContainerLimitException::class)
+        ->and(AgentCommand::query()->where('type', AgentCommandType::WakeProject)->count())->toBe(1);
+});
+
+test('two wakes in one ordinary workspace at once: the second waits on the workspace, then sees the first wake', function (): void {
+    $owner = User::factory()->create();
+    $workspace = $owner->personalWorkspace()->firstOrFail();
+    $workspace->update(['limit_profile_id' => LimitProfile::factory()->create(['max_active_containers' => 1])->id]);
+    [$firstProject] = sleepingIdleProject($this->node, ['workspace_id' => $workspace->id], owner: $owner);
+    [$secondProject] = sleepingIdleProject($this->node, ['workspace_id' => $workspace->id], owner: $owner);
+    $wake = app(RequestProjectWakeAction::class);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => $wake->handle($firstProject, $owner),
+        fn () => $wake->handle($secondProject, $owner),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('workspaces')
+        ->and(fn () => $wake->handle($secondProject->fresh(), $owner))->toThrow(ProjectWakeLimitExceededException::class)
+        ->and(AgentCommand::query()->where('type', AgentCommandType::WakeProject)->count())->toBe(1);
 });
 
 // ─── Lock order against the other class paths ────────────────────────────────

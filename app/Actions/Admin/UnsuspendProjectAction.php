@@ -21,12 +21,13 @@ use App\Exceptions\Classroom\ClassroomContainerLimitException;
 use App\Exceptions\Runtime\ProjectWakeLimitExceededException;
 use App\Models\AgentCommand;
 use App\Models\AuditEvent;
+use App\Models\Classroom;
 use App\Models\Deployment;
 use App\Models\Project;
 use App\Models\ProjectControlRequest;
 use App\Models\User;
-use App\Services\Learn\ClassroomCapacity;
 use App\Services\Notification\UserNotifier;
+use App\Services\Runtime\ContainerSlotLock;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Runtime\ProjectWorkloadService;
 use Illuminate\Support\Facades\DB;
@@ -54,7 +55,7 @@ final class UnsuspendProjectAction
         private readonly PilotRuntimeLimitService $limits,
         private readonly CreateWakeProjectCommandAction $createWakeCommand,
         private readonly ValkeySuspensionLock $valkeyLocks,
-        private readonly ClassroomCapacity $classrooms,
+        private readonly ContainerSlotLock $slotLock,
     ) {}
 
     public function handle(
@@ -81,8 +82,8 @@ final class UnsuspendProjectAction
         ProjectControlData $data,
     ): ProjectControlResultData {
         return DB::transaction(function () use ($project, $user, $data): ProjectControlResultData {
-            // A class seat's class before the project, as a wake (ClassroomCapacity).
-            $this->classrooms->lockClassroomOfSeat($project->workspace);
+            // The workspace, then a class seat's class, before the project, as a wake (ContainerSlotLock).
+            $classroom = $this->slotLock->lock($project->workspace_id);
 
             /** @var Project $locked */
             $locked = Project::query()->lockForUpdate()->findOrFail($project->id);
@@ -123,7 +124,7 @@ final class UnsuspendProjectAction
 
             $locked->update(['status' => $hasSucceeded ? ProjectStatus::Active : ProjectStatus::Draft]);
 
-            [$wake, $wakeCommand] = $this->wake($locked, $user);
+            [$wake, $wakeCommand] = $this->wake($locked, $user, $classroom);
 
             $responseContext = [
                 'project_status' => $locked->status->value,
@@ -192,7 +193,7 @@ final class UnsuspendProjectAction
      *
      * @return array{UnsuspendWakeOutcome, AgentCommand|null}
      */
-    private function wake(Project $project, User $user): array
+    private function wake(Project $project, User $user, ?Classroom $classroom): array
     {
         // A project whose suspension sleep failed still runs or sleeps as it
         // did, and a sleeping one wakes on its own.
@@ -217,7 +218,7 @@ final class UnsuspendProjectAction
         }
 
         try {
-            $this->limits->checkWakeLimit($project, $deployment);
+            $this->limits->checkWakeLimit($project, $deployment, classroom: $classroom);
         } catch (ProjectWakeLimitExceededException|ClassroomContainerLimitException) {
             return [UnsuspendWakeOutcome::ContainerLimitReached, null];
         }

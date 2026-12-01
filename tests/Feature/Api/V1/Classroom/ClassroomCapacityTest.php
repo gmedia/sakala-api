@@ -25,6 +25,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Learn\ClassroomRules;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
@@ -304,6 +305,75 @@ test('a restart is never refused by the class limit: the project already holds i
     expect(AgentCommand::query()->where('type', AgentCommandType::RestartProject)->sole()->project_id)->toBe($running->id);
 });
 
+test('regression: a wake the node has not finished holds its class slot against a second wake', function (): void {
+    classLimitRunningSeats($this, 1);
+    [$first, $firstSeat] = classLimitSeat($this);
+    [$second, $secondSeat] = classLimitSeat($this);
+    $waking = classLimitSleepingProject($firstSeat, $first, $this->node);
+    $sleeping = classLimitSleepingProject($secondSeat, $second, $this->node);
+
+    $this->actingAs($first, 'web')->postJson("/api/v1/app/projects/{$waking->id}/wake")->assertStatus(202);
+
+    // The node has not answered: the project still reads `sleeping`.
+    expect($waking->fresh()->runtime_status)->toBe(RuntimeStatus::Sleeping);
+
+    $this->actingAs($second, 'web')->postJson("/api/v1/app/projects/{$sleeping->id}/wake")
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'CLASSROOM_CONTAINER_LIMIT')
+        ->assertJsonPath('in_use', 2);
+
+    expect(AgentCommand::query()->where('type', AgentCommandType::WakeProject)->count())->toBe(1);
+});
+
+test('regression: a wake the node has not finished holds its class slot against a deployment', function (): void {
+    classLimitRunningSeats($this, 1);
+    [$first, $firstSeat] = classLimitSeat($this);
+    $waking = classLimitSleepingProject($firstSeat, $first, $this->node);
+    [$other, $otherSeat] = classLimitSeat($this);
+    $project = classLimitProject($otherSeat, $other);
+
+    $this->actingAs($first, 'web')->postJson("/api/v1/app/projects/{$waking->id}/wake")->assertStatus(202);
+
+    classLimitDeploy($this, $other, $project)
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'CLASSROOM_CONTAINER_LIMIT')
+        ->assertJsonPath('in_use', 2);
+});
+
+test('a wake that failed, expired, or was cancelled gives its class slot back', function (AgentCommandStatus $ended): void {
+    classLimitRunningSeats($this, 1);
+    [$first, $firstSeat] = classLimitSeat($this);
+    [$second, $secondSeat] = classLimitSeat($this);
+    $waking = classLimitSleepingProject($firstSeat, $first, $this->node);
+    $sleeping = classLimitSleepingProject($secondSeat, $second, $this->node);
+    $this->actingAs($first, 'web')->postJson("/api/v1/app/projects/{$waking->id}/wake")->assertStatus(202);
+
+    AgentCommand::query()->where('type', AgentCommandType::WakeProject)->update(['status' => $ended]);
+
+    $this->actingAs($second, 'web')->postJson("/api/v1/app/projects/{$sleeping->id}/wake")->assertStatus(202);
+})->with([
+    'failed' => [AgentCommandStatus::Failed],
+    'expired' => [AgentCommandStatus::Expired],
+    'cancelled' => [AgentCommandStatus::Cancelled],
+]);
+
+test('a seat deployment looks its class up once: under the lock, not again for each check', function (): void {
+    [$owner, $seat] = classLimitSeat($this);
+    $project = classLimitProject($seat, $owner);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    classLimitDeploy($this, $owner, $project)->assertCreated();
+    $queries = collect(DB::getQueryLog())->pluck('query');
+    DB::disableQueryLog();
+
+    $classLookups = $queries->filter(fn (string $sql): bool => str_starts_with($sql, 'select "classroom_id" from "classroom_enrollments"'));
+    $classReads = $queries->filter(fn (string $sql): bool => str_starts_with($sql, 'select * from "classrooms"'));
+
+    expect($classLookups)->toHaveCount(1)
+        ->and($classReads)->toHaveCount(1);
+});
+
 // ─── Builds per hour ─────────────────────────────────────────────────────────
 
 test('the class counts the builds of every seat in the rolling hour and says when the next one fits', function (): void {
@@ -330,6 +400,7 @@ test('the class counts the builds of every seat in the rolling hour and says whe
 
     classLimitDeploy($this, $third, $project)
         ->assertStatus(429)
+        ->assertHeader('Retry-After', '1800')
         ->assertExactJson([
             'message' => 'Kelas ini sudah menjalankan 2 build dalam 60 menit terakhir, dan itu batas kelas. Coba deploy sekitar 30 menit lagi.',
             'code' => 'CLASSROOM_BUILD_LIMIT',

@@ -23,6 +23,7 @@ use App\Exceptions\Runtime\ProjectLimitExceededException;
 use App\Exceptions\Runtime\ProjectWakeLimitExceededException;
 use App\Exceptions\Runtime\ResourceLimitExceededException;
 use App\Exceptions\Runtime\WorkerContainerLimitExceededException;
+use App\Models\Classroom;
 use App\Models\Deployment;
 use App\Models\LimitProfile;
 use App\Models\ManagedBucket;
@@ -606,8 +607,8 @@ class PilotRuntimeLimitService
      * Check whether a project deployment can be triggered under the workspace's
      * limits, and for a class seat then under its class's running container
      * limit (ADR-026). The caller holds the workspace row lock, then the
-     * class row lock of a seat (ClassroomCapacity::lockClassroomOfSeat()),
-     * then the project row lock, inside a transaction.
+     * class row lock of a seat (ContainerSlotLock), then the project row
+     * lock, inside a transaction, and passes the class it locked.
      *
      * `$workerContainers` are the worker containers the new deployment runs
      * next to its replicas (ADR-022); they count against
@@ -619,7 +620,7 @@ class PilotRuntimeLimitService
      * @throws WorkerContainerLimitExceededException
      * @throws ClassroomContainerLimitException
      */
-    public function checkActiveDeploymentLimit(User $actor, Project $project, int $workerContainers = 0): void
+    public function checkActiveDeploymentLimit(User $actor, Project $project, int $workerContainers = 0, ?Classroom $classroom = null): void
     {
         if ($actor->isAdmin()) {
             return;
@@ -685,7 +686,7 @@ class PilotRuntimeLimitService
             throw new ActiveContainerLimitExceededException($limits->max_active_containers, $others + $held, $required, $workerContainers);
         }
 
-        $this->checkClassroomContainers($workspace, $project, $required, $held, $limits->idle_sleep_minutes, wake: false);
+        $this->checkClassroomContainers($workspace, $project, $required, $held, $limits->idle_sleep_minutes, wake: false, classroom: $classroom);
     }
 
     /**
@@ -708,7 +709,7 @@ class PilotRuntimeLimitService
      * @throws BuildRateLimitExceededException
      * @throws ClassroomBuildLimitException
      */
-    public function checkBuildRateLimit(User $actor, Project $project): void
+    public function checkBuildRateLimit(User $actor, Project $project, ?Classroom $classroom = null): void
     {
         if ($actor->isAdmin()) {
             return;
@@ -735,7 +736,7 @@ class PilotRuntimeLimitService
             }
         }
 
-        $classroom = $this->classrooms->classroomOfSeat($workspace);
+        $classroom = $this->classroomOf($workspace, $classroom);
         $classLimit = $classroom === null ? null : $this->classrooms->maxBuildsPerHour($classroom);
 
         if ($classroom === null || $classLimit === null) {
@@ -781,13 +782,14 @@ class PilotRuntimeLimitService
      * the limit is what keeps a node's slots shared. A class seat is then
      * checked against its class's running container limit (ADR-026); the
      * public wake ($exposeUsage false) answers that like the workspace limit,
-     * without counts. The caller holds the class row lock of a seat
-     * (ClassroomCapacity::lockClassroomOfSeat()), then the project row lock.
+     * without counts. The caller holds the workspace row lock, the class row
+     * lock of a seat (ContainerSlotLock), then the project row lock, and
+     * passes the class it locked.
      *
      * @throws ProjectWakeLimitExceededException
      * @throws ClassroomContainerLimitException
      */
-    public function checkWakeLimit(Project $project, Deployment $workload, bool $exposeUsage = true): void
+    public function checkWakeLimit(Project $project, Deployment $workload, bool $exposeUsage = true, ?Classroom $classroom = null): void
     {
         $workspace = $project->workspace;
 
@@ -812,7 +814,7 @@ class PilotRuntimeLimitService
             }
         }
 
-        $this->checkClassroomContainers($workspace, $project, $requested, 0, $limits->idle_sleep_minutes, wake: true, exposeUsage: $exposeUsage);
+        $this->checkClassroomContainers($workspace, $project, $requested, 0, $limits->idle_sleep_minutes, wake: true, exposeUsage: $exposeUsage, classroom: $classroom);
     }
 
     /**
@@ -832,8 +834,9 @@ class PilotRuntimeLimitService
         int $idleSleepMinutes,
         bool $wake,
         bool $exposeUsage = true,
+        ?Classroom $classroom = null,
     ): void {
-        $classroom = $this->classrooms->classroomOfSeat($workspace);
+        $classroom = $this->classroomOf($workspace, $classroom);
 
         if ($classroom === null) {
             return;
@@ -883,6 +886,20 @@ class PilotRuntimeLimitService
             current_valkey_memory_mb: ManagedValkey::reservedMbIn($workspace->id),
             current_custom_domains_count: ProjectDomain::countIn($workspace->id),
         );
+    }
+
+    /**
+     * The class of a class seat: the one the caller locked
+     * (ContainerSlotLock), else looked up, so a check never skips a seat
+     * whose caller passed nothing. Null for any other workspace.
+     */
+    private function classroomOf(Workspace $workspace, ?Classroom $locked): ?Classroom
+    {
+        if (! $workspace->isClassSeat()) {
+            return null;
+        }
+
+        return $locked ?? $this->classrooms->classroomOfSeat($workspace);
     }
 
     /** An unset or empty variable (`KEY=` in .env) means "use the fallback", never 0. */

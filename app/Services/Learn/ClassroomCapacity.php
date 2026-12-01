@@ -22,9 +22,9 @@ use Illuminate\Database\Eloquent\Builder;
  *
  * Lock order of every path that changes what a class runs: users, then
  * workspaces (the host, or the seat being deployed), then classrooms, then
- * limit_profiles, then projects. A deployment locks the seat
- * (FOR NO KEY UPDATE), then its class (lockClassroomOfSeat()), then the
- * project; a wake locks the class, then the project. The class row is taken
+ * limit_profiles, then projects. A deployment, a wake, and an unsuspend lock
+ * the workspace, then a seat's class (lockClassroomOfSeat()), then the
+ * project (ContainerSlotLock). The class row is taken
  * FOR NO KEY UPDATE: two seats of one class are counted one at a time, and a
  * row that only references the class (an enrollment, an assignment) is not
  * held up by a deployment.
@@ -55,7 +55,7 @@ final class ClassroomCapacity
     {
         $id = $this->classroomIdOfSeat($workspace);
 
-        return $id === null ? null : Classroom::query()->whereKey($id)->lock(RowLock::NO_KEY_UPDATE)->first();
+        return $id === null ? null : Classroom::query()->with('host.limitProfile')->whereKey($id)->lock(RowLock::NO_KEY_UPDATE)->first();
     }
 
     /** Running containers all seats of the class may hold together. */
