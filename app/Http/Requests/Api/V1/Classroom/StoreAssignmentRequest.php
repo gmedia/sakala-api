@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Api\V1\Classroom;
 
 use App\Data\Learn\AssignmentSettingsData;
+use App\Exceptions\Classroom\ClassroomArchivedException;
 use App\Models\Classroom;
 use App\Rules\AssignmentCheckPathRule;
 use App\Rules\GithubRepositoryUrl;
@@ -22,11 +23,14 @@ class StoreAssignmentRequest extends FormRequest
     /** Control characters other than tab, line feed, and carriage return. */
     protected const DESCRIPTION_FORBIDDEN = '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/';
 
+    /** @throws ClassroomArchivedException */
     public function authorize(): bool
     {
         $classroom = $this->classroom();
 
-        return $classroom !== null && $this->user()?->can('update', $classroom) === true;
+        return $classroom !== null
+            && $this->user()?->can('update', $classroom) === true
+            && $this->refuseEndedClass($classroom);
     }
 
     /** @return array<string, ValidationRule|array<mixed>|string> */
@@ -107,6 +111,24 @@ class StoreAssignmentRequest extends FormRequest
         $classroom = $this->route('classroom');
 
         return $classroom instanceof Classroom ? $classroom : null;
+    }
+
+    /**
+     * An ended class answers CLASSROOM_ARCHIVED before validation, for its
+     * teachers only (after the policy): `due_at` must not be after the
+     * class's end, so validating first would turn every request to an ended
+     * class into `422 errors.due_at`. The action decides again under the
+     * class row lock.
+     *
+     * @throws ClassroomArchivedException
+     */
+    protected function refuseEndedClass(Classroom $classroom): bool
+    {
+        if (! $classroom->acceptsParticipants()) {
+            throw new ClassroomArchivedException;
+        }
+
+        return true;
     }
 
     /** The class's end, for `due_at`. */

@@ -18,6 +18,7 @@ use App\Services\Learn\AssignmentProgress;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 
 // The status of each participant, worked out when read, and the summary for
 // staff (ADR-026, design section 6).
@@ -158,7 +159,14 @@ test('each participant row shows name, student number, status, URL, deployment, 
             'late' => false,
             'last_check' => null,
         ])
-        ->and($row['progress']['project'])->toBe(['id' => $project->id, 'name' => $project->name, 'public_url' => $project->publicUrl(), 'runtime_status' => 'running'])
+        ->and($row['progress']['project'])->toBe([
+            'id' => $project->id,
+            'name' => $project->name,
+            'public_url' => $project->publicUrl(),
+            'runtime_status' => 'running',
+            'repository_url' => $project->repository_url,
+            'branch' => $project->branch,
+        ])
         ->and($row['progress']['latest_deployment'])->toMatchArray(['id' => $failed->id, 'sequence' => 2, 'status' => 'failed', 'commit_sha' => $failed->commit_sha]);
 
     $json = json_encode($row, JSON_THROW_ON_ERROR);
@@ -244,4 +252,111 @@ test('a participant\'s own list costs the same number of queries for 1 or 4 assi
     }
 
     expect($count())->toBe($one);
+});
+
+test('regression: the progress project carries its repository and branch, and nothing else of the project', function (): void {
+    [$student, $project] = progressParticipant($this, 'Ani');
+    $project->update([
+        'repository_url' => 'https://github.com/ani/profil',
+        'branch' => 'tugas-1',
+        'build_command' => 'npm run build -- --token=rahasia',
+        'start_command' => 'node server.js',
+    ]);
+    $project->environmentVariables()->create(['key' => 'API_SECRET', 'encrypted_value' => 'rahasia-sekali', 'is_secret' => true]);
+    learnDeployment($project, DeploymentStatus::Succeeded, 1);
+
+    $staffRow = $this->actingAs($this->teacher, 'web')->getJson("/api/v1/app/assignments/{$this->assignment->id}/participants")->assertOk()->json('data.0.progress.project');
+    $own = $this->actingAs($student, 'web')->getJson("/api/v1/app/assignments/{$this->assignment->id}/submission")->assertOk()->json('data.project');
+
+    foreach ([$staffRow, $own] as $shown) {
+        expect($shown)->toBe([
+            'id' => $project->id,
+            'name' => $project->name,
+            'public_url' => $project->publicUrl(),
+            'runtime_status' => 'running',
+            'repository_url' => 'https://github.com/ani/profil',
+            'branch' => 'tugas-1',
+        ]);
+        expect(json_encode($shown, JSON_THROW_ON_ERROR))->not->toContain('rahasia');
+    }
+});
+
+test('staff read one participant\'s row, the same as in the list', function (): void {
+    [$student, $project, $submission] = progressParticipant($this, 'Ani');
+    $deployment = learnDeployment($project, DeploymentStatus::Succeeded, 1);
+    recordCheck($submission, $deployment, AssignmentCheckResult::Passed, 200);
+    progressParticipant($this, 'Budi', link: false);
+    $enrollment = ClassroomEnrollment::query()->whereKey($submission->enrollment_id)->sole();
+    $url = "/api/v1/app/assignments/{$this->assignment->id}/participants";
+
+    foreach ([$this->teacher, $this->mentor] as $staff) {
+        $listed = collect($this->actingAs($staff, 'web')->getJson($url)->assertOk()->json('data'))->firstWhere('enrollment_id', $enrollment->id);
+
+        $this->actingAs($staff, 'web')->getJson("{$url}/{$enrollment->id}")
+            ->assertOk()
+            ->assertExactJson(['data' => $listed])
+            ->assertJsonPath('data.account.name', 'Ani')
+            ->assertJsonPath('data.student_number', 'NIM-'.$student->id)
+            ->assertJsonPath('data.progress.status', 'healthy');
+    }
+
+    // Not started yet: the same row with nulls.
+    $budi = ClassroomEnrollment::query()->whereHas('user', fn ($user) => $user->where('name', 'Budi'))->sole();
+    $this->actingAs($this->teacher, 'web')->getJson("{$url}/{$budi->id}")
+        ->assertOk()
+        ->assertJsonPath('data.progress.status', 'not_started')
+        ->assertJsonPath('data.progress.project', null);
+});
+
+test('one participant\'s row is for this class\'s staff only; other enrollments are the generic 404', function (): void {
+    [$student, , $submission] = progressParticipant($this, 'Ani');
+    [$other] = progressParticipant($this, 'Budi', link: false);
+    $enrollmentId = $submission->enrollment_id;
+    $url = "/api/v1/app/assignments/{$this->assignment->id}/participants";
+
+    // The participant themself, another participant, a non-staff host owner, an outsider.
+    $hostOwner = User::factory()->create();
+    addWorkspaceMember($this->host, $hostOwner, WorkspaceRole::Owner);
+
+    foreach ([$student, $other, $hostOwner, User::factory()->create()] as $user) {
+        $this->actingAs($user, 'web')->getJson("{$url}/{$enrollmentId}")->assertForbidden();
+    }
+
+    // Staff of class B on the same host: refused on class A's assignment, and
+    // class B's enrollment is not found through class A's assignment.
+    $otherTeacher = User::factory()->create();
+    addWorkspaceMember($this->host, $otherTeacher, WorkspaceRole::Member);
+    $classB = learnClassroom($otherTeacher, $this->host, ['name' => 'Kelas B']);
+    $assignmentB = learnAssignment($otherTeacher, $classB);
+    $seatB = learnJoin(User::factory()->create(), learnJoinToken($otherTeacher, $classB));
+    $enrollmentB = ClassroomEnrollment::query()->where('seat_workspace_id', $seatB->id)->sole();
+
+    $this->actingAs($otherTeacher, 'web')->getJson("{$url}/{$enrollmentId}")->assertForbidden();
+    $this->actingAs($otherTeacher, 'web')->getJson("/api/v1/app/assignments/{$assignmentB->id}/participants/{$enrollmentId}")
+        ->assertNotFound()->assertJsonPath('message', 'Data tidak ditemukan.')->assertJsonMissingPath('code');
+    $this->actingAs($this->teacher, 'web')->getJson("{$url}/{$enrollmentB->id}")
+        ->assertNotFound()->assertJsonPath('message', 'Data tidak ditemukan.')->assertJsonMissingPath('code');
+
+    // An invitation of this class, an unknown ID, and a malformed ID.
+    learnInvite($this->teacher, $this->classroom, "nama,email,nim\nCitra,citra@example.test,C1\n");
+    $invitation = ClassroomEnrollment::query()->where('invited_email', 'citra@example.test')->sole();
+
+    foreach ([$invitation->id, (string) Str::uuid7()] as $id) {
+        $this->actingAs($this->teacher, 'web')->getJson("{$url}/{$id}")
+            ->assertNotFound()->assertJsonPath('message', 'Data tidak ditemukan.')->assertJsonMissingPath('code');
+    }
+
+    $this->actingAs($this->teacher, 'web')->getJson("{$url}/bukan-uuid")->assertNotFound();
+});
+
+test('the OpenAPI document gives the single participant row and the progress project repository', function (): void {
+    config()->set('scramble.enabled', true);
+    $document = $this->getJson('/docs/api.json')->assertOk()->json();
+    $show = $document['paths']['/v1/app/assignments/{assignment}/participants/{enrollment}']['get'];
+    $project = $document['components']['schemas']['AssignmentProgressResource']['properties']['project'];
+
+    expect($show['responses'][200]['content']['application/json']['schema']['properties']['data']['$ref'])
+        ->toBe('#/components/schemas/AssignmentParticipantResource')
+        ->and(array_keys($project['properties']))->toBe(['id', 'name', 'public_url', 'runtime_status', 'repository_url', 'branch'])
+        ->and($project['required'])->toBe(['id', 'name', 'public_url', 'runtime_status', 'repository_url', 'branch']);
 });

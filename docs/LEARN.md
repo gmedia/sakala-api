@@ -79,6 +79,22 @@ Aturan ini sengaja memilih menolak, bukan menunjuk pengganti otomatis (misalnya 
 
 Ruang peserta adalah workspace biasa dengan `type = class_seat`. Ia muncul di `GET app/workspaces` milik peserta (peran `owner`) dan milik staf (peran `viewer`); Console menyembunyikan ruang yang perannya `viewer` dari pemilih workspace pengajar.
 
+### Menemukan kelas dari ruang peserta
+
+`WorkspaceResource` (`GET app/workspaces`, `GET app/workspaces/{workspace}`, dan jawaban workspace lainnya) punya field `classroom`, **selalu ada**:
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `classroom` | object atau null | Untuk `type = class_seat`: kelas pemilik ruang itu. `null` untuk `personal` dan `team`, termasuk tim host kelas. |
+| `classroom.id` | string UUID | ID kelas. Peserta membuka `GET app/classrooms/{id}/me/assignments`; staf membuka halaman kelas. |
+| `classroom.name` | string | Nama kelas saat ini. Jangan menebaknya dari nama ruang (`<kelas> · Kursi <n>`), yang terpotong di 100 karakter dan tidak ikut berubah saat kelas diganti namanya. |
+| `classroom.status` | `ClassroomStatus`: `active` \| `archived` \| `purged` | Status kelas; sekarang selalu `active` sampai penyapu akhir kelas ada. |
+| `classroom.ends_at` | string ISO 8601 | Akhir kelas. Setelah lewat, semua penulisan peserta dan pengajar dijawab `409 CLASSROOM_ARCHIVED`, jadi Console bisa menonaktifkan tombolnya lebih dulu. |
+
+Resource ini hanya dikirim ke anggota workspace itu: peserta pemiliknya dan staf kelas sebagai `viewer`. Peserta lain, staf kelas lain, dan pemilik host yang bukan staf mendapat `403` di `GET app/workspaces/{workspace}` dan tidak melihat ruangnya di daftar, jadi tidak pernah menerima field ini. Daftar workspace memuat kelas semua ruang peserta dengan satu query (relasi `Workspace::seatClassroom()` lewat `classroom_enrollments.seat_workspace_id`), dan tanpa query tambahan bila tidak ada ruang peserta; jumlah query daftar sama untuk 1 atau banyak ruang (`ClassroomDiscoveryTest`).
+
+Tidak ada `GET app/me/classrooms`. Daftar kelas peserta adalah ruang di `GET app/workspaces` dengan `type = class_seat` dan `role = owner`, beserta `classroom`-nya; Console sudah memuat daftar itu di setiap halaman, jadi menu "Kelas" bekerja di browser mana pun tanpa menyimpan apa pun di browser. Satu sumber untuk kursi dan kelas juga menghindari dua daftar yang bisa berbeda.
+
 - Nama: `<nama kelas> · Kursi <n>`, dengan `n` urutan bergabung di kelas itu, paling panjang 100 karakter. Nama dan username peserta tidak dipakai, karena nama workspace tampil di halaman proyek, email, dan audit. Slug dibuat dari nama itu.
 - Anggota: peserta sebagai `owner`, staf yang sah sebagai `viewer`. Pengajar yang bergabung ke kelasnya sendiri sebagai peserta tetap `owner` ruangnya.
 - Tidak menghitung jatah tim peserta (`SAKALA_MAX_OWNED_TEAMS_PER_USER` hanya menghitung `team`).
@@ -319,7 +335,7 @@ Apakah akun ini bisa bergabung (email belum terverifikasi, sudah bergabung, kela
 | `CLASSROOM_FULL` | `422` | Peserta aktif ditambah undangan hidup sudah `limit` (bergabung lewat tautan, kirim ulang undangan kedaluwarsa), atau baris siap sebuah impor tidak muat. Dihitung di bawah row lock kelas, jadi dua permintaan tidak bisa sama-sama mengambil tempat terakhir. `code` sama di semua jalur; `message` menyapa pemanggilnya: saat bergabung "Kelas ini sudah penuh. Hubungi pengajarmu.", saat impor dan kirim ulang kalimat untuk pengajar (kurangi baris, cabut undangan yang tidak dipakai, atau minta admin Sakala menaikkan batas peserta kelas). | `limit` (integer) |
 | `CLASSROOM_ARCHIVED` | `409` | Kelas tidak `active` atau `ends_at` sudah lewat: bergabung, membaca tautan publik, membuat tautan, menambah, mengubah, dan mengurutkan penugasan, menautkan proyek, dan mengumpulkan ditolak. | – |
 | `CLASSROOM_INVITE_INVALID` | `404` | Token salah, sudah diganti, dicabut, atau kedaluwarsa. Jawabannya sama untuk semua kasus, jadi mencoba token tidak memberi tahu token mana yang pernah ada. | – |
-| `CLASSROOM_ALREADY_JOINED` | `409` | Akun sudah peserta aktif kelas itu. | `seat_workspace_id` (string UUID atau null) |
+| `CLASSROOM_ALREADY_JOINED` | `409` | Akun sudah peserta aktif kelas itu. Console membuka kelas (`classroom_id`) atau ruangnya (`seat_workspace_id`); nama kelas sudah ada dari `GET public/classroom-invites/{token}`. | `classroom_id` (string UUID, selalu ada), `seat_workspace_id` (string UUID atau null; `null` hanya bila dua permintaan bergabung bersamaan dan index unik yang menolak) |
 | `CLASSROOM_JOIN_LINK_MISSING` | `404` | Kelas tidak punya tautan yang berlaku untuk disalin ulang. | – |
 | `CLASSROOM_NOT_EMPTY` | `409` | Menghapus kelas yang masih punya peserta aktif. Dihitung di bawah row lock kelas. | `participants` (integer) |
 | `CLASSROOM_LAST_TEACHER` | `409` | Perubahan akan membuat kelas tanpa pengajar ([Kelas selalu punya pengajar](#kelas-selalu-punya-pengajar)). | `classroom_ids` (array of string UUID) |
@@ -357,6 +373,7 @@ Semua di bawah `/api/v1`, di balik `SAKALA_LEARN_ENABLED` (mati: `404`), dengan 
 | `DELETE` | `app/assignments/{assignment}` | pengajar, juga setelah kelas selesai | – | `204`; submission dan cek ikut terhapus, proyek peserta tetap | – |
 | `GET` | `app/assignments/{assignment}/summary` | pengajar, mentor | – | `200` `AssignmentSummaryResource` | – |
 | `GET` | `app/assignments/{assignment}/participants` | pengajar, mentor | query `status`, `page`, `per_page` | `200` halaman `AssignmentParticipantResource` | – |
+| `GET` | `app/assignments/{assignment}/participants/{enrollment}` | pengajar, mentor | – | `200` `AssignmentParticipantResource`, baris yang sama seperti di daftar | – |
 | `GET` | `app/assignments/{assignment}/participants/{enrollment}/checks` | pengajar, mentor | – | `200` daftar `AssignmentCheckResource`, terbaru dulu | – |
 | `POST` | `app/assignments/{assignment}/checks` | pengajar, mentor | `enrollment_id` (opsional) | `202` daftar `AssignmentCheckRequestResource` | `429 ASSIGNMENT_CHECK_RATE_LIMITED` |
 | `GET` | `app/classrooms/{classroom}/me/assignments` | peserta | – | `200` daftar `ParticipantAssignmentResource`, menurut `position` | – |
@@ -365,7 +382,9 @@ Semua di bawah `/api/v1`, di balik `SAKALA_LEARN_ENABLED` (mati: `404`), dengan 
 | `POST` | `app/assignments/{assignment}/submission` | peserta | – | `200` `AssignmentProgressResource` | `409 ASSIGNMENT_PROJECT_MISSING`, `409 ASSIGNMENT_PAST_DUE`, `409 ASSIGNMENT_NOTHING_DEPLOYED`, `409 CLASSROOM_ARCHIVED` |
 | `GET` | `app/assignments/{assignment}/submission/checks` | peserta | – | `200` daftar `AssignmentCheckResource` miliknya, terbaru dulu | – |
 
-`{enrollment}` di `participants/{enrollment}/checks` dan `enrollment_id` di `POST .../checks` dicari di kelas penugasan itu; ID dari kelas lain (atau yang tidak aktif, untuk `POST .../checks`) menjadi `404` generik. Kelas dianggap selesai saat `ends_at` lewat, seperti di atas: membaca tetap terbuka, menulis ditolak `CLASSROOM_ARCHIVED` kecuali menghapus penugasan.
+`{enrollment}` di `participants/{enrollment}`, `participants/{enrollment}/checks`, dan `enrollment_id` di `POST .../checks` dicari di kelas penugasan itu; ID dari kelas lain menjadi `404` generik. `participants/{enrollment}` dan `POST .../checks` juga menjawab `404` untuk keanggotaan yang tidak aktif (undangan, `ended`), sama dengan isi daftar peserta. Kelas dianggap selesai saat `ends_at` lewat, seperti di atas: membaca tetap terbuka, menulis ditolak `CLASSROOM_ARCHIVED` kecuali menghapus penugasan.
+
+Di `POST app/classrooms/{classroom}/assignments` dan `PATCH app/assignments/{assignment}`, kelas yang sudah selesai menjawab `409 CLASSROOM_ARCHIVED` **sebelum validasi body**, setelah otorisasi: pengajar kelas itu menerima `409`, siapa pun yang lain tetap `403`. Tanpa urutan ini setiap `due_at` untuk kelas yang selesai jatuh setelah `ends_at` dan jawabannya menjadi `422 errors.due_at`. Action-nya memeriksa lagi di bawah row lock kelas.
 
 ### Body penugasan
 
@@ -493,7 +512,7 @@ Posisi satu peserta pada satu penugasan. Untuk peserta lewat `GET .../submission
 | `status` | `not_started` \| `in_progress` \| `failed` \| `unchecked` \| `unhealthy` \| `healthy` | [Status turunan](#status-turunan). |
 | `failure_category` | `DeploymentFailureCategory` atau null | Hanya untuk `failed`: `checkout`, `build`, `release`, `start`, `health`, `route`, `timeout`, `resource`, `node`, `scheduling`, `unknown`. |
 | `submission_id` | string UUID atau null | `null` sebelum ada proyek tertaut. |
-| `project` | object atau null | `id`, `name`, `public_url` (alamat yang dibuka orang), `runtime_status` (`RuntimeStatus`, misalnya `running` atau `sleeping`). `null` tanpa proyek tertaut atau bila proyeknya dihapus. |
+| `project` | object atau null | `id`, `name`, `public_url` (alamat yang dibuka orang), `runtime_status` (`RuntimeStatus`, misalnya `running` atau `sleeping`), `repository_url` (string, `https://github.com/owner/repo`, tidak pernah memuat credential) dan `branch` (string): repository dan branch yang di-deploy, sama seperti `ProjectResource` yang sudah terbuka untuk semua anggota ruang peserta. Semua field ini selalu ada bila `project` bukan `null`. Tidak ada variabel, perintah build atau start, atau hasil inspeksi. `null` tanpa proyek tertaut atau bila proyeknya dihapus. |
 | `check_url` | string atau null | URL persis yang diminta cek. |
 | `latest_deployment` | object atau null | Deployment terbaru yang tidak dibatalkan: `id`, `sequence` (integer), `status` (`DeploymentStatus`), `commit_sha` (string atau null), `created_at` dan `finished_at` (ISO 8601 atau null). Waktu deployment terakhir untuk ringkasan. |
 | `running_commit_sha` | string atau null | Commit deployment aktif yang sedang melayani proyek. |
@@ -529,7 +548,7 @@ Posisi satu peserta pada satu penugasan. Untuk peserta lewat `GET .../submission
 
 ### `AssignmentParticipantResource`
 
-Satu peserta aktif di daftar staf, urut waktu bergabung. Halaman standar Laravel (`data`, `links`, `meta`), `per_page` 1 sampai 100, default 25; query `status` menyaring satu status turunan.
+Satu peserta aktif di daftar staf, urut waktu bergabung. Halaman standar Laravel (`data`, `links`, `meta`), `per_page` 1 sampai 100, default 25; query `status` menyaring satu status turunan. `GET .../participants/{enrollment}` memberi satu baris yang sama dalam `data`, untuk memperbarui satu baris atau membuka halaman peserta langsung.
 
 | Field | Tipe | Arti |
 | --- | --- | --- |

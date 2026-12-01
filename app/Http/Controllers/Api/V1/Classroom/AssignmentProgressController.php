@@ -21,6 +21,7 @@ use App\Models\ClassroomEnrollment;
 use App\Models\User;
 use App\Services\Learn\AssignmentProgress;
 use App\Services\Learn\AssignmentRules;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -71,6 +72,23 @@ final class AssignmentProgressController extends Controller
         );
 
         return AssignmentParticipantResource::collection($page);
+    }
+
+    /**
+     * One active participant with their progress, the same row as in the list, for refreshing one row or opening a
+     * participant's page directly. `{enrollment}` must be an active participant of the assignment's class; any
+     * other ID is the generic 404.
+     *
+     * @scramble-return AssignmentParticipantResource
+     */
+    public function participant(Assignment $assignment, string $enrollment, AssignmentProgress $progress): AssignmentParticipantResource
+    {
+        Gate::authorize('viewProgress', $assignment);
+
+        $row = $progress->participantOf($assignment, $enrollment) ?? throw (new ModelNotFoundException)->setModel(ClassroomEnrollment::class, [$enrollment]);
+        $row->enrollment->setRelation('classroom', $assignment->classroom);
+
+        return new AssignmentParticipantResource($row);
     }
 
     /**

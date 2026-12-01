@@ -37,15 +37,19 @@ final class AssignmentProgressResource extends JsonResource
             'submission_id' => $submission?->id,
             /**
              * The linked project; null when none is linked or it was deleted. `public_url` is the address people
-             * open; `runtime_status` is the project's runtime status (for example `running` or `sleeping`).
+             * open; `runtime_status` is the project's runtime status (for example `running` or `sleeping`);
+             * `repository_url` (`https://github.com/owner/repo`, never with credentials) and `branch` are the
+             * repository and branch it deploys, as `ProjectResource` shows them to every member of the seat.
              *
-             * @var array{id: string, name: string, public_url: string, runtime_status: RuntimeStatus}|null
+             * @var array{id: string, name: string, public_url: string, runtime_status: RuntimeStatus, repository_url: string, branch: string}|null
              */
             'project' => $project === null ? null : [
                 'id' => $project->id,
                 'name' => $project->name,
                 'public_url' => $project->publicUrl(),
                 'runtime_status' => $project->runtime_status,
+                'repository_url' => $project->repository_url,
+                'branch' => $project->branch,
             ],
             /** The exact URL a check requests: the project's platform address plus `check_path`. Null without a project. */
             'check_url' => $progress->checkUrl,

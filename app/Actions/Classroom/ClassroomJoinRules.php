@@ -43,7 +43,7 @@ final class ClassroomJoinRules
         $existing = $this->activeEnrollmentOf($user, $classroom);
 
         if ($existing !== null) {
-            return new ClassroomAlreadyJoinedException($existing->seat_workspace_id);
+            return new ClassroomAlreadyJoinedException($classroom->id, $existing->seat_workspace_id);
         }
 
         if ($holdsPlace) {

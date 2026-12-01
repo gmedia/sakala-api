@@ -910,7 +910,7 @@ Ruang peserta (`type = class_seat`, ADR-026) dibuat saat seseorang bergabung ke 
 | `POST /api/v1/app/workspace-invitations/{invitation}/accept` | Penerima | `WorkspaceResource` dengan peran barunya. Body `token` opsional. |
 | `POST /api/v1/app/workspace-invitations/{invitation}/decline` | Penerima | `204`. Body `token` opsional. |
 
-`WorkspaceResource` berisi `id`, `name`, `slug`, `type`, `role` (peran pemanggil), `limit_profile` (`id`, `name`, atau `null` untuk default tipenya), `default_region` (region yang dipakai proyek dan database workspace ini bila tidak memilih sendiri, dari profil batas; `null` berarti region mana pun, termasuk untuk workspace tanpa profil), `projects_count`, `active_deployments_count`, dan `created_at`. Semua anggota, termasuk viewer, menerimanya.
+`WorkspaceResource` berisi `id`, `name`, `slug`, `type`, `role` (peran pemanggil), `limit_profile` (`id`, `name`, atau `null` untuk default tipenya), `default_region` (region yang dipakai proyek dan database workspace ini bila tidak memilih sendiri, dari profil batas; `null` berarti region mana pun, termasuk untuk workspace tanpa profil), `projects_count`, `active_deployments_count`, `classroom` (selalu ada: untuk ruang peserta `class_seat` kelasnya, `id`, `name`, `status`, `ends_at`; `null` untuk tipe lain, lihat [Menemukan kelas dari ruang peserta](LEARN.md#menemukan-kelas-dari-ruang-peserta)), dan `created_at`. Semua anggota, termasuk viewer, menerimanya.
 
 ### Membuat Tim
 

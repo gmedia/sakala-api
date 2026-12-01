@@ -19,6 +19,7 @@ use App\Models\ClassroomEnrollment;
 use App\Models\Deployment;
 use App\Services\Deployment\DeploymentFailureClassifier;
 use App\Support\Learn\AssignmentCheckUrl;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use LogicException;
@@ -43,8 +44,8 @@ use LogicException;
  */
 final class AssignmentProgress
 {
-    /** Columns of a project the progress shows. */
-    private const PROJECT_COLUMNS = ['id', 'workspace_id', 'name', 'slug', 'default_domain', 'status', 'runtime_status', 'active_deployment_id'];
+    /** Columns of a project the progress shows: never an environment value, a command, or an inspection result. */
+    private const PROJECT_COLUMNS = ['id', 'workspace_id', 'name', 'slug', 'repository_url', 'branch', 'default_domain', 'status', 'runtime_status', 'active_deployment_id'];
 
     private const DEPLOYMENT_COLUMNS = ['id', 'project_id', 'sequence', 'status', 'commit_sha', 'failure_code', 'created_at', 'finished_at'];
 
@@ -101,14 +102,46 @@ final class AssignmentProgress
      */
     public function participantsOf(Assignment $assignment): array
     {
-        $enrollments = ClassroomEnrollment::query()
-            ->where('classroom_id', $assignment->classroom_id)
-            ->where('status', ClassroomEnrollmentStatus::Active)
-            ->with('user:id,name,username')
+        $enrollments = $this->participantsQuery($assignment)
             ->orderBy('joined_at')
             ->orderBy('id')
             ->get();
 
+        return $this->rowsFor($assignment, $enrollments);
+    }
+
+    /**
+     * One active participant of the assignment's class with their progress,
+     * the same row participantsOf() gives; null when the enrollment is not an
+     * active participant of that class.
+     */
+    public function participantOf(Assignment $assignment, string $enrollmentId): ?AssignmentParticipantRowData
+    {
+        $enrollments = $this->participantsQuery($assignment)->whereKey($enrollmentId)->get();
+
+        return $this->rowsFor($assignment, $enrollments)[0] ?? null;
+    }
+
+    /**
+     * Active participants of the assignment's class, with the account fields
+     * their row shows.
+     *
+     * @return Builder<ClassroomEnrollment>
+     */
+    private function participantsQuery(Assignment $assignment): Builder
+    {
+        return ClassroomEnrollment::query()
+            ->where('classroom_id', $assignment->classroom_id)
+            ->where('status', ClassroomEnrollmentStatus::Active)
+            ->with('user:id,name,username');
+    }
+
+    /**
+     * @param  Collection<int, ClassroomEnrollment>  $enrollments
+     * @return list<AssignmentParticipantRowData>
+     */
+    private function rowsFor(Assignment $assignment, Collection $enrollments): array
+    {
         $submissions = AssignmentSubmission::query()
             ->where('assignment_id', $assignment->id)
             ->whereIn('enrollment_id', $enrollments->modelKeys())

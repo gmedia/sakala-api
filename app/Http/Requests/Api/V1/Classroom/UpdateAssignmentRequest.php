@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Api\V1\Classroom;
 
+use App\Exceptions\Classroom\ClassroomArchivedException;
 use App\Models\Assignment;
 use App\Models\Classroom;
 use App\Services\Learn\AssignmentRules;
@@ -11,11 +12,16 @@ use Illuminate\Contracts\Validation\ValidationRule;
 
 final class UpdateAssignmentRequest extends StoreAssignmentRequest
 {
+    /** @throws ClassroomArchivedException */
     public function authorize(): bool
     {
         $assignment = $this->assignment();
+        $classroom = $assignment?->classroom;
 
-        return $assignment !== null && $this->user()?->can('update', $assignment) === true;
+        return $assignment !== null
+            && $this->user()?->can('update', $assignment) === true
+            && $classroom !== null
+            && $this->refuseEndedClass($classroom);
     }
 
     /** @return array<string, ValidationRule|array<mixed>|string> */
