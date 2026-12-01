@@ -299,6 +299,95 @@ test('a teacher ends the class early: archived now, purge counted from now, part
     expect(learnSweep()->archived)->toBe(0)->and(classroomSleepCommands($this->project))->toBe(1);
 });
 
+test('an admin ending a class takes the teacher\'s path: archived, projects asleep, participants told, and marked', function (): void {
+    $admin = adminApiAdmin();
+    $this->travelTo($this->endsAt->subDays(20));
+
+    $this->actingAs($admin, 'web')
+        ->postJson("/api/v1/admin/classrooms/{$this->classroom->id}/end", ['reason' => 'Pengajar tidak bisa dihubungi'])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'archived')
+        ->assertJsonPath('data.ends_at', now()->toAtomString())
+        ->assertJsonPath('data.ended_by_admin_at', now()->toAtomString());
+
+    $this->classroom->refresh();
+
+    expect($this->classroom->archived_at?->toAtomString())->toBe(now()->toAtomString())
+        ->and($this->classroom->purge_at?->toAtomString())->toBe(now()->addDays(30)->toAtomString())
+        ->and(classroomSleepCommands($this->project))->toBe(1)
+        ->and(lifecycleNotices($this->participant, ClassroomNotice::Ended))->toBe(1)
+        ->and(AuditEvent::query()->where('action', 'classroom.archived')->sole()->actor_id)->toBe((string) $admin->id)
+        ->and(AuditEvent::query()->where('action', 'classroom.admin_ended')->sole()->metadata)->toMatchArray(['already_ended' => false]);
+
+    // A deploy from the seat is refused like after any end.
+    expect(fn () => app(CreateDeploymentAction::class)->handle($this->project, $this->participant, new CreateDeploymentData(branch: 'main', commit_sha: str_repeat('e', 40))))
+        ->toThrow(ClassroomArchivedException::class);
+
+    // The sweep at the old date has nothing left to do; a retried request changes nothing.
+    $this->actingAs($admin, 'web')->postJson("/api/v1/admin/classrooms/{$this->classroom->id}/end", ['reason' => 'Lagi'])->assertOk();
+    $this->travelTo($this->endsAt->addMinute());
+
+    expect(learnSweep()->archived)->toBe(0)
+        ->and(classroomSleepCommands($this->project))->toBe(1)
+        ->and(AuditEvent::query()->where('action', 'classroom.admin_ended')->count())->toBe(1);
+});
+
+test('an admin ending a class past ends_at that the sweep has not archived yet archives it at its own end', function (): void {
+    $this->travelTo($this->endsAt->addMinutes(10));
+
+    $this->actingAs(adminApiAdmin(), 'web')
+        ->postJson("/api/v1/admin/classrooms/{$this->classroom->id}/end", ['reason' => 'Tutup'])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'archived')
+        ->assertJsonPath('data.ends_at', $this->endsAt->toAtomString());
+
+    expect($this->classroom->refresh()->purge_at?->toAtomString())->toBe($this->endsAt->addDays(30)->toAtomString())
+        ->and(AuditEvent::query()->where('action', 'classroom.archived')->sole()->metadata)->toMatchArray(['early' => false])
+        ->and(AuditEvent::query()->where('action', 'classroom.admin_ended')->sole()->metadata)->toMatchArray(['already_ended' => true]);
+});
+
+test('an admin reopening a class uses the teacher\'s reopen rules: back to active, then final once the purge starts', function (): void {
+    $admin = adminApiAdmin();
+    $this->travelTo($this->endsAt->subDays(20));
+    $this->actingAs($admin, 'web')->postJson("/api/v1/admin/classrooms/{$this->classroom->id}/end", ['reason' => 'Tutup'])->assertOk();
+
+    $this->postJson("/api/v1/admin/classrooms/{$this->classroom->id}/reopen", ['ends_at' => $this->endsAt->toAtomString(), 'reason' => 'Salah kelas'])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'active')
+        ->assertJsonPath('data.ended_by_admin_at', null)
+        ->assertJsonPath('data.has_ended', false);
+
+    $this->classroom->refresh();
+
+    expect($this->classroom->archived_at)->toBeNull()
+        ->and($this->classroom->purge_at)->toBeNull()
+        ->and(AuditEvent::query()->where('action', 'classroom.admin_reopened')->sole()->metadata)->toMatchArray(['was_ended_by_admin' => true, 'was_archived' => true]);
+
+    // The sweep ends it again at the date the admin chose.
+    $this->travelTo($this->endsAt->addMinute());
+    expect(learnSweep()->archived)->toBe(1);
+
+    // Past purge_at the dates are final, for an admin too.
+    $this->travelTo($this->endsAt->addDays(30)->addMinute());
+    // Held at the purge (emergency switch), so the class stays archived past purge_at.
+    config(['sakala.learn.purge_paused' => true]);
+    learnSweep();
+
+    $this->actingAs($admin, 'web')
+        ->postJson("/api/v1/admin/classrooms/{$this->classroom->id}/reopen", ['ends_at' => $this->endsAt->addDays(60)->toAtomString(), 'reason' => 'Terlambat'])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'CLASSROOM_PURGE_STARTED');
+
+    config(['sakala.learn.purge_paused' => false]);
+    learnSweep();
+
+    expect($this->classroom->refresh()->status)->toBe(ClassroomStatus::Purged);
+
+    $this->postJson("/api/v1/admin/classrooms/{$this->classroom->id}/reopen", ['ends_at' => $this->endsAt->addDays(60)->toAtomString(), 'reason' => 'Terlambat'])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'CLASSROOM_PURGED');
+});
+
 test('only a teacher ends a class', function (): void {
     foreach ([$this->mentor, $this->participant, User::factory()->create()] as $user) {
         $this->actingAs($user, 'web')->postJson("/api/v1/app/classrooms/{$this->classroom->id}/end")->assertForbidden();
