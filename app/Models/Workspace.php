@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 
 /**
  * Owns projects. Every user has exactly one personal workspace; a team is a
@@ -40,6 +41,7 @@ use Illuminate\Database\Eloquent\Relations\HasManyThrough;
  * @property WorkspaceMember|null $membership Present when loaded through User::workspaces().
  * @property int|null $projects_count Present after withSummaryCounts().
  * @property int|null $active_deployments_count Present after withSummaryCounts().
+ * @property-read Classroom|null $seatClassroom The class of a class seat (ADR-026); null for every other type.
  */
 #[Fillable(['name', 'slug', 'type', 'personal_user_id', 'limit_profile_id', 'limit_profile_source'])]
 class Workspace extends Model
@@ -160,6 +162,31 @@ class Workspace extends Model
             'projects',
             'deployments as active_deployments_count' => fn (Builder $deployments) => $deployments->whereIn('deployments.status', DeploymentStatus::activeCases()),
         ];
+    }
+
+    /**
+     * The class a class seat belongs to (ADR-026), through the enrollment that
+     * owns the seat (`classroom_enrollments.seat_workspace_id` is unique). No
+     * row for any other type; WorkspaceResource only reads it for a class
+     * seat, and lists load it with loadSeatClassrooms().
+     *
+     * @return HasOneThrough<Classroom, ClassroomEnrollment, $this>
+     */
+    public function seatClassroom(): HasOneThrough
+    {
+        return $this->hasOneThrough(Classroom::class, ClassroomEnrollment::class, 'seat_workspace_id', 'id', 'id', 'classroom_id');
+    }
+
+    /**
+     * Loads seatClassroom() for the class seats among the workspaces in one
+     * query, and in none when there is no class seat among them, so a list
+     * costs the same number of queries however many seats it holds.
+     *
+     * @param  Collection<int, self>  $workspaces
+     */
+    public static function loadSeatClassrooms(Collection $workspaces): void
+    {
+        $workspaces->filter(static fn (self $workspace): bool => $workspace->isClassSeat())->load('seatClassroom');
     }
 
     /**

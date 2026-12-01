@@ -233,6 +233,46 @@ test('an ended class refuses changes to an assignment but allows deleting it', f
     $this->actingAs($this->teacher, 'web')->deleteJson("/api/v1/app/assignments/{$assignment->id}")->assertNoContent();
 });
 
+test('regression: an ended class answers CLASSROOM_ARCHIVED to its teachers before validating due_at, on POST and PATCH', function (): void {
+    $assignment = learnAssignment($this->teacher, $this->classroom);
+    $this->travelTo($this->classroom->ends_at->addMinute());
+    $this->actingAs($this->teacher, 'web');
+
+    // Every due_at is now after the class's end, which validation alone would answer with 422 errors.due_at.
+    foreach ([assignmentBody(), assignmentBody(['due_at' => 'bukan tanggal']), []] as $body) {
+        $this->postJson(assignmentsUrl($this), $body)
+            ->assertConflict()
+            ->assertJsonPath('code', 'CLASSROOM_ARCHIVED')
+            ->assertJsonMissingPath('errors');
+    }
+
+    $this->patchJson("/api/v1/app/assignments/{$assignment->id}", ['due_at' => CarbonImmutable::now()->addDay()->toAtomString()])
+        ->assertConflict()
+        ->assertJsonPath('code', 'CLASSROOM_ARCHIVED')
+        ->assertJsonMissingPath('errors');
+
+    expect(Assignment::query()->count())->toBe(1);
+});
+
+test('an ended class still answers 403 to people who may not manage its assignments, never CLASSROOM_ARCHIVED', function (): void {
+    $assignment = learnAssignment($this->teacher, $this->classroom);
+    $otherTeacher = User::factory()->create();
+    addWorkspaceMember($this->host, $otherTeacher, WorkspaceRole::Member);
+    $classB = learnClassroom($otherTeacher, $this->host, ['name' => 'Kelas B', 'ends_at' => $this->classroom->ends_at->addMonth()]);
+    $this->travelTo($this->classroom->ends_at->addMinute());
+
+    foreach ([$this->mentor, $this->participant, $otherTeacher, User::factory()->create()] as $user) {
+        $this->actingAs($user, 'web')->postJson(assignmentsUrl($this), assignmentBody())->assertForbidden()->assertJsonMissingPath('code');
+        $this->actingAs($user, 'web')->patchJson("/api/v1/app/assignments/{$assignment->id}", ['due_at' => 'x'])->assertForbidden()->assertJsonMissingPath('code');
+    }
+
+    // Class B runs on: its teacher still gets validation, not CLASSROOM_ARCHIVED.
+    expect($classB->ends_at->isFuture())->toBeTrue();
+    $this->actingAs($otherTeacher, 'web')->postJson("/api/v1/app/classrooms/{$classB->id}/assignments", assignmentBody(['due_at' => 'x']))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('due_at');
+});
+
 test('deleting a class deletes its assignments', function (): void {
     $assignment = learnAssignment($this->teacher, $this->classroom);
     $this->classroom->enrollments()->delete();

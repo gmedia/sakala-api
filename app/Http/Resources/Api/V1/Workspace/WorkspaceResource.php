@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources\Api\V1\Workspace;
 
+use App\Enums\ClassroomStatus;
 use App\Models\Workspace;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use Illuminate\Http\Request;
@@ -59,7 +60,29 @@ final class WorkspaceResource extends JsonResource
              * counts.
              */
             'active_deployments_count' => (int) $this->resource->active_deployments_count,
+            /**
+             * For a class seat (`type` `class_seat`, ADR-026): the class it belongs to, so its participant and the
+             * class staff find the class from the seat. `id` opens `GET app/classrooms/{classroom}/me/assignments` for
+             * the participant and the class pages for staff; `status` and `ends_at` are the class's, and writing to an
+             * ended class answers `409 CLASSROOM_ARCHIVED`. Always present; null for every other type. Only members of
+             * the seat (its participant and the class staff as viewers) ever receive this resource.
+             */
+            'classroom' => $this->classroom(),
             'created_at' => $this->resource->created_at?->toAtomString(),
+        ];
+    }
+
+    /** @return array{id: string, name: string, status: ClassroomStatus, ends_at: string}|null */
+    private function classroom(): ?array
+    {
+        // Lists load it for their class seats up front (Workspace::loadSeatClassrooms()); a single seat loads it here.
+        $classroom = $this->resource->isClassSeat() ? $this->resource->seatClassroom : null;
+
+        return $classroom === null ? null : [
+            'id' => $classroom->id,
+            'name' => $classroom->name,
+            'status' => $classroom->status,
+            'ends_at' => $classroom->ends_at->toAtomString(),
         ];
     }
 }

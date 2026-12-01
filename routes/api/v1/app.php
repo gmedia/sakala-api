@@ -431,6 +431,8 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
                 ->name('api.v1.app.assignments.summary');
             Route::get('/assignments/{assignment}/participants', [AssignmentProgressController::class, 'participants'])
                 ->name('api.v1.app.assignments.participants.index');
+            Route::get('/assignments/{assignment}/participants/{enrollment}', [AssignmentProgressController::class, 'participant'])
+                ->name('api.v1.app.assignments.participants.show');
             Route::get('/assignments/{assignment}/participants/{enrollment}/checks', [AssignmentProgressController::class, 'participantChecks'])
                 ->name('api.v1.app.assignments.participants.checks');
             Route::post('/assignments/{assignment}/checks', [AssignmentProgressController::class, 'check'])

@@ -26,7 +26,7 @@ final class WorkspaceController extends Controller
 {
     /**
      * Workspaces the caller belongs to, the personal one first, each with the caller's role and its project and active
-     * deployment counts.
+     * deployment counts, and for a class seat its class.
      */
     public function index(Request $request, CreatePersonalWorkspaceAction $personalWorkspace): AnonymousResourceCollection
     {
@@ -41,6 +41,7 @@ final class WorkspaceController extends Controller
             ->orderBy('workspaces.name')
             ->orderBy('workspaces.id')
             ->get();
+        Workspace::loadSeatClassrooms($workspaces);
 
         return WorkspaceResource::collection($workspaces);
     }
