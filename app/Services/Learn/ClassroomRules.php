@@ -68,6 +68,18 @@ final class ClassroomRules
     /** Days an expired invitation is kept, shown as expired, before classrooms:prune-invitations deletes it with its address and student number. */
     public const INVITATION_RETENTION_DAYS = 30;
 
+    /** Days before `ends_at` participants are told the class ends (decision 10). */
+    public const END_REMINDER_DAYS = 7;
+
+    /** Days before `purge_at` of the first purge reminder (decision 10). */
+    public const PURGE_FIRST_REMINDER_DAYS = 14;
+
+    /** Days before `purge_at` of the last purge reminder (decision 10). */
+    public const PURGE_LAST_REMINDER_DAYS = 3;
+
+    /** Days a removed participant keeps their seat, asleep, to move projects out (design section 8). */
+    public const REMOVED_SEAT_RETENTION_DAYS = 14;
+
     /** Rows of one CSV roster, header excluded. */
     public const ROSTER_MAX_ROWS = 200;
 
@@ -106,6 +118,12 @@ final class ClassroomRules
     public static function enabled(): bool
     {
         return config('sakala.learn.enabled') === true;
+    }
+
+    /** SAKALA_CLASSROOM_PURGE_PAUSED: classrooms:sweep deletes no seat while true. */
+    public static function purgePaused(): bool
+    {
+        return config('sakala.learn.purge_paused') === true;
     }
 
     /**

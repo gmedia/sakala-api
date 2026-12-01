@@ -15,6 +15,7 @@ use App\Enums\RepositoryAccess;
 use App\Enums\RepositoryAccessState;
 use App\Enums\RollbackIneligibleReason;
 use App\Enums\UsageSignalType;
+use App\Exceptions\Classroom\ProjectMovedException;
 use App\Exceptions\GitHub\GithubRateLimitedException;
 use App\Exceptions\Runtime\ActiveContainerLimitExceededException;
 use App\Exceptions\Runtime\ActiveDeploymentLimitExceededException;
@@ -38,6 +39,7 @@ use App\Services\Database\DatabaseConnectionEnvironment;
 use App\Services\Deployment\DeploymentInspectionHold;
 use App\Services\GitHub\GithubBranchService;
 use App\Services\GitHub\GithubRepositoryAccessService;
+use App\Services\Learn\ClassSeatGate;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Valkey\ValkeyConnectionEnvironment;
 use App\Support\Database\TransactionRetry;
@@ -112,6 +114,7 @@ final class CreateDeploymentAction
         private readonly PlanDeploymentBuildAction $planBuild,
         private readonly RecordRollbackAction $recordRollback,
         private readonly DeploymentInspectionHold $inspectionHold,
+        private readonly ClassSeatGate $classSeats,
     ) {}
 
     /**
@@ -225,6 +228,20 @@ final class CreateDeploymentAction
                 if ($lockedProject->status === ProjectStatus::Suspended) {
                     throw new ProjectSuspendedException;
                 }
+
+                // The workspace locked above is the one read before the
+                // transaction. A participant who moved the project to their
+                // personal workspace meanwhile (ADR-026) changed it, and the
+                // new one is not locked, so its limits cannot be counted:
+                // refuse with PROJECT_MOVED. Nothing here retries; the client
+                // sends the request again, which reads and locks the new one.
+                if ($lockedProject->workspace_id !== $project->workspace_id) {
+                    throw new ProjectMovedException;
+                }
+
+                // A class seat whose class ended, or whose participant was
+                // removed, deploys nothing new (ADR-026, slice A5).
+                $this->classSeats->ensureOpen($lockedProject->workspace);
 
                 // Decided under the lock: the active deployment and the
                 // branch cannot change before the rollback is created.

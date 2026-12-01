@@ -41,11 +41,21 @@ final class ClassroomResource extends JsonResource
             /** The team workspace the class belongs to. */
             'host_workspace_id' => $this->resource->host_workspace_id,
             'name' => $this->resource->name,
-            /** `active` for now; `archived` and `purged` arrive with the end-of-class sweep. */
+            /**
+             * `active` (running), `archived` (ended: projects asleep, deploys refused, data kept until `purge_at`), or
+             * `purged` (participant data deleted; the class row and its numbers stay).
+             */
             'status' => $this->resource->status->value,
+            /** When the class ends; an early end moves it to that moment. */
             'ends_at' => $this->resource->ends_at->toAtomString(),
             /** Days participant data is kept after the class ends (7 to 90). */
             'archive_days' => $this->resource->archive_days,
+            /** When the class became `archived`; null while it runs. */
+            'archived_at' => $this->resource->archived_at?->toAtomString(),
+            /** When seats and participant data are deleted: `ends_at` + `archive_days`, set once the class ends; null before. */
+            'purge_at' => $this->resource->purge_at?->toAtomString(),
+            /** When participant data was deleted; null until `purged`. */
+            'purged_at' => $this->resource->purged_at?->toAtomString(),
             /** Whether joining asks for a student number (NIM). */
             'asks_student_number' => $this->resource->asks_student_number,
             /** Active participants. */
@@ -67,10 +77,10 @@ final class ClassroomResource extends JsonResource
             /** The caller's role in the class: `teacher`, `mentor`, or null for a host member who is not staff. */
             'role' => $role?->value,
             /**
-             * When the current class link expires; null when there is none, it expired, or the caller is not staff.
-             * The link itself is only in the response that made it.
+             * When the current class link expires; null when there is none, it expired, the class has ended, or the
+             * caller is not staff. The link itself is only in the response that made it.
              */
-            'join_link_expires_at' => $role !== null && $this->resource->hasActiveJoinLink()
+            'join_link_expires_at' => $role !== null && $this->resource->acceptsParticipants() && $this->resource->hasActiveJoinLink()
                 ? $this->resource->join_expires_at?->toAtomString()
                 : null,
             'created_at' => $this->resource->created_at?->toAtomString(),

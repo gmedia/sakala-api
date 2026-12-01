@@ -128,7 +128,7 @@ test('the summary counts every status and the most frequent failure categories, 
     expect($response->json('data'))->toBe([
         'assignment_id' => $this->assignment->id,
         'participants_count' => 9,
-        'counts' => ['not_started' => 2, 'in_progress' => 1, 'failed' => 3, 'unchecked' => 1, 'unhealthy' => 1, 'healthy' => 1],
+        'counts' => ['not_started' => 2, 'moved' => 0, 'in_progress' => 1, 'failed' => 3, 'unchecked' => 1, 'unhealthy' => 1, 'healthy' => 1],
         'failure_categories' => [['category' => 'build', 'count' => 2], ['category' => 'timeout', 'count' => 1]],
         'submitted_count' => 0,
         'late_count' => 0,
