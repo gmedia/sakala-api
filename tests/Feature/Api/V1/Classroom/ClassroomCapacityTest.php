@@ -476,6 +476,49 @@ test('a push to a seat project past the class limit is skipped, and the webhook 
         ->toBe(['reason' => 'active_container_limit', 'commit_sha' => CLASS_LIMIT_SHA]);
 });
 
+test('a push to a full class that has ended is skipped as classroom_archived: the class gate (#238) answers before the class limits (#237)', function (): void {
+    config()->set('services.github_app.webhook_secret', 'webhook-secret');
+    classLimitRunningSeats($this, 2);
+    [$owner, $seat] = classLimitSeat($this);
+    OAuthAccount::factory()->for($owner)->create(['provider' => 'github', 'access_token' => 'owner-token']);
+    $installation = GithubInstallation::query()->create([
+        'github_installation_id' => 44,
+        'account_id' => 101,
+        'account_login' => 'kelas',
+        'account_type' => 'Organization',
+        'repository_selection' => 'selected',
+        'permissions' => ['contents' => 'read'],
+        'status' => GithubInstallationStatus::Active,
+    ]);
+    $installation->users()->attach($owner->id, ['last_verified_at' => now()]);
+    $project = classLimitProject($seat, $owner, [
+        'github_installation_id' => $installation->id,
+        'github_repository_id' => 778,
+        'auto_deploy' => true,
+    ]);
+    $this->classroom->forceFill(['ends_at' => now()->subMinute()])->save();
+    $body = json_encode([
+        'ref' => 'refs/heads/main',
+        'after' => CLASS_LIMIT_SHA,
+        'deleted' => false,
+        'repository' => ['id' => 778],
+        'installation' => ['id' => 44],
+        'head_commit' => ['message' => 'feat: tugas'],
+    ], JSON_THROW_ON_ERROR);
+
+    $this->call('POST', route('api.v1.webhooks.github'), [], [], [], [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_ACCEPT' => 'application/json',
+        'HTTP_X_GITHUB_DELIVERY' => 'b47ac10b-58cc-4372-a567-0e02b2c3d479',
+        'HTTP_X_GITHUB_EVENT' => 'push',
+        'HTTP_X_HUB_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', $body, 'webhook-secret'),
+    ], $body)->assertOk();
+
+    expect(Deployment::query()->where('project_id', $project->id)->count())->toBe(0)
+        ->and(AuditEvent::query()->where('action', 'project.auto_deploy_skipped')->sole()->metadata)
+        ->toBe(['reason' => 'classroom_archived', 'commit_sha' => CLASS_LIMIT_SHA]);
+});
+
 test('the class limit counts only the seats of that class', function (): void {
     classLimitRunningSeats($this, 2);
     // Another class on the same host, with its own seats.
