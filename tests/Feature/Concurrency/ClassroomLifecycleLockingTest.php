@@ -23,6 +23,7 @@ use App\Exceptions\Classroom\ClassroomArchivedException;
 use App\Exceptions\Classroom\ProjectMoveBlockedException;
 use App\Exceptions\Classroom\ProjectMovedException;
 use App\Models\AssignmentSubmission;
+use App\Models\Classroom;
 use App\Models\ClassroomEnrollment;
 use App\Models\ClassroomStaff;
 use App\Models\Deployment;
@@ -245,6 +246,18 @@ test('a submission holding the enrollment makes the removal wait; the submission
 
     expect($this->enrollment->refresh()->status)->toBe(ClassroomEnrollmentStatus::Removed)
         ->and(AssignmentSubmission::query()->sole()->submitted_at)->not->toBeNull();
+});
+
+test('a move takes no class lock, so it never holds a seat FOR UPDATE while waiting for the class', function (): void {
+    // Adding staff holds the class and then takes FOR KEY SHARE on every seat;
+    // a move that held the seat and then waited for the class would deadlock
+    // with it (design section 20, review of #238 item 9).
+    whileTransactionRunsWithoutBlocking(
+        fn () => Classroom::query()->whereKey($this->classroom->id)->lockForUpdate()->firstOrFail(),
+        fn () => app(MoveProjectToWorkspaceAction::class)->handle($this->participant, $this->project),
+    );
+
+    expect($this->project->refresh()->workspace_id)->toBe($this->personal->id);
 });
 
 test('a move holding the project makes a link to an assignment wait, which then refuses the project that left the seat', function (): void {
