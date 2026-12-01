@@ -10,6 +10,8 @@ use App\Actions\Admin\GetAdminClassroomCollectionAction;
 use App\Actions\Admin\ReopenClassroomByAdminAction;
 use App\Actions\Admin\RevokeClassroomStaffByAdminAction;
 use App\Exceptions\Classroom\ClassroomNotEndedException;
+use App\Exceptions\Classroom\ClassroomPurgedException;
+use App\Exceptions\Classroom\ClassroomPurgeStartedException;
 use App\Exceptions\Classroom\ClassroomStaffNotEligibleException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Admin\AdminReasonRequest;
@@ -47,11 +49,13 @@ final class ClassroomController extends Controller
     }
 
     /**
-     * End a class now: `ends_at` becomes the current time and `ended_by_admin_at` is set. The class is over from then
-     * on (joining, links, and assignment writes answer `409 CLASSROOM_ARCHIVED`; the teacher survey opens), and its
-     * teachers cannot move `ends_at` to open it again (`409 CLASSROOM_ENDED_BY_ADMIN`). A class that already ended on
-     * its own keeps its `ends_at` and only gets the mark. A class an admin already ended is returned unchanged,
-     * without an audit event.
+     * End a class now and set `ended_by_admin_at`. A class still `active` ends the way a teacher ends it (`POST
+     * app/classrooms/{classroom}/end`): `ends_at` becomes the current time (or stays when it has already passed),
+     * `status` becomes `archived` with `purge_at` counted from the end, the seats' running projects sleep, and active
+     * participants are told. Joining, links, deploys, and assignment writes answer `409 CLASSROOM_ARCHIVED`, the
+     * teacher survey opens, and its teachers cannot move `ends_at` to open it again (`409 CLASSROOM_ENDED_BY_ADMIN`).
+     * A class already `archived` or `purged` keeps its dates and only gets the mark. A class an admin already ended
+     * is returned unchanged, without an audit event.
      *
      * @scramble-return AdminClassroomResource
      */
@@ -65,10 +69,15 @@ final class ClassroomController extends Controller
 
     /**
      * Open an ended class again with a new `ends_at`, and clear `ended_by_admin_at`, so its teachers manage the end
-     * date again. The only way to undo `end`. The class link and invitations are not restored. `409
-     * CLASSROOM_NOT_ENDED` for a class still running.
+     * date again. The only way to undo `end`. The same rules as a teacher moving `ends_at`: an `archived` class
+     * becomes `active` again (`archived_at` and `purge_at` cleared), its projects stay asleep until woken or
+     * deployed, and the class link and invitations are not restored. `409 CLASSROOM_NOT_ENDED` for a class still
+     * running, `409 CLASSROOM_PURGE_STARTED` once its `purge_at` has passed, `409 CLASSROOM_PURGED` once its
+     * participant data is gone.
      *
      * @throws ClassroomNotEndedException
+     * @throws ClassroomPurgedException
+     * @throws ClassroomPurgeStartedException
      *
      * @scramble-return AdminClassroomResource
      */
