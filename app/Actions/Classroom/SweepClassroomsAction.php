@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Classroom;
 
+use App\Actions\Assignment\TakeAssignmentSnapshotsAction;
 use App\Data\Classroom\ClassroomSweepData;
 use App\Enums\ClassroomEnrollmentStatus;
 use App\Enums\ClassroomNotice;
@@ -42,7 +43,10 @@ use Throwable;
  *    projects asleep, `purge_at` set, participants told).
  * 3. 14 and 3 days before `purge_at`: participants who still have projects in
  *    their seat are told; one past both thresholds gets one reminder.
- * 4. At `purge_at`: every seat is deleted (ClassSeatEraser); then
+ * 4. At `purge_at`: the deadline snapshots the snapshot sweep has not taken
+ *    yet are taken first (TakeAssignmentSnapshotsAction skips a purged
+ *    class, so a deadline counted after the purge would be lost); then
+ *    every seat is deleted (ClassSeatEraser); then
  *    invitations are deleted, every enrollment loses what it held about a
  *    person, submissions and their checks are deleted, and the class
  *    becomes `purged`. The class row, its assignments, and the enrollment
@@ -67,6 +71,7 @@ final class SweepClassroomsAction
         private readonly ClassroomLifecycle $lifecycle,
         private readonly ClassSeatEraser $seats,
         private readonly ClassroomNoticeSender $notices,
+        private readonly TakeAssignmentSnapshotsAction $snapshots,
     ) {}
 
     public function handle(): ClassroomSweepData
@@ -256,6 +261,15 @@ final class SweepClassroomsAction
     /** Every seat first, each on its own; the class only once none is left. */
     private function purge(Classroom $classroom, CarbonImmutable $now, ClassroomSweepData $sweep): bool
     {
+        // Before anything is deleted, while every participant still has their
+        // seat and submissions: a deadline that passed without its snapshot
+        // (scheduler down, a deadline in the last minute) is counted now. A
+        // class has at most AssignmentRules::MAX_PER_CLASSROOM assignments,
+        // one current deadline each, fewer than one batch
+        // (TakeAssignmentSnapshotsAction::BATCH_SIZE). A failure stops this purge
+        // and is retried on the next run, so nothing is deleted uncounted.
+        $this->snapshots->handle($classroom->id);
+
         $seated = ClassroomEnrollment::query()
             ->where('classroom_id', $classroom->id)
             ->whereNotNull('seat_workspace_id')
