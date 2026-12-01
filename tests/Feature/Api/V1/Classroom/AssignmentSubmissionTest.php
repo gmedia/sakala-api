@@ -72,7 +72,7 @@ test('a participant links a project from their own seat and sees it not started 
     expect(array_keys($response->json('data')))->toBe([
         'status', 'failure_category', 'submission_id', 'project', 'check_url', 'latest_deployment', 'running_commit_sha',
         'submitted', 'submitted_at', 'submitted_deployment_id', 'submitted_commit_sha', 'late', 'last_check',
-    ])->and(array_keys($response->json('data.project')))->toBe(['id', 'name', 'public_url', 'runtime_status']);
+    ])->and(array_keys($response->json('data.project')))->toBe(['id', 'name', 'public_url', 'runtime_status', 'repository_url', 'branch']);
 
     expect(AuditEvent::query()->where('action', 'assignment.project_linked')->sole()->metadata)->toMatchArray([
         'assignment_id' => $this->assignment->id,
