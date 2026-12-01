@@ -783,7 +783,7 @@ Semua field selalu ada.
 | `taken_at` | string ISO 8601 | Waktu angka diambil. |
 | `participants_count` | integer | Peserta aktif saat itu. Selalu ada, juga saat `suppressed`. |
 | `suppressed` | boolean | `true` bila peserta kurang dari 5: empat field di bawah `null`. Console menulis "Kelas terlalu kecil untuk ringkasan". |
-| `counts` | object atau null | Jumlah per status, kuncinya sama dengan `AssignmentSummaryResource.counts` (`not_started`, `in_progress`, `failed`, `unchecked`, `unhealthy`, `healthy`), integer, jumlahnya sama dengan `participants_count`. Status yang ditambahkan API setelah snapshot diambil bernilai `0`. `null` saat `suppressed`. |
+| `counts` | object atau null | Jumlah per status, kuncinya sama dengan `AssignmentSummaryResource.counts` (`not_started`, `moved`, `in_progress`, `failed`, `unchecked`, `unhealthy`, `healthy`), integer, selalu ketujuhnya, jumlahnya sama dengan `participants_count`. Status yang ditambahkan API setelah snapshot diambil bernilai `0`. `null` saat `suppressed`. |
 | `failure_categories` | array of `{category, count}` atau null | `category` adalah `DeploymentFailureCategory`; terbanyak dulu, kategori bernilai 0 tidak ditampilkan. `null` saat `suppressed`. |
 | `submitted_count` | integer atau null | Peserta yang sudah menekan "Kumpulkan". `null` saat `suppressed`. |
 | `late_count` | integer atau null | Dari mereka, yang terlambat. `null` saat `suppressed`. |

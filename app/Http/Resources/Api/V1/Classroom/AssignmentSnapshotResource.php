@@ -55,6 +55,7 @@ final class AssignmentSnapshotResource extends JsonResource
              */
             'counts' => $snapshot->suppressed ? null : [
                 'not_started' => $snapshot->count(Status::NotStarted),
+                'moved' => $snapshot->count(Status::Moved),
                 'in_progress' => $snapshot->count(Status::InProgress),
                 'failed' => $snapshot->count(Status::Failed),
                 'unchecked' => $snapshot->count(Status::Unchecked),

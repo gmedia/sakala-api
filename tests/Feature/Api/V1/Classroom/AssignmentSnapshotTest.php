@@ -160,6 +160,33 @@ test('once the deadline passes, the sweep records the derived counts', function 
         ->assertJsonPath('data.0.due_at', '2027-02-08T17:00:00+00:00');
 });
 
+test('a participant who moved the linked project out of the seat (#238) is counted as moved, in the class and admin totals', function (): void {
+    snapshotClass($this);
+    [$mover, $project] = snapshotParticipant($this, 'Fajar Pindah', 'NIM-1006');
+    $this->actingAs($mover, 'web')->postJson("/api/v1/app/projects/{$project->id}/move-to-personal")->assertOk();
+
+    $this->travelTo(CarbonImmutable::parse('2027-02-08 17:01:00'));
+    app(TakeAssignmentSnapshotsAction::class)->handle();
+
+    $snapshot = AssignmentSnapshot::query()->sole();
+
+    expect($snapshot->participants_count)->toBe(6)
+        ->and($snapshot->count(AssignmentParticipantStatus::Moved))->toBe(1)
+        ->and($snapshot->count(AssignmentParticipantStatus::NotStarted))->toBe(2);
+
+    $this->actingAs($this->teacher, 'web')
+        ->getJson("/api/v1/app/classrooms/{$this->classroom->id}/assignment-snapshots")
+        ->assertOk()
+        ->assertJsonPath('data.0.counts.moved', 1)
+        ->assertJsonPath('data.0.counts', $this->getJson("/api/v1/app/assignments/{$this->assignment->id}/summary")->json('data.counts'));
+
+    $this->actingAs(adminApiAdmin(), 'web')
+        ->getJson('/api/v1/admin/assignment-snapshots/totals')
+        ->assertOk()
+        ->assertJsonPath('data.participants_count', 6)
+        ->assertJsonPath('data.counts.moved', 1);
+});
+
 test('a snapshot holds no participant: no such column, and nothing of theirs in the row or the JSON', function (): void {
     $participants = snapshotClass($this);
 

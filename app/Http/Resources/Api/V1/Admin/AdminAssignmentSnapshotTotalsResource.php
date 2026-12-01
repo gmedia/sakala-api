@@ -36,6 +36,7 @@ final class AdminAssignmentSnapshotTotalsResource extends JsonResource
             /** Participants per derived status, summed; the values add up to `participants_count`. */
             'counts' => [
                 'not_started' => $totals->count(Status::NotStarted),
+                'moved' => $totals->count(Status::Moved),
                 'in_progress' => $totals->count(Status::InProgress),
                 'failed' => $totals->count(Status::Failed),
                 'unchecked' => $totals->count(Status::Unchecked),
