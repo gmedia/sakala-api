@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Database;
 
-use App\Support\Database\DatabaseSize;
+use App\Support\Formatting\ByteSize;
 
 /**
  * The workspace's databases already take all of its storage quota, so its
@@ -25,9 +25,9 @@ final class DatabaseStorageLimitExceededException extends DatabaseRuleException
         public readonly int $currentBytes,
     ) {
         parent::__construct(sprintf(
-            'Penyimpanan database workspace ini sudah penuh (%s dari %d MB), jadi database baru belum bisa dibuat. Hapus database yang tidak dipakai, atau minta admin menaikkan kuota.',
-            DatabaseSize::megabytes($currentBytes),
-            $limitMb,
+            'Penyimpanan database workspace ini sudah penuh (%s dari %s), jadi database baru belum bisa dibuat. Hapus database yang tidak dipakai, atau minta admin menaikkan kuota.',
+            ByteSize::format($currentBytes),
+            ByteSize::megabytes($limitMb),
         ));
     }
 

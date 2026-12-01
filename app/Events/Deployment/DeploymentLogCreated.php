@@ -7,15 +7,22 @@ namespace App\Events\Deployment;
 use App\Models\DeploymentLog;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldRescue;
+use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
-final class DeploymentLogCreated implements ShouldBroadcast
+/**
+ * Broadcast once the transaction that wrote it commits. What it announces is
+ * already stored and readable through the API, so a queue that cannot take
+ * the broadcast is reported and never fails the deployment write or the
+ * agent's report, nor stops the commit's other callbacks (notifications,
+ * Learn checks) from running.
+ */
+final class DeploymentLogCreated implements ShouldBroadcast, ShouldDispatchAfterCommit, ShouldRescue
 {
     use Dispatchable;
     use SerializesModels;
-
-    public bool $afterCommit = true;
 
     public function __construct(
         private readonly DeploymentLog $deploymentLog,

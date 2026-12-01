@@ -22,7 +22,7 @@ final class GetBranchRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'repository_url' => ['bail', 'required', 'string', 'url', 'max:255', new GithubRepositoryUrl],
+            'repository_url' => ['bail', 'required', 'string', 'max:255', new GithubRepositoryUrl],
         ];
     }
 

@@ -10,4 +10,11 @@ enum WorkspaceType: string
     case Personal = 'personal';
 
     case Team = 'team';
+
+    /**
+     * A class seat (ADR-026): made when a participant joins a class, owned by
+     * that participant, with the class staff as viewers. Its members change
+     * only through the class, never through the workspace endpoints.
+     */
+    case ClassSeat = 'class_seat';
 }

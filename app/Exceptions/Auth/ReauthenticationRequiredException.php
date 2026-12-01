@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Auth;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
 
 /** An account without a password proves itself by logging in at its provider again. */
-final class ReauthenticationRequiredException extends RuntimeException
+final class ReauthenticationRequiredException extends RuntimeException implements ShouldntReport
 {
     public function __construct()
     {

@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Runtime;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
 
-final class RepositoryAccessRevokedException extends RuntimeException
+final class RepositoryAccessRevokedException extends RuntimeException implements ShouldntReport
 {
     public function __construct()
     {

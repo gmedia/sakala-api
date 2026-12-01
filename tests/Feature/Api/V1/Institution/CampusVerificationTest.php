@@ -25,11 +25,15 @@ use App\Notifications\Institution\CampusVerificationGraceNotification;
 use App\Notifications\Institution\CampusVerificationReminderNotification;
 use App\Notifications\UserAlertNotification;
 use App\Services\Runtime\PilotRuntimeLimitService;
+use App\Support\Institution\CampusLimitsCopy;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
@@ -210,7 +214,10 @@ test('only addresses under an allowed ICANN suffix with a registrable domain are
     $response = campusRequest($this, $user, $email);
 
     if ($institution === null) {
-        $response->assertUnprocessable()->assertJsonPath('code', 'CAMPUS_EMAIL_NOT_ELIGIBLE');
+        $response->assertUnprocessable()
+            ->assertJsonPath('code', 'CAMPUS_EMAIL_NOT_ELIGIBLE')
+            ->assertJsonPath('reason', 'domain')
+            ->assertJsonPath('message', 'Pakai email kampus dengan akhiran .ac.id, misalnya nama@mhs.kampusmu.ac.id.');
         Notification::assertNothingSent();
 
         return;
@@ -929,8 +936,14 @@ test('regression: quoted local parts, comments, and non-ASCII are refused, so on
 
     $response = campusRequest($this, User::factory()->create(), $email)->assertUnprocessable();
 
-    // Dots in the wrong place never pass the email rule; the rest reach the matcher.
-    $code === null ? $response->assertJsonValidationErrors('email') : $response->assertJsonPath('code', $code);
+    // Dots in the wrong place never pass the email rule; the rest reach the
+    // matcher, which says how to write the address instead of asking for a
+    // domain the address already has.
+    $code === null
+        ? $response->assertJsonValidationErrors('email')
+        : $response->assertJsonPath('code', $code)
+            ->assertJsonPath('reason', 'address')
+            ->assertJsonPath('message', 'Tulis email kampusmu tanpa tanda kutip, tanda kurung, atau huruf beraksen, misalnya nama@mhs.kampusmu.ac.id.');
     expect(InstitutionVerification::query()->active()->count())->toBe(1)
         ->and(InstitutionVerification::query()->where('status', 'pending')->count())->toBe(0);
 })->with([
@@ -1009,3 +1022,102 @@ test('regression: asking for a new code keeps a pending claim whose old code wen
     expect(InstitutionVerification::query()->where('user_id', $user->id)->where('status', 'pending')->exists())->toBeTrue();
     campusConfirm($this, $user, campusCodeFor('a@kampus.ac.id'))->assertOk();
 });
+
+// ─── Staging findings, 30 November ───────────────────────────────────────────
+
+/** Subject and every line of an email, as one string. */
+function campusMailText(MailMessage $mail): string
+{
+    return implode(' ', [(string) $mail->subject, ...$mail->introLines, ...$mail->outroLines]);
+}
+
+test('regression: campus refusals write nothing to the log, so no address reaches it', function (): void {
+    $records = [];
+    Event::listen(MessageLogged::class, function (MessageLogged $record) use (&$records): void {
+        $records[] = $record;
+    });
+    $user = User::factory()->create();
+
+    campusRequest($this, $user, 'uji.sakala@gmail.com')->assertUnprocessable()->assertJsonPath('code', 'CAMPUS_EMAIL_NOT_ELIGIBLE');
+    campusRequest($this, $user, '"uji"@mhs.kampus.ac.id')->assertUnprocessable()->assertJsonPath('code', 'CAMPUS_EMAIL_NOT_ELIGIBLE');
+    campusRequest($this, $user, 'uji.sakala@mhs.kampus.ac.id')->assertAccepted();
+    campusConfirm($this, $user, campusWrongCode(campusCodeFor('uji.sakala@mhs.kampus.ac.id')))
+        ->assertUnprocessable()->assertJsonPath('code', 'CAMPUS_VERIFICATION_CODE_INVALID');
+
+    $errors = array_filter($records, fn (MessageLogged $record): bool => in_array($record->level, ['error', 'critical', 'alert', 'emergency'], true));
+    $withAddress = array_filter($records, fn (MessageLogged $record): bool => str_contains($record->message.json_encode(array_map(
+        fn (mixed $value): mixed => $value instanceof Throwable ? $value->getMessage().$value->getTraceAsString() : $value,
+        $record->context,
+    )), 'uji'));
+
+    expect($errors)->toBe([])
+        ->and($withAddress)->toBe([]);
+});
+
+test('regression: with an admin profile, the grace and end notices say the limits do not change', function (): void {
+    $admin = User::factory()->create(['role' => UserRole::Admin]);
+    $user = User::factory()->create();
+    app(AssignLimitProfileAction::class)->handle($admin, campusPersonal($user), LimitProfile::factory()->create(['name' => 'Bucket E2E']), 'uji');
+    campusVerify($this, $user, 'a@kampus.ac.id');
+    Notification::fake();
+
+    $this->actingAs($user, 'web')->deleteJson(CAMPUS_URL)->assertOk()->assertJsonPath('data.status', 'grace');
+
+    Notification::assertSentTo($user, UserAlertNotification::class, fn (UserAlertNotification $n): bool => $n->title === 'Verifikasi kampus berakhir'
+        && str_contains($n->message, CampusLimitsCopy::UNCHANGED)
+        && ! str_contains($n->message, 'masih berlaku'));
+    Notification::assertSentTo($user, CampusVerificationGraceNotification::class, function (CampusVerificationGraceNotification $n) use ($user): bool {
+        $text = campusMailText($n->toMail($user));
+
+        return ! $n->campusLimits && str_contains($text, CampusLimitsCopy::UNCHANGED) && ! str_contains($text, 'masih berlaku');
+    });
+
+    $this->travel(31)->days();
+    $this->artisan('institutions:sweep-verifications')->assertSuccessful();
+
+    Notification::assertSentTo($user, UserAlertNotification::class, fn (UserAlertNotification $n): bool => $n->title === 'Verifikasi kampus berakhir'
+        && $n->message === CampusLimitsCopy::UNCHANGED);
+    Notification::assertNotSentTo($user, UserAlertNotification::class, fn (UserAlertNotification $n): bool => str_contains($n->message, 'batas akun biasa'));
+    Notification::assertSentTo($user, CampusVerificationEndedNotification::class, function (CampusVerificationEndedNotification $n) use ($user): bool {
+        $text = campusMailText($n->toMail($user));
+
+        return ! $n->profileReleased && str_contains($text, CampusLimitsCopy::UNCHANGED) && ! str_contains($text, 'batas akun biasa') && ! str_contains($text, 'dilepas.');
+    });
+});
+
+test('with the campus profile, the grace notice still says the campus limits carry on', function (): void {
+    $user = User::factory()->create();
+    campusVerify($this, $user, 'a@kampus.ac.id');
+    Notification::fake();
+
+    $this->actingAs($user, 'web')->deleteJson(CAMPUS_URL)->assertOk();
+
+    Notification::assertSentTo($user, UserAlertNotification::class, fn (UserAlertNotification $n): bool => str_starts_with($n->message, 'Batas "Kampus terverifikasi" masih berlaku sampai'));
+    Notification::assertSentTo($user, CampusVerificationGraceNotification::class, fn (CampusVerificationGraceNotification $n): bool => $n->campusLimits);
+});
+
+test('regression: a revocation gives the admin reason in the app as well as by email', function (bool $adminProfile, string $consequence): void {
+    $admin = User::factory()->create(['role' => UserRole::Admin]);
+    $user = User::factory()->create();
+
+    if ($adminProfile) {
+        app(AssignLimitProfileAction::class)->handle($admin, campusPersonal($user), LimitProfile::factory()->create(), 'uji');
+    }
+
+    campusVerify($this, $user, 'a@kampus.ac.id');
+    $claim = InstitutionVerification::query()->sole();
+    Notification::fake();
+
+    $this->actingAs($admin, 'web')->postJson("/api/v1/admin/institution-verifications/{$claim->id}/revoke", ['reason' => 'Dipakai bergantian'])->assertOk();
+
+    Notification::assertSentTo($user, UserAlertNotification::class, fn (UserAlertNotification $n): bool => $n->title === 'Verifikasi kampus dicabut'
+        && $n->message === "Alasan dari admin: Dipakai bergantian. {$consequence}");
+    Notification::assertSentTo($user, CampusVerificationEndedNotification::class, function (CampusVerificationEndedNotification $n) use ($user, $adminProfile): bool {
+        $text = campusMailText($n->toMail($user));
+
+        return $n->profileReleased === ! $adminProfile && str_contains($text, 'Alasan dari admin: Dipakai bergantian.');
+    });
+})->with([
+    'campus profile' => [false, 'Workspace pribadimu kembali memakai batas akun biasa. Verifikasi email kampus lagi kapan saja untuk memakai batas kampus.'],
+    'admin profile' => [true, CampusLimitsCopy::UNCHANGED],
+]);

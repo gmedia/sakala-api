@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Runtime;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -13,7 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
  * A restart while the project is already changing: a deployment is queued or
  * running, or a restart, stop, sleep, or wake has not finished.
  */
-final class ProjectRuntimeBusyException extends RuntimeException
+final class ProjectRuntimeBusyException extends RuntimeException implements ShouldntReport
 {
     public const CODE = 'PROJECT_RUNTIME_BUSY';
 

@@ -10,6 +10,7 @@ use App\Models\ManagedBucket;
 use App\Services\Notification\UserNotifier;
 use App\Support\Bucket\BucketAudit;
 use App\Support\Database\DatabaseSize;
+use App\Support\Formatting\ByteSize;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -97,11 +98,11 @@ final class CheckBucketUsageAction
                 category: NotificationCategory::Workspace,
                 title: 'Bucket hampir penuh',
                 message: sprintf(
-                    'Bucket %s di workspace %s sudah memakai %s dari kuota %d MB. Saat penuh, upload baru ditolak sampai ada berkas yang dihapus atau kuotanya dinaikkan.',
+                    'Bucket %s di workspace %s sudah memakai %s dari kuota %s. Saat penuh, upload baru ditolak sampai ada berkas yang dihapus atau kuotanya dinaikkan.',
                     $bucket->name,
                     $workspace->name,
-                    DatabaseSize::megabytes($bucket->size_bytes),
-                    $bucket->quota_mb,
+                    ByteSize::format($bucket->size_bytes),
+                    ByteSize::megabytes($bucket->quota_mb),
                 ),
                 workspaceId: $bucket->workspace_id,
             );

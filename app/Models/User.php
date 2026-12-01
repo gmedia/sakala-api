@@ -161,6 +161,16 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(InstitutionVerification::class);
     }
 
+    /**
+     * The account's places in classes (ADR-026).
+     *
+     * @return HasMany<ClassroomEnrollment, $this>
+     */
+    public function classroomEnrollments(): HasMany
+    {
+        return $this->hasMany(ClassroomEnrollment::class);
+    }
+
     /** @return HasOne<Workspace, $this> */
     public function personalWorkspace(): HasOne
     {

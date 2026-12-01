@@ -6,13 +6,14 @@ namespace App\Support\Runtime;
 
 use App\Services\CustomDomain\CustomDomainPolicy;
 use App\Services\Institution\CampusVerificationPolicy;
+use App\Services\Learn\ClassroomRules;
 
 /**
- * Feature flags of ADR-022, ADR-023, ADR-024, and ADR-025, off by default so
- * an installation changes nothing until an operator turns them on
- * (`SAKALA_WORKERS_ENABLED`, `SAKALA_SCHEDULES_ENABLED`,
- * `SAKALA_VALKEY_ENABLED`, `SAKALA_CUSTOM_DOMAINS_ENABLED`,
- * `SAKALA_CAMPUS_VERIFICATION_ENABLED`).
+ * Feature flags of ADR-022 to ADR-026, off by default so an installation
+ * changes nothing until an operator turns them on (`SAKALA_WORKERS_ENABLED`,
+ * `SAKALA_SCHEDULES_ENABLED`, `SAKALA_VALKEY_ENABLED`,
+ * `SAKALA_CUSTOM_DOMAINS_ENABLED`, `SAKALA_CAMPUS_VERIFICATION_ENABLED`,
+ * `SAKALA_LEARN_ENABLED`).
  */
 final class RuntimeFeatures
 {
@@ -30,6 +31,9 @@ final class RuntimeFeatures
 
     /** Route middleware parameter of EnsureRuntimeFeatureEnabled for campus email verification (ADR-025). */
     public const CAMPUS_VERIFICATION = 'campus-verification';
+
+    /** Route middleware parameter of EnsureRuntimeFeatureEnabled for Sakala Learn (ADR-026). */
+    public const LEARN = 'learn';
 
     public static function workersEnabled(): bool
     {
@@ -56,6 +60,11 @@ final class RuntimeFeatures
         return CampusVerificationPolicy::enabled();
     }
 
+    public static function learnEnabled(): bool
+    {
+        return ClassroomRules::enabled();
+    }
+
     public static function enabled(string $feature): bool
     {
         return match ($feature) {
@@ -64,6 +73,7 @@ final class RuntimeFeatures
             self::VALKEY => self::valkeyEnabled(),
             self::CUSTOM_DOMAINS => self::customDomainsEnabled(),
             self::CAMPUS_VERIFICATION => self::campusVerificationEnabled(),
+            self::LEARN => self::learnEnabled(),
             default => false,
         };
     }

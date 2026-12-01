@@ -6,10 +6,11 @@ namespace App\Actions\Workspace;
 
 use App\Enums\NotificationCategory;
 use App\Enums\WorkspaceRole;
-use App\Exceptions\Workspace\WorkspaceIsPersonalException;
+use App\Exceptions\Classroom\ClassroomLastTeacherException;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
+use App\Services\Learn\ClassroomStaffAccess;
 use App\Services\Notification\UserNotifier;
 use App\Support\Workspace\WorkspaceAudit;
 use Illuminate\Support\Facades\DB;
@@ -17,20 +18,24 @@ use Illuminate\Support\Facades\DB;
 /**
  * Owners change roles. Demoting the last owner is refused, promoting someone
  * to owner respects their owned-team cap, and an owner who is demoted loses
- * the invitations they sent. The member gets a `workspace` notification unless
- * they changed their own role.
+ * the invitations they sent, and a teacher demoted to viewer stops being one
+ * in the team's classes (ADR-026). The member gets a `workspace`
+ * notification unless they changed their own role.
  */
 final class ChangeWorkspaceMemberRoleAction
 {
     public function __construct(
         private readonly UserNotifier $notifier,
+        private readonly ClassroomStaffAccess $classroomStaff,
     ) {}
 
+    /**
+     * @throws ClassroomLastTeacherException when the member is the last teacher of a class of this team and would
+     *                                       stop qualifying (ADR-026)
+     */
     public function handle(User $actor, Workspace $workspace, WorkspaceMember $member, WorkspaceRole $role): WorkspaceMember
     {
-        if ($workspace->isPersonal()) {
-            throw new WorkspaceIsPersonalException;
-        }
+        WorkspaceOwnership::ensureTeam($workspace);
 
         return DB::transaction(function () use ($actor, $workspace, $member, $role): WorkspaceMember {
             // The user row before the workspace row, the order every path keeps.
@@ -60,6 +65,11 @@ final class ChangeWorkspaceMemberRoleAction
 
             if ($previous === WorkspaceRole::Owner) {
                 WorkspaceOwnership::revokeInvitationsSentBy($actor, $locked->user_id, reason: 'inviter_lost_role', workspace: $workspace);
+            }
+
+            // A teacher demoted to viewer no longer qualifies (ADR-026).
+            if (! $role->managesProjects()) {
+                $this->classroomStaff->dropLapsedStaff($actor, $workspace, $locked->user_id, 'demoted_in_host');
             }
 
             WorkspaceAudit::record($actor, 'workspace.member_role_changed', $workspace, [

@@ -70,9 +70,9 @@ final class InstitutionVerificationStatusResource extends JsonResource
             'profile_applied' => CampusProfileGrant::applies($workspace),
             /**
              * Who attached the personal workspace's limit profile: `admin`, `institution` (this verification), or
-             * null without one.
+             * null without one. `classroom` only ever appears on a class seat, never on a personal workspace.
              *
-             * @var 'admin'|'institution'|null
+             * @var 'admin'|'institution'|'classroom'|null
              */
             'profile_source' => $workspace->limit_profile_source?->value,
         ];

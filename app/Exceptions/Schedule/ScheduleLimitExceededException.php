@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Schedule;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -14,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
  * schedules than its `max_schedules` (ADR-022). A disabled schedule does not
  * count, so it can always be saved.
  */
-final class ScheduleLimitExceededException extends RuntimeException
+final class ScheduleLimitExceededException extends RuntimeException implements ShouldntReport
 {
     public const CODE = 'SCHEDULE_LIMIT_EXCEEDED';
 

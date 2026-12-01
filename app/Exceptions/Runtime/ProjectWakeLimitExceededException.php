@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Exceptions\Runtime;
 
 use App\Models\Project;
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -14,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
  * Waking a sleeping project would run more containers than its workspace may.
  * The public wake endpoint leaves out the counts, since anyone can call it.
  */
-final class ProjectWakeLimitExceededException extends RuntimeException
+final class ProjectWakeLimitExceededException extends RuntimeException implements ShouldntReport
 {
     public function __construct(
         public readonly int $limit,

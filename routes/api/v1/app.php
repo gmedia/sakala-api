@@ -4,6 +4,16 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Bucket\BucketAttachmentController;
 use App\Http\Controllers\Api\V1\Bucket\BucketController;
+use App\Http\Controllers\Api\V1\Classroom\AssignmentController;
+use App\Http\Controllers\Api\V1\Classroom\AssignmentProgressController;
+use App\Http\Controllers\Api\V1\Classroom\ClassroomController;
+use App\Http\Controllers\Api\V1\Classroom\ClassroomInvitationController;
+use App\Http\Controllers\Api\V1\Classroom\ClassroomInviteController;
+use App\Http\Controllers\Api\V1\Classroom\ClassroomJoinLinkController;
+use App\Http\Controllers\Api\V1\Classroom\ClassroomParticipantController;
+use App\Http\Controllers\Api\V1\Classroom\ClassroomRosterController;
+use App\Http\Controllers\Api\V1\Classroom\ClassroomStaffController;
+use App\Http\Controllers\Api\V1\Classroom\ParticipantAssignmentController;
 use App\Http\Controllers\Api\V1\CustomDomain\ProjectDomainController;
 use App\Http\Controllers\Api\V1\Database\DatabaseAttachmentController;
 use App\Http\Controllers\Api\V1\Database\DatabaseController;
@@ -32,6 +42,7 @@ use App\Http\Controllers\Api\V1\Workspace\WorkspaceMemberController;
 use App\Http\Middleware\EnsureEmailDeliveryAvailable;
 use App\Http\Middleware\EnsureLegalAcceptance;
 use App\Http\Middleware\EnsureRuntimeFeatureEnabled;
+use App\Services\Learn\ClassroomRules;
 use App\Support\Runtime\RuntimeFeatures;
 use Illuminate\Support\Facades\Route;
 
@@ -330,6 +341,118 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
             Route::delete('/workspaces/{workspace}/valkeys/{valkey}/attachments/{project}', [ValkeyAttachmentController::class, 'destroy'])
                 ->name('api.v1.app.workspaces.valkeys.attachments.destroy');
         });
+    });
+
+    // Sakala Learn (ADR-026); 404 while SAKALA_LEARN_ENABLED is off. Joining
+    // through a class link or an invitation is open to any signed-in account,
+    // rate limited per account; everything else checks class staff in
+    // ClassroomPolicy.
+    Route::middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::LEARN)->group(function (): void {
+        Route::whereUuid(['workspace'])->group(function (): void {
+            Route::get('/workspaces/{workspace}/classrooms', [ClassroomController::class, 'index'])
+                ->name('api.v1.app.workspaces.classrooms.index');
+            Route::post('/workspaces/{workspace}/classrooms', [ClassroomController::class, 'store'])
+                ->name('api.v1.app.workspaces.classrooms.store');
+        });
+
+        Route::whereUuid(['classroom'])->group(function (): void {
+            Route::get('/classrooms/{classroom}', [ClassroomController::class, 'show'])
+                ->name('api.v1.app.classrooms.show');
+            Route::patch('/classrooms/{classroom}', [ClassroomController::class, 'update'])
+                ->name('api.v1.app.classrooms.update');
+            Route::delete('/classrooms/{classroom}', [ClassroomController::class, 'destroy'])
+                ->name('api.v1.app.classrooms.destroy');
+            Route::get('/classrooms/{classroom}/join-link', [ClassroomJoinLinkController::class, 'show'])
+                ->name('api.v1.app.classrooms.join-link.show');
+            Route::post('/classrooms/{classroom}/join-link', [ClassroomJoinLinkController::class, 'store'])
+                ->name('api.v1.app.classrooms.join-link.store');
+            Route::delete('/classrooms/{classroom}/join-link', [ClassroomJoinLinkController::class, 'destroy'])
+                ->name('api.v1.app.classrooms.join-link.destroy');
+
+            Route::get('/classrooms/{classroom}/participants', [ClassroomParticipantController::class, 'index'])
+                ->name('api.v1.app.classrooms.participants.index');
+
+            // A CSV roster: checked, then invited by email (multipart upload).
+            Route::post('/classrooms/{classroom}/roster/preview', [ClassroomRosterController::class, 'preview'])
+                ->middleware('throttle:classroom-roster')
+                ->name('api.v1.app.classrooms.roster.preview');
+            Route::post('/classrooms/{classroom}/roster/import', [ClassroomRosterController::class, 'import'])
+                ->middleware([EnsureEmailDeliveryAvailable::class, 'throttle:classroom-roster'])
+                ->name('api.v1.app.classrooms.roster.import');
+
+            Route::get('/classrooms/{classroom}/staff', [ClassroomStaffController::class, 'index'])
+                ->name('api.v1.app.classrooms.staff.index');
+            Route::post('/classrooms/{classroom}/staff', [ClassroomStaffController::class, 'store'])
+                ->name('api.v1.app.classrooms.staff.store');
+
+            // {staff} and {invitation} are found through the class (scoped
+            // bindings), so an ID of another class is a 404; {invitation}
+            // only matches rows not yet accepted (Classroom::invitations()).
+            Route::scopeBindings()->whereUuid(['staff', 'invitation'])->group(function (): void {
+                Route::patch('/classrooms/{classroom}/staff/{staff}', [ClassroomStaffController::class, 'update'])
+                    ->name('api.v1.app.classrooms.staff.update');
+                Route::delete('/classrooms/{classroom}/staff/{staff}', [ClassroomStaffController::class, 'destroy'])
+                    ->name('api.v1.app.classrooms.staff.destroy');
+
+                Route::post('/classrooms/{classroom}/invitations/{invitation}/resend', [ClassroomInvitationController::class, 'resend'])
+                    ->middleware([EnsureEmailDeliveryAvailable::class, 'throttle:classroom-roster'])
+                    ->name('api.v1.app.classrooms.invitations.resend');
+                Route::delete('/classrooms/{classroom}/invitations/{invitation}', [ClassroomInvitationController::class, 'destroy'])
+                    ->middleware('throttle:classroom-roster')
+                    ->name('api.v1.app.classrooms.invitations.destroy');
+            });
+        });
+
+        // Assignments (slice A3). Teachers manage them; teachers and mentors
+        // read every participant's progress and check again; a participant
+        // reads the list with their own progress, links a project from their
+        // own seat, and submits. Participant endpoints never take another
+        // participant's ID: the enrollment is the caller's own.
+        Route::whereUuid(['classroom'])->group(function (): void {
+            Route::get('/classrooms/{classroom}/assignments', [AssignmentController::class, 'index'])
+                ->name('api.v1.app.classrooms.assignments.index');
+            Route::post('/classrooms/{classroom}/assignments', [AssignmentController::class, 'store'])
+                ->name('api.v1.app.classrooms.assignments.store');
+            Route::put('/classrooms/{classroom}/assignments/order', [AssignmentController::class, 'reorder'])
+                ->name('api.v1.app.classrooms.assignments.order');
+            Route::get('/classrooms/{classroom}/me/assignments', [ParticipantAssignmentController::class, 'index'])
+                ->name('api.v1.app.classrooms.me.assignments.index');
+        });
+
+        Route::whereUuid(['assignment', 'enrollment'])->group(function (): void {
+            Route::get('/assignments/{assignment}', [AssignmentController::class, 'show'])
+                ->name('api.v1.app.assignments.show');
+            Route::patch('/assignments/{assignment}', [AssignmentController::class, 'update'])
+                ->name('api.v1.app.assignments.update');
+            Route::delete('/assignments/{assignment}', [AssignmentController::class, 'destroy'])
+                ->name('api.v1.app.assignments.destroy');
+
+            Route::get('/assignments/{assignment}/summary', [AssignmentProgressController::class, 'summary'])
+                ->name('api.v1.app.assignments.summary');
+            Route::get('/assignments/{assignment}/participants', [AssignmentProgressController::class, 'participants'])
+                ->name('api.v1.app.assignments.participants.index');
+            Route::get('/assignments/{assignment}/participants/{enrollment}', [AssignmentProgressController::class, 'participant'])
+                ->name('api.v1.app.assignments.participants.show');
+            Route::get('/assignments/{assignment}/participants/{enrollment}/checks', [AssignmentProgressController::class, 'participantChecks'])
+                ->name('api.v1.app.assignments.participants.checks');
+            Route::post('/assignments/{assignment}/checks', [AssignmentProgressController::class, 'check'])
+                ->name('api.v1.app.assignments.checks.store');
+
+            Route::put('/assignments/{assignment}/project', [ParticipantAssignmentController::class, 'link'])
+                ->name('api.v1.app.assignments.project.update');
+            Route::get('/assignments/{assignment}/submission', [ParticipantAssignmentController::class, 'show'])
+                ->name('api.v1.app.assignments.submission.show');
+            Route::post('/assignments/{assignment}/submission', [ParticipantAssignmentController::class, 'submit'])
+                ->name('api.v1.app.assignments.submission.store');
+            Route::get('/assignments/{assignment}/submission/checks', [ParticipantAssignmentController::class, 'checks'])
+                ->name('api.v1.app.assignments.submission.checks');
+        });
+
+        // Reading a link is public (routes/api/v1/public.php); joining needs a session.
+        Route::post('/classroom-invites/{token}/accept', [ClassroomInviteController::class, 'accept'])
+            ->where('token', ClassroomRules::JOIN_TOKEN_ROUTE_PATTERN)
+            ->middleware('throttle:classroom-join')
+            ->name('api.v1.app.classroom-invites.accept');
     });
 
     // Invitations addressed to the caller

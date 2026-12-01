@@ -101,53 +101,79 @@ test('Repository url must be valid github repository', function () {
         ]);
 });
 
-test('Repository url must use https', function () {
+test('every form the Console accepts is stored as the canonical https address', function (string $input) {
     $user = User::factory()->create();
 
     $this->actingAs($user, 'web');
 
     $this->postJson('/api/v1/app/projects', [
         'name' => 'Project',
-        'repository_url' => 'http://github.com/Ngab-Rio/Karaoke-API',
+        'repository_url' => $input,
         'branch' => 'main',
-    ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors([
-            'repository.url',
-        ]);
-});
+    ])->assertCreated()
+        ->assertJsonPath('data.repository_full_name', 'Ngab-Rio/Karaoke-API');
 
-test('Repository url must not contain query string', function () {
+    $this->assertDatabaseHas('projects', [
+        'repository_url' => 'https://github.com/Ngab-Rio/Karaoke-API',
+        'branch' => 'main',
+    ]);
+})->with([
+    'http' => 'http://github.com/Ngab-Rio/Karaoke-API',
+    'a query' => 'https://github.com/Ngab-Rio/Karaoke-API?foo=bar',
+    'a fragment' => 'https://github.com/Ngab-Rio/Karaoke-API#readme',
+    'SSH' => 'git@github.com:Ngab-Rio/Karaoke-API.git',
+    'owner/repo' => 'Ngab-Rio/Karaoke-API',
+    'no scheme' => 'github.com/Ngab-Rio/Karaoke-API',
+    'a file page' => 'https://github.com/Ngab-Rio/Karaoke-API/blob/dev/README.md',
+]);
+
+test('a tree/<branch> address fills the branch when none is sent', function () {
     $user = User::factory()->create();
 
     $this->actingAs($user, 'web');
 
     $this->postJson('/api/v1/app/projects', [
         'name' => 'Project',
-        'repository_url' => 'https://github.com/Ngab-Rio/Karaoke-API?foo=bar',
-        'branch' => 'main',
-    ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors([
-            'repository.url',
-        ]);
+        'repository_url' => 'https://github.com/Ngab-Rio/Karaoke-API/tree/feat/login',
+    ])->assertCreated()
+        ->assertJsonPath('data.branch', 'feat/login');
+
+    $this->assertDatabaseHas('projects', [
+        'repository_url' => 'https://github.com/Ngab-Rio/Karaoke-API',
+        'branch' => 'feat/login',
+    ]);
 });
 
-test('Repository url must not contain fragment', function () {
+test('a branch sent with a tree/<branch> address wins over the address', function () {
     $user = User::factory()->create();
 
     $this->actingAs($user, 'web');
 
     $this->postJson('/api/v1/app/projects', [
         'name' => 'Project',
-        'repository_url' => 'https://github.com/Ngab-Rio/Karaoke-API#readme',
+        'repository' => ['type' => 'public_url', 'url' => 'https://github.com/Ngab-Rio/Karaoke-API/tree/dev'],
+        'branch' => 'main',
+    ])->assertCreated()
+        ->assertJsonPath('data.branch', 'main');
+});
+
+test('Repository url refuses owner and repository names GitHub does not allow', function (string $input) {
+    $user = User::factory()->create();
+
+    $this->actingAs($user, 'web');
+
+    $this->postJson('/api/v1/app/projects', [
+        'name' => 'Project',
+        'repository_url' => $input,
         'branch' => 'main',
     ])
         ->assertUnprocessable()
-        ->assertJsonValidationErrors([
-            'repository.url',
-        ]);
-});
+        ->assertJsonValidationErrors(['repository.url']);
+})->with([
+    'owner with an underscore' => 'https://github.com/Ngab_Rio/Karaoke-API',
+    'name with a dollar sign' => 'https://github.com/Ngab-Rio/Kara$oke',
+    'another port' => 'https://github.com:8080/Ngab-Rio/Karaoke-API',
+]);
 
 test('Repository URL is stored in canonical format', function () {
     $user = User::factory()->create();
@@ -195,7 +221,7 @@ test('Name is required', function () {
         ]);
 });
 
-test('Branch is required', function () {
+test('Branch is required when the address does not name one', function () {
     $user = User::factory()->create();
     $this->actingAs($user, 'web');
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Runtime;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -16,7 +17,7 @@ use Symfony\Component\HttpFoundation\Response;
  * field and run one container, so the deployment is refused instead of
  * quietly running fewer replicas than the owner asked for.
  */
-final class ProjectReplicasUnsupportedException extends RuntimeException
+final class ProjectReplicasUnsupportedException extends RuntimeException implements ShouldntReport
 {
     public function __construct(
         public readonly int $replicas,
