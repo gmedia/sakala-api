@@ -11,7 +11,7 @@ final class ClassroomArchivedException extends ClassroomRuleException
 
     public const STATUS = 409;
 
-    public const DESCRIPTION = 'The class is no longer `active`, or its `ends_at` has passed: joining and making a class link are refused.';
+    public const DESCRIPTION = 'The class is no longer `active`, or its `ends_at` has passed: joining, making a class link, adding, changing, or reordering assignments, linking a project, and submitting are refused.';
 
     public function __construct()
     {

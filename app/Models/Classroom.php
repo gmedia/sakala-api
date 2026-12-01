@@ -140,6 +140,16 @@ class Classroom extends Model
     }
 
     /**
+     * The class's assignments in their order (ADR-026, slice A3).
+     *
+     * @return HasMany<Assignment, $this>
+     */
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(Assignment::class)->orderBy('position')->orderBy('created_at')->orderBy('id');
+    }
+
+    /**
      * Invitations from a CSV roster not yet accepted, live or expired. Also
      * the scoped route binding of `{invitation}`, so an accepted row or a row
      * of another class is a 404 there.

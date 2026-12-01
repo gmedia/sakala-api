@@ -19,6 +19,7 @@ use App\Enums\SleepPage;
 use App\Events\Deployment\DeploymentUpdated;
 use App\Models\Deployment;
 use App\Models\Project;
+use App\Services\Learn\AssignmentCheckDispatcher;
 use App\Services\Notification\UserNotifier;
 use App\Services\Runtime\ProjectWorkloadService;
 use Illuminate\Support\Facades\DB;
@@ -34,6 +35,7 @@ final class TransitionDeploymentAction
         private readonly CreateStopProjectCommandAction $createStopProjectCommandAction,
         private readonly UserNotifier $notifier,
         private readonly ProjectWorkloadService $workloads,
+        private readonly AssignmentCheckDispatcher $assignmentChecks,
     ) {}
 
     /**
@@ -153,6 +155,14 @@ final class TransitionDeploymentAction
                 'last_deployed_at' => now(),
                 ...$activeDeployment,
             ]);
+
+            // Sakala Learn (ADR-026): the deployment now serving a project
+            // linked to an assignment is checked once, after this transaction
+            // commits. A late completion of an older attempt serves nothing
+            // new, and a suspended or deleted project returned above.
+            if ($activeDeployment !== []) {
+                $this->assignmentChecks->afterDeploymentSucceeded($project, $deployment);
+            }
 
             return;
         }
