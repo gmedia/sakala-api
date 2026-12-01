@@ -31,7 +31,7 @@
 @if (is_array($preferences))
 <p><a href="{{ $preferences['settings_url'] }}" target="_blank" rel="noopener">Atur notifikasi email</a>&nbsp;&nbsp;&middot;&nbsp;&nbsp;<a href="{{ $preferences['unsubscribe_url'] }}" target="_blank" rel="noopener">Berhenti menerima email {{ $preferences['category'] }}</a></p>
 @endif
-<p>Sakala dikelola oleh Sakala Maintainers, pengelola proyek open-source Sakala. Infrastrukturnya didukung PT Media Sarana Data (GMEDIA) sebagai founding sponsor. Email ini dikirim otomatis, jadi tidak perlu dibalas.</p>
+<p>Sakala dikelola oleh Sakala Maintainers, pengelola proyek open-source Sakala. Infrastrukturnya didukung GMEDIA - PT Media Sarana Data sebagai founding sponsor. Email ini dikirim otomatis, jadi tidak perlu dibalas.</p>
 <p><a href="{{ $site }}/privasi" target="_blank" rel="noopener">Pemberitahuan Privasi</a>&nbsp;&nbsp;&middot;&nbsp;&nbsp;<a href="{{ $site }}/syarat" target="_blank" rel="noopener">Syarat Layanan</a></p>
 </x-mail::footer>
 </x-slot:footer>
