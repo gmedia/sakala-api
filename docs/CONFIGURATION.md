@@ -214,6 +214,15 @@ sebagai proses terpisah dari PHP-FPM. Event deployment mengimplementasikan
 `ShouldBroadcast`, sehingga queue worker wajib aktif agar event benar-benar
 dikirim ke Reverb.
 
+Ketiga event deployment (`deployment.updated`, `deployment.event.created`,
+`deployment.log.created`) baru masuk antrean setelah transaction yang
+menulisnya commit (`ShouldDispatchAfterCommit`). Antrean yang menolak
+broadcast, misalnya tabel `jobs` hilang atau Redis mati, hanya dilaporkan
+(`ShouldRescue`): transisi deployment dan laporan agent tetap sukses, dan
+notifikasi serta pemeriksaan Learn dari commit yang sama tetap jalan. Console
+kehilangan pembaruan realtime itu saja; datanya sudah tersimpan dan tetap bisa
+dibaca lewat API.
+
 `REVERB_HOST`, `REVERB_PORT`, dan `REVERB_SCHEME` pada API menunjuk ke endpoint
 internal Reverb yang dipakai broadcaster server-side. Browser memakai public
 host, port, scheme, dan `REVERB_APP_KEY` melalui konfigurasi publik Console;

@@ -10,6 +10,8 @@ use App\Models\DeploymentEvent;
 use App\Models\DeploymentLog;
 use App\Models\Project;
 use App\Models\User;
+use Illuminate\Contracts\Broadcasting\ShouldRescue;
+use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Broadcast;
 
@@ -95,8 +97,11 @@ test('deployment events broadcast after transaction commit', function (): void {
         ),
     ];
 
+    // Queued once the write commits; a queue that cannot take the broadcast is
+    // reported, never thrown (DeploymentBroadcastQueueOutageTest).
     foreach ($events as $event) {
-        expect($event->afterCommit)->toBeTrue();
+        expect($event)->toBeInstanceOf(ShouldDispatchAfterCommit::class)
+            ->and($event)->toBeInstanceOf(ShouldRescue::class);
     }
 });
 

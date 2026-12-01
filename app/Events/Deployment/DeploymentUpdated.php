@@ -7,13 +7,20 @@ namespace App\Events\Deployment;
 use App\Models\Deployment;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldRescue;
+use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 
-final class DeploymentUpdated implements ShouldBroadcast
+/**
+ * Broadcast once the transaction that wrote it commits. What it announces is
+ * already stored and readable through the API, so a queue that cannot take
+ * the broadcast is reported and never fails the deployment write or the
+ * agent's report, nor stops the commit's other callbacks (notifications,
+ * Learn checks) from running.
+ */
+final class DeploymentUpdated implements ShouldBroadcast, ShouldDispatchAfterCommit, ShouldRescue
 {
     use Dispatchable;
-
-    public bool $afterCommit = true;
 
     /** @param array<string, mixed> $payload */
     public function __construct(
