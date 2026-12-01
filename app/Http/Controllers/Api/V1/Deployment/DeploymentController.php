@@ -14,6 +14,8 @@ use App\Enums\DeploymentStatus;
 use App\Exceptions\Bucket\BucketEndpointUnavailableException;
 use App\Exceptions\Bucket\BucketKeyRotatingException;
 use App\Exceptions\Bucket\BucketNotReadyException;
+use App\Exceptions\Classroom\ClassroomBuildLimitException;
+use App\Exceptions\Classroom\ClassroomContainerLimitException;
 use App\Exceptions\Database\DatabaseEndpointUnavailableException;
 use App\Exceptions\Database\DatabaseNotReadyException;
 use App\Exceptions\GitHub\GithubRateLimitedException;
@@ -49,6 +51,8 @@ final class DeploymentController extends Controller
      * @throws GithubUnavailableException
      * @throws GithubRateLimitedException
      * @throws BuildRateLimitExceededException
+     * @throws ClassroomContainerLimitException
+     * @throws ClassroomBuildLimitException
      * @throws DatabaseEndpointUnavailableException
      * @throws DatabaseNotReadyException
      * @throws BucketEndpointUnavailableException
@@ -95,6 +99,8 @@ final class DeploymentController extends Controller
      * @throws GithubUnavailableException
      * @throws GithubRateLimitedException
      * @throws BuildRateLimitExceededException
+     * @throws ClassroomContainerLimitException
+     * @throws ClassroomBuildLimitException
      * @throws DatabaseEndpointUnavailableException
      * @throws DatabaseNotReadyException
      * @throws BucketEndpointUnavailableException
