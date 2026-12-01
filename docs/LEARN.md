@@ -2,7 +2,7 @@
 
 Kelas menempel di workspace tim biasa (host) yang profil batasnya mengizinkan. Setiap peserta yang bergabung mendapat **ruang peserta**: workspace bertipe `class_seat` miliknya sendiri, dengan pengajar dan mentor kelas yang masih sah sebagai `viewer`. Karena itu batas akses proyek, deployment, log, secret, dan credential database tetap ditegakkan policy workspace yang sudah ada: staf membaca proyek peserta tanpa pernah melihat nilai secret atau credential, dan peserta tidak bisa melihat ruang peserta lain (ADR-026, keputusan maintainer 30 November 2026).
 
-Dokumen ini adalah kontrak dua irisan pertama: kelas, tautan kelas, bergabung, menghapus kelas kosong (A1), lalu kelola staf, daftar peserta, unggah CSV dengan undangan email, kirim ulang dan cabut undangan, serta penyapu undangan kedaluwarsa (A2). Penugasan, cek deployment, pengumpulan, ringkasan pengajar, batas agregat kelas, dan siklus akhir kelas menyusul di rilis berikutnya.
+Dokumen ini adalah kontrak tiga irisan pertama: kelas, tautan kelas, bergabung, menghapus kelas kosong (A1); kelola staf, daftar peserta, unggah CSV dengan undangan email, kirim ulang dan cabut undangan, serta penyapu undangan kedaluwarsa (A2); lalu penugasan, cek deployment, pengumpulan, dan ringkasan pengajar (A3, [Penugasan](#penugasan-irisan-a3)). Batas agregat kelas dan siklus akhir kelas menyusul di rilis berikutnya.
 
 Fitur ini hanya aktif bila `SAKALA_LEARN_ENABLED=true` (default mati). Selama mati, semua endpoint di bawah dijawab `404` tanpa `code`, seolah tidak ada, dan `learn.enabled` di `GET app/pilot-limits` bernilai `false`. Ruang peserta yang sudah ada tetap bisa dibuka anggotanya lewat endpoint workspace biasa.
 
@@ -317,7 +317,7 @@ Apakah akun ini bisa bergabung (email belum terverifikasi, sudah bergabung, kela
 | --- | --- | --- | --- |
 | `CLASSROOM_LIMIT_REACHED` | `422` | Host sudah punya `limit` kelas. Workspace pribadi, ruang peserta, dan tim tanpa profil host (dengan default `0`) menerima `limit: 0`. Dihitung di bawah row lock workspace host. | `limit`, `current` (integer) |
 | `CLASSROOM_FULL` | `422` | Peserta aktif ditambah undangan hidup sudah `limit` (bergabung lewat tautan, kirim ulang undangan kedaluwarsa), atau baris siap sebuah impor tidak muat. Dihitung di bawah row lock kelas, jadi dua permintaan tidak bisa sama-sama mengambil tempat terakhir. `code` sama di semua jalur; `message` menyapa pemanggilnya: saat bergabung "Kelas ini sudah penuh. Hubungi pengajarmu.", saat impor dan kirim ulang kalimat untuk pengajar (kurangi baris, cabut undangan yang tidak dipakai, atau minta admin Sakala menaikkan batas peserta kelas). | `limit` (integer) |
-| `CLASSROOM_ARCHIVED` | `409` | Kelas tidak `active` atau `ends_at` sudah lewat: bergabung, membaca tautan publik, dan membuat tautan ditolak. | – |
+| `CLASSROOM_ARCHIVED` | `409` | Kelas tidak `active` atau `ends_at` sudah lewat: bergabung, membaca tautan publik, membuat tautan, menambah, mengubah, dan mengurutkan penugasan, menautkan proyek, dan mengumpulkan ditolak. | – |
 | `CLASSROOM_INVITE_INVALID` | `404` | Token salah, sudah diganti, dicabut, atau kedaluwarsa. Jawabannya sama untuk semua kasus, jadi mencoba token tidak memberi tahu token mana yang pernah ada. | – |
 | `CLASSROOM_ALREADY_JOINED` | `409` | Akun sudah peserta aktif kelas itu. | `seat_workspace_id` (string UUID atau null) |
 | `CLASSROOM_JOIN_LINK_MISSING` | `404` | Kelas tidak punya tautan yang berlaku untuk disalin ulang. | – |
@@ -331,6 +331,231 @@ Apakah akun ini bisa bergabung (email belum terverifikasi, sudah bergabung, kela
 | `EMAIL_VERIFICATION_REQUIRED` | `403` | Bergabung dengan email akun yang belum terverifikasi. Diperiksa sebelum token. | – |
 | `WORKSPACE_MANAGED_BY_CLASSROOM` | `409` | Action kelola workspace dipanggil untuk ruang peserta. Lewat HTTP, policy sudah menolak lebih dulu dengan `403`. | – |
 | `WORKSPACE_NOT_EMPTY` | `409` | Menghapus tim yang masih menjadi host kelas (status apa pun). Hapus kelasnya dulu (`DELETE app/classrooms/{id}`). | `classrooms` (integer), selain field yang sudah ada |
+| `ASSIGNMENT_LIMIT_REACHED` | `422` | Kelas sudah punya `limit` penugasan (50). Dihitung di bawah row lock kelas. | `limit` (integer) |
+| `ASSIGNMENT_PROJECT_INVALID` | `422` | Proyek bukan di ruang peserta pemanggil untuk kelas ini (ruang lain, workspace pribadi atau tim, dihapus, atau tidak ada). Jawabannya sama untuk semua kasus. | – |
+| `ASSIGNMENT_PROJECT_TAKEN` | `409` | Proyek sudah ditautkan ke penugasan lain. Dijaga juga oleh index unik `assignment_submissions.project_id`. | `assignment_id` (string UUID) |
+| `ASSIGNMENT_PROJECT_MISSING` | `409` | Mengumpulkan tanpa proyek tertaut, atau proyeknya sudah dihapus. | – |
+| `ASSIGNMENT_NOTHING_DEPLOYED` | `409` | Proyek tertaut tidak punya deployment aktif atau yang sedang antre/build. | – |
+| `ASSIGNMENT_PAST_DUE` | `409` | `due_at` sudah lewat dan `allows_late` `false`. Pengumpulan sebelumnya tetap. | `due_at` (string ISO 8601) |
+| `ASSIGNMENT_CHECK_RATE_LIMITED` | `429` | "Periksa ulang" melewati batas per proyek atau per kelas. Tidak ada yang diantrekan. | `retry_after` (integer, detik) |
+
+## Penugasan (irisan A3)
+
+Penugasan adalah apa yang diminta kelas: judul, deskripsi teks biasa, template GitHub opsional, satu syarat deployment ("path ini menjawab 2xx"), dan tenggat. Sakala mengecek syarat itu sekali setiap deployment proyek peserta yang tertaut berhasil, dan pengajar atau mentor bisa meminta cek ulang. Peserta menautkan satu proyek dari ruang pesertanya sendiri, lalu menekan "Kumpulkan". **Tidak ada nilai, skor, atau komentar penilaian di tabel, respons, atau audit mana pun** (design ADR-026 §4, keputusan 8 dan 9 tanggal 30 November 2026).
+
+### Endpoint penugasan
+
+Semua di bawah `/api/v1`, di balik `SAKALA_LEARN_ENABLED` (mati: `404`), dengan aturan `403` dan `404` yang sama seperti endpoint kelas di atas. "Peserta" berarti akun dengan keanggotaan `active` dan ruang peserta di kelas penugasan itu; "staf" berarti pengajar atau mentor kelas itu yang masih sah di host. Pemilik host yang bukan staf ditolak `403` di semua endpoint ini. Endpoint peserta tidak pernah menerima ID peserta lain: keanggotaan selalu dicari dari akun sesi.
+
+| Method | Path | Siapa | Body | Jawaban sukses | Error bisnis |
+| --- | --- | --- | --- | --- | --- |
+| `GET` | `app/classrooms/{classroom}/assignments` | pengajar, mentor | – | `200` daftar `AssignmentResource`, menurut `position` | – |
+| `POST` | `app/classrooms/{classroom}/assignments` | pengajar | [Body penugasan](#body-penugasan) | `201` `AssignmentResource` | `422 ASSIGNMENT_LIMIT_REACHED`, `409 CLASSROOM_ARCHIVED` |
+| `PUT` | `app/classrooms/{classroom}/assignments/order` | pengajar | `assignment_ids`: setiap ID penugasan kelas tepat sekali, dalam urutan baru | `204` | `422` `errors.assignment_ids` bila daftar tidak lengkap atau ganda, `409 CLASSROOM_ARCHIVED` |
+| `GET` | `app/assignments/{assignment}` | pengajar, mentor, peserta | – | `200` `AssignmentResource` | – |
+| `PATCH` | `app/assignments/{assignment}` | pengajar | field mana pun dari [Body penugasan](#body-penugasan) | `200` `AssignmentResource` | `409 CLASSROOM_ARCHIVED` |
+| `DELETE` | `app/assignments/{assignment}` | pengajar, juga setelah kelas selesai | – | `204`; submission dan cek ikut terhapus, proyek peserta tetap | – |
+| `GET` | `app/assignments/{assignment}/summary` | pengajar, mentor | – | `200` `AssignmentSummaryResource` | – |
+| `GET` | `app/assignments/{assignment}/participants` | pengajar, mentor | query `status`, `page`, `per_page` | `200` halaman `AssignmentParticipantResource` | – |
+| `GET` | `app/assignments/{assignment}/participants/{enrollment}/checks` | pengajar, mentor | – | `200` daftar `AssignmentCheckResource`, terbaru dulu | – |
+| `POST` | `app/assignments/{assignment}/checks` | pengajar, mentor | `enrollment_id` (opsional) | `202` daftar `AssignmentCheckRequestResource` | `429 ASSIGNMENT_CHECK_RATE_LIMITED` |
+| `GET` | `app/classrooms/{classroom}/me/assignments` | peserta | – | `200` daftar `ParticipantAssignmentResource`, menurut `position` | – |
+| `GET` | `app/assignments/{assignment}/submission` | peserta | – | `200` `AssignmentProgressResource` miliknya | – |
+| `PUT` | `app/assignments/{assignment}/project` | peserta | `project_id` (UUID) | `200` `AssignmentProgressResource` | `422 ASSIGNMENT_PROJECT_INVALID`, `409 ASSIGNMENT_PROJECT_TAKEN`, `409 CLASSROOM_ARCHIVED` |
+| `POST` | `app/assignments/{assignment}/submission` | peserta | – | `200` `AssignmentProgressResource` | `409 ASSIGNMENT_PROJECT_MISSING`, `409 ASSIGNMENT_PAST_DUE`, `409 ASSIGNMENT_NOTHING_DEPLOYED`, `409 CLASSROOM_ARCHIVED` |
+| `GET` | `app/assignments/{assignment}/submission/checks` | peserta | – | `200` daftar `AssignmentCheckResource` miliknya, terbaru dulu | – |
+
+`{enrollment}` di `participants/{enrollment}/checks` dan `enrollment_id` di `POST .../checks` dicari di kelas penugasan itu; ID dari kelas lain (atau yang tidak aktif, untuk `POST .../checks`) menjadi `404` generik. Kelas dianggap selesai saat `ends_at` lewat, seperti di atas: membaca tetap terbuka, menulis ditolak `CLASSROOM_ARCHIVED` kecuali menghapus penugasan.
+
+### Body penugasan
+
+| Field | Tipe | Wajib di `POST` | Aturan | Default |
+| --- | --- | --- | --- | --- |
+| `title` | string | ya | maks. 120 karakter, tanpa karakter kontrol atau tanda format tak terlihat (Unicode `Cc`, `Cf`, `U+2028`, `U+2029`) | – |
+| `description` | string atau null | tidak | teks biasa, maks. 2.000 karakter, tanpa karakter kontrol selain tab dan baris baru. `null` atau kosong menghapusnya. **Console me-render-nya sebagai teks**, jangan sebagai HTML atau Markdown | `null` |
+| `template_repository` | string atau null | tidak | alamat repository GitHub dalam bentuk apa pun yang diterima form proyek (`owner/repo`, URL-nya, halaman branch, bentuk SSH), dibaca dengan parser yang sama (`RepositoryParser`); disimpan sebagai `owner/repo`. `null` atau kosong menghapusnya | `null` |
+| `check_path` | string | tidak | lihat [Path cek](#path-cek) | `/` |
+| `due_at` | string tanggal ISO 8601 | ya | setelah sekarang, dan tidak setelah `ends_at` kelas | – |
+| `allows_late` | boolean | tidak | pengumpulan setelah `due_at` diterima dan ditandai `late` | `true` |
+
+Di `PATCH` semua field opsional; field yang tidak dikirim tidak berubah. Mengubah `due_at` atau `allows_late` tidak mengubah `late` pengumpulan yang sudah ada. Satu kelas paling banyak punya **50** penugasan (`AssignmentRules::MAX_PER_CLASSROOM`), supaya ringkasan dan putaran cek tetap terbatas. Validasi gagal menjawab `422` dengan `errors.<field>`.
+
+### Path cek
+
+`check_path` adalah kendali SSRF (design §12): API sendiri yang mengirim request, jadi path hanya boleh menunjuk tempat di host proyek itu. Aturannya di `App\Support\Learn\AssignmentCheckPath`:
+
+- diawali tepat satu `/`, paling panjang **200** karakter (design §12);
+- hanya huruf dan angka ASCII serta `-._~!$&'()*+,;=:/`, ditambah percent-encoding (`%` dan dua digit heksadesimal);
+- tidak ada segmen kosong (`//` di mana pun) dan tidak ada segmen `.` atau `..`;
+- setelah di-decode sekali, tidak boleh muncul `/` baru, `\`, `@`, `?`, `#`, `%`, spasi, atau karakter kontrol. Jadi `%2e%2e`, `%2f`, `%5c`, `%00`, `%20`, `%40`, `%3f`, `%23`, dan `%25` (encode ganda) ditolak;
+- **query string tidak diterima.** `?` ditolak, mentah maupun ter-encode. Path kesehatan tidak butuh query, dan menolaknya membuat aturan lebih pendek dan mudah diuji. Kalau pilot butuh query, aturannya diperluas di irisan berikutnya;
+- fragmen (`#`), skema (`http://...`), dan kredensial (`user@host`) tidak mungkin lolos karena aturan di atas.
+
+Contoh diterima: `/`, `/health`, `/api/v1/status`, `/.well-known/health`, `/caf%C3%A9`. Contoh ditolak: `//evil.example/x`, `/@evil`, `/a\b`, `/a b`, `/health?x=1`, `/health#top`, `/a//b`, `/..`, `/%2e%2e/admin`, `/a%2fb`, `/a%00`, `/%252e`, `/100%`. Daftar lengkap kasus ada di `tests/Unit/Support/AssignmentCheckPathTest.php`.
+
+**URL cek tidak pernah berasal dari masukan.** `AssignmentCheckUrl` membentuknya dari slug proyek dan domain proyek instalasi: `<scheme>://<slug>.<SAKALA_PROJECT_DEFAULT_DOMAIN>[:<port>]<check_path>`, dengan scheme dan port yang sama seperti `public_url` (`SAKALA_PROJECT_URL_SCHEME`, `SAKALA_PROJECT_URL_PORT`). Custom domain proyek tidak pernah dipakai, begitu juga `default_domain` yang tersimpan. Setelah dirakit, URL di-parse ulang (league/uri lewat `Illuminate\Support\Uri`) dan ditolak bila host atau path-nya bukan yang dimasukkan, atau ada kredensial, query, atau fragmen. Path lama yang tersimpan dicek ulang sebelum setiap request; yang tidak lolos tidak pernah diminta.
+
+### Cek otomatis setelah deploy
+
+Setiap kali deployment proyek yang tertaut ke penugasan berhasil dan menjadi deployment aktif proyek itu, API mengantrekan satu `RunAssignmentCheckJob`, dari `TransitionDeploymentAction` di tempat status `succeeded` diset. Pencarian submission dan pengiriman job berjalan **setelah transaction deploy commit** (`DB::afterCommit`), dan error apa pun di sana dilaporkan lalu ditelan, seperti email notifikasi: Learn tidak pernah menggagalkan atau membatalkan deployment. Job itu:
+
+1. diam bila `SAKALA_LEARN_ENABLED` mati, submission atau proyeknya sudah tidak ada, deployment itu bukan lagi deployment aktif proyek (deployment yang lebih baru punya cek sendiri), atau proyek tidak `active` dan `running`. **Cek tidak pernah membangunkan proyek**;
+2. mengirim satu `GET` ke URL cek dengan `User-Agent: Sakala-Learn-Check/1`, batas sambung **3 detik** dan batas **10 detik untuk seluruh request**, **tanpa mengikuti redirect**, dan tanpa mengunduh body. Request memakai handler cURL Guzzle (`CURLOPT_TIMEOUT_MS`), bukan stream handler yang batasnya hanya per jeda baca: server yang mengirim header sedikit demi sedikit tetap diputus di 10 detik. Status diambil di callback `on_headers`, yang langsung menghentikan transfer;
+3. mencatat satu baris `assignment_checks` dan menyimpan paling banyak **20** cek terbaru per submission. Sebelum mencatat, deployment aktif proyek dibaca ulang di dalam transaction; kalau selama request berjalan deployment lain menjadi aktif, hasil cek ini dibuang, karena deployment baru punya ceknya sendiri.
+
+| `result` | Arti | `http_status` |
+| --- | --- | --- |
+| `passed` | menjawab 2xx | statusnya |
+| `failed` | menjawab selain 2xx, termasuk 3xx (redirect dicatat sebagai hasil, tidak diikuti) | statusnya |
+| `unreachable` | gagal sambung, timeout, DNS, atau TLS | `null` |
+
+Deployment proyek yang disuspend admin, deployment lama yang selesai terlambat, dan proyek yang dihapus tidak dicek. Kalau worker antrean mati, cek tidak tercatat dan peserta berstatus `unchecked` sampai dicek ulang (design §11).
+
+**Antrean.** Job dikirim ke antrean `SAKALA_LEARN_CHECK_QUEUE` (config `sakala.learn.check_queue`, default `default`, jadi instalasi self-host tidak berubah). Satu cek bisa memegang worker sampai sekitar 10 detik. Untuk hosted, pakai `SAKALA_LEARN_CHECK_QUEUE=learn-checks` dan worker `php artisan queue:work --queue=default,learn-checks`: worker selalu mengambil email dan job lain di `default` lebih dulu, dan satu cek paling lama menunda job berikutnya sekitar 10 detik. Mengubah perintah worker di compose deployment adalah pekerjaan terpisah di `sakala-deployment`. `$timeout` job 15 detik (10 detik request ditambah 5 detik untuk memuat dan mencatat).
+
+**Self-host dan domain internal.** URL cek selalu `<slug>.<SAKALA_PROJECT_DEFAULT_DOMAIN>`. Kalau instalasi self-host mengarahkan domain proyek itu ke alamat internal, pengajar bisa membuat API mengirim GET ke host di bawah domain itu dengan path pilihannya. Yang kembali ke pengajar hanya hasil (`passed`, `failed`, `unreachable`), status HTTP, dan durasi; body tidak pernah dibaca atau disimpan. Request cek melewati Edge dan router node seperti pengunjung biasa, jadi kemungkinan besar ikut dihitung sebagai aktivitas dan menunda tidur otomatis proyek itu satu kali (belum dibuktikan di staging).
+
+### "Periksa ulang"
+
+`POST app/assignments/{assignment}/checks` dengan `enrollment_id` memeriksa satu peserta; tanpa `enrollment_id` (atau `null`) memeriksa semua peserta aktif penugasan itu. Jawabannya `202` dengan satu baris per peserta yang diminta, dan request HTTP-nya berjalan di `RunAssignmentCheckJob` (trigger `manual`), jadi hasilnya dibaca kemudian lewat daftar cek atau ringkasan.
+
+| `outcome` | `reason` | Arti |
+| --- | --- | --- |
+| `queued` | `null` | cek diantrekan untuk deployment aktif proyek itu |
+| `skipped` | `sleeping` | proyek sedang tidur; tidak ada request, tidak dibangunkan |
+| `skipped` | `not_running` | proyek tidak `running` (belum pernah deploy, berhenti, gagal, crash, sedang deploy) atau tidak `active` (disuspend) |
+| `skipped` | `no_project` | belum ada proyek tertaut |
+| `skipped` | `rate_limited` | hanya di putaran: proyek ini sudah dicek ulang dalam batas per proyeknya (misalnya lewat cek satu peserta semenit sebelumnya) |
+
+Yang dilewati tidak dicatat di `assignment_checks`. Batasnya (design §12), dihitung di cache lewat `RateLimiter` dengan kunci per proyek dan per kelas:
+
+| Batas | Variabel | Default |
+| --- | --- | --- |
+| cek satu proyek | `SAKALA_ASSIGNMENT_RECHECK_RATE_LIMIT` | 1 per menit per proyek |
+| putaran semua peserta | `SAKALA_ASSIGNMENT_RECHECK_ROUND_RATE_LIMIT` | 1 per 10 menit per kelas (semua penugasan kelas itu bersama) |
+
+Cek satu peserta yang melewati batas per proyek, dan putaran yang melewati batas per kelas, menjawab `429 ASSIGNMENT_CHECK_RATE_LIMITED` dengan `retry_after` (detik), dan tidak ada yang diantrekan. Di dalam putaran, proyek yang sudah melewati batas per proyeknya dilewati dengan `rate_limited`, jadi putaran tidak bisa mengenai satu proyek lebih sering daripada cek satu peserta. Setiap percobaan dihitung dengan satu increment cache yang atomik (nilai balik `RateLimiter::hit()`), jadi dua permintaan bersamaan tidak bisa sama-sama memakai jatah terakhir. Percobaan yang ditolak tetap dihitung di jendela yang sama.
+
+### Menautkan proyek dan "Kumpulkan"
+
+**Tautkan** (`PUT .../project`): proyek dicari di ruang peserta milik keanggotaan sesi, bukan di workspace yang disebut klien. Proyek di ruang peserta lain, di workspace pribadi, di tim, yang sudah dihapus, atau yang tidak ada mendapat jawaban yang sama, `422 ASSIGNMENT_PROJECT_INVALID`. Satu proyek hanya untuk satu penugasan (index unik `assignment_submissions.project_id`): proyek yang sudah tertaut ke penugasan lain mendapat `409 ASSIGNMENT_PROJECT_TAKEN` dengan `assignment_id`. Menautkan proyek yang sama lagi tidak mengubah apa pun. Menautkan proyek lain **mengosongkan pengumpulan yang sudah ada**, karena pengumpulan itu menunjuk deployment proyek sebelumnya; peserta menekan "Kumpulkan" lagi. Proyek yang dihapus peserta membuat statusnya `not_started` lagi, dan proyek lain bisa ditautkan.
+
+**Kumpulkan** (`POST .../submission`, keputusan 9):
+
+- butuh proyek tertaut (`409 ASSIGNMENT_PROJECT_MISSING`);
+- mencatat deployment proyek saat itu: **deployment terbaru yang masih antre atau sedang build/start kalau ada**, kalau tidak deployment aktifnya (`409 ASSIGNMENT_NOTHING_DEPLOYED` bila keduanya tidak ada), beserta commit-nya dan **waktu request diterima** (`submitted_at`);
+- `late` = `submitted_at` setelah `due_at`. Deployment yang masih antre saat tenggat tidak membuat pekerjaan terlambat, karena yang dihitung waktu tekan tombol;
+- setelah `due_at`, bila `allows_late` `false`, ditolak `409 ASSIGNMENT_PAST_DUE` (dengan `due_at`), dan pengumpulan sebelumnya tetap;
+- diterima walaupun cek terakhir gagal; Console menulis satu kalimat soal itu dari `status`;
+- mengumpulkan lagi menimpa baris yang sama; setiap pengumpulan tercatat di audit (`assignment.submitted` dengan `resubmitted`);
+- proyek tetap bisa di-deploy setelah dikumpulkan: staf melihat `submitted_commit_sha` dan `running_commit_sha` berdampingan.
+
+`submitted_commit_sha` dari deployment yang masih antre bisa `null` saat ditekan (commit baru diketahui setelah checkout); respons lalu menampilkan commit deployment itu begitu ada. **Sisa risiko yang diterima (design §6):** deployment yang masih antre baru menentukan commit saat checkout, yaitu commit terbaru di branch saat itu. Jadi push yang dibuat setelah tenggat, sebelum deployment antre itu mulai, bisa ikut tercatat sebagai pengumpulan tepat waktu. Pengajar tetap melihat commit dan waktu deployment, dan GitHub mencatat waktu push.
+
+### Status turunan
+
+Status peserta dihitung saat dibaca dari data deployment dan cek, tidak disimpan (`AssignmentProgress::statusOf()`). "Deployment terbaru" adalah deployment proyek tertaut dengan `sequence` tertinggi yang tidak `cancelled`.
+
+| `status` | Label di design | Aturan |
+| --- | --- | --- |
+| `not_started` | Belum mulai | belum ada proyek tertaut, atau proyeknya belum punya deployment |
+| `in_progress` | Berjalan | deployment terbaru `queued` atau sedang build/start (status apa pun yang belum selesai) |
+| `failed` | Gagal build | deployment terbaru `failed`; `failure_category` dari `DeploymentFailureClassifier` (sama dengan ringkasan admin), `unknown` tanpa kode |
+| `unchecked` | (tambahan) | deployment terbaru berhasil, tetapi belum ada cek untuk deployment itu: cek masih antre, atau worker antrean mati |
+| `unhealthy` | Tidak sehat | deployment terbaru berhasil, dan cek terbarunya untuk deployment itu `failed` atau `unreachable` |
+| `healthy` | Sehat | deployment terbaru berhasil, dan cek terbarunya untuk deployment itu `passed` |
+
+Status membaca **cek terbaru milik deployment terbaru**, bukan sekadar baris cek terbaru. Cek dari deployment yang lebih lama tidak pernah dipakai untuk deployment yang lebih baru: deployment baru yang belum dicek tampil `unchecked`, dan cek lambat deployment lama yang tercatat belakangan tidak menutupi hasil deployment baru. `last_check` tetap menampilkan cek terbaru dari deployment mana pun.
+
+### `AssignmentResource`
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `id` | string UUID | ID penugasan. |
+| `classroom_id` | string UUID | Kelasnya. |
+| `title` | string | Judul. |
+| `description` | string atau null | Teks biasa; render sebagai teks. |
+| `template_repository` | string atau null | `owner/repo` di GitHub. |
+| `template_url` | string atau null | `https://github.com/<owner>/<repo>`. |
+| `template_generate_url` | string atau null | Halaman "Use this template" GitHub, `https://github.com/<owner>/<repo>/generate`, untuk langkah "Buat repo dari template". Sakala tidak membuat repo atas nama peserta. |
+| `check_path` | string | Path yang harus menjawab 2xx. |
+| `due_at` | string ISO 8601 | Tenggat. |
+| `allows_late` | boolean | Pengumpulan terlambat diterima dan ditandai. |
+| `position` | integer | Urutan di kelas, mulai 1. |
+| `created_at`, `updated_at` | string ISO 8601 | Waktu dibuat dan diubah. |
+
+### `AssignmentProgressResource`
+
+Posisi satu peserta pada satu penugasan. Untuk peserta lewat `GET .../submission`, `PUT .../project`, `POST .../submission`, dan `progress` di `ParticipantAssignmentResource`; untuk staf sebagai `progress` di `AssignmentParticipantResource`. Semua field selalu ada.
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `status` | `not_started` \| `in_progress` \| `failed` \| `unchecked` \| `unhealthy` \| `healthy` | [Status turunan](#status-turunan). |
+| `failure_category` | `DeploymentFailureCategory` atau null | Hanya untuk `failed`: `checkout`, `build`, `release`, `start`, `health`, `route`, `timeout`, `resource`, `node`, `scheduling`, `unknown`. |
+| `submission_id` | string UUID atau null | `null` sebelum ada proyek tertaut. |
+| `project` | object atau null | `id`, `name`, `public_url` (alamat yang dibuka orang), `runtime_status` (`RuntimeStatus`, misalnya `running` atau `sleeping`). `null` tanpa proyek tertaut atau bila proyeknya dihapus. |
+| `check_url` | string atau null | URL persis yang diminta cek. |
+| `latest_deployment` | object atau null | Deployment terbaru yang tidak dibatalkan: `id`, `sequence` (integer), `status` (`DeploymentStatus`), `commit_sha` (string atau null), `created_at` dan `finished_at` (ISO 8601 atau null). Waktu deployment terakhir untuk ringkasan. |
+| `running_commit_sha` | string atau null | Commit deployment aktif yang sedang melayani proyek. |
+| `submitted` | boolean | Sudah menekan "Kumpulkan" (dan belum dikosongkan karena menautkan proyek lain). |
+| `submitted_at` | string ISO 8601 atau null | Waktu tekan terakhir. |
+| `submitted_deployment_id` | string UUID atau null | Deployment yang dicatat saat itu. |
+| `submitted_commit_sha` | string atau null | Commit-nya; `null` sampai diketahui. |
+| `late` | boolean atau null | Dikumpulkan setelah `due_at`; `null` sebelum mengumpulkan. |
+| `last_check` | `AssignmentCheckResource` atau null | Cek terbaru submission ini, dari deployment mana pun. |
+
+### `AssignmentCheckResource`
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `id` | integer | ID cek. |
+| `deployment_id` | string UUID atau null | Deployment yang melayani saat cek; `null` setelah deployment itu dihapus. |
+| `trigger` | `deploy` \| `manual` | Setelah deploy berhasil, atau "Periksa ulang". |
+| `result` | `passed` \| `failed` \| `unreachable` | Lihat tabel di [Cek otomatis](#cek-otomatis-setelah-deploy). Status teknis, bukan nilai. |
+| `http_status` | integer atau null | Status yang dijawab, termasuk 3xx; `null` bila tidak terjangkau. |
+| `duration_ms` | integer | Lama request, milidetik. |
+| `checked_at` | string ISO 8601 | Waktu cek. |
+
+### `AssignmentSummaryResource`
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `assignment_id` | string UUID | Penugasannya. |
+| `participants_count` | integer | Peserta aktif kelas. |
+| `counts` | object | Jumlah peserta per status: `not_started`, `in_progress`, `failed`, `unchecked`, `unhealthy`, `healthy` (integer, selalu keenamnya, jumlahnya sama dengan `participants_count`). |
+| `failure_categories` | array of `{category, count}` | Kategori dari peserta `failed`, terbanyak dulu (seri mengikuti urutan enum), kategori bernilai 0 tidak ditampilkan. Design §6 menambahkan "cek gagal" ke daftar ini; di API angkanya adalah `counts.unhealthy`, dan Console yang menampilkannya berdampingan. |
+| `submitted_count` | integer | Peserta yang sudah menekan "Kumpulkan". |
+| `late_count` | integer | Dari mereka, yang terlambat. |
+
+### `AssignmentParticipantResource`
+
+Satu peserta aktif di daftar staf, urut waktu bergabung. Halaman standar Laravel (`data`, `links`, `meta`), `per_page` 1 sampai 100, default 25; query `status` menyaring satu status turunan.
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `enrollment_id` | string UUID | ID keanggotaan; dipakai `enrollment_id` "Periksa ulang" dan daftar cek peserta. |
+| `seat_workspace_id` | string UUID atau null | Ruang peserta, untuk membuka proyek, deployment, dan log sebagai `viewer`. |
+| `account` | object atau null | `id` (integer), `name`, `username`. Tanpa email. |
+| `student_number` | string atau null | NIM; `null` bila kelas tidak memintanya. |
+| `progress` | `AssignmentProgressResource` | Posisinya pada penugasan. |
+
+### `ParticipantAssignmentResource`
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `assignment` | `AssignmentResource` | Penugasannya. |
+| `progress` | `AssignmentProgressResource` | Posisi pemanggil sendiri; `not_started` dengan nilai `null` sebelum menautkan proyek. |
+
+### `AssignmentCheckRequestResource`
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `enrollment_id` | string UUID | Pesertanya. |
+| `submission_id` | string UUID atau null | `null` bila belum pernah menautkan proyek. |
+| `outcome` | `queued` \| `skipped` | Lihat ["Periksa ulang"](#periksa-ulang). |
+| `reason` | `sleeping` \| `not_running` \| `no_project` \| `rate_limited` \| null | Alasan dilewati; `null` untuk `queued`. |
+
+Semua enum di atas di dokumen OpenAPI berupa `$ref` ke skema yang dibuat dari enum PHP-nya (`AssignmentParticipantStatus`, `AssignmentCheckResult`, `AssignmentCheckTrigger`, `AssignmentCheckOutcome`, `AssignmentCheckSkipReason`, `DeploymentFailureCategory`, `DeploymentStatus`, `RuntimeStatus`), dan `ClassroomOpenApiEnumTest` mencocokkannya. Console menampilkan nilai yang tidak dikenal sebagai keadaan umum.
 
 ## `GET app/pilot-limits`
 
@@ -359,6 +584,10 @@ Bertambah blok `learn` untuk workspace yang diminta:
 | Kelas tidak melewati `max_classrooms` | hitungan di bawah row lock workspace host | Lock yang sama dipakai menghapus tim dan kelas |
 | Hanya staf sah yang menjadi `viewer` ruang peserta | `ClassroomStaffAccess` saat bergabung, saat staf ditambah atau dicabut, dan saat keanggotaan host berubah | Tambah, ubah, dan cabut staf, juga keluar, dikeluarkan, dan turun peran di host mengunci host lalu kelas; bergabung mengunci kelas, jadi salah satunya selalu melihat hasil yang lain |
 | Host tidak hilang selama punya kelas | FK `classrooms.host_workspace_id` `RESTRICT`, ditambah cek di `DeleteTeamWorkspaceAction` dan `DeleteAccountAction` | – |
+| Satu submission per penugasan per peserta | index unik `assignment_submissions (assignment_id, enrollment_id)` | Tautkan dan kumpulkan mengunci baris keanggotaan peserta (`FOR UPDATE`), jadi dua klik berjalan bergantian |
+| Satu proyek untuk satu penugasan | index unik `assignment_submissions.project_id` (NULL tidak bentrok) | Dicek di bawah kunci keanggotaan; pelanggaran index dipetakan ke `ASSIGNMENT_PROJECT_TAKEN` lewat savepoint |
+| Kelas tidak melewati 50 penugasan, posisi tidak ganda | hitungan dan `MAX(position)` di bawah row lock kelas | Buat, ubah, urutkan, dan hapus penugasan mengunci baris kelas |
+| Paling banyak 20 cek per submission | `RunAssignmentCheckAction` memangkas di transaction yang sama dengan cek baru | Dua cek bersamaan bisa menyisakan 21 sebentar; cek berikutnya memangkasnya lagi |
 
 Urutan kunci semua jalur kelas: `users`, lalu `workspaces` (host atau ruang peserta), lalu `classrooms`, lalu `limit_profiles`.
 
@@ -368,14 +597,19 @@ Urutan kunci semua jalur kelas: `users`, lalu `workspaces` (host atau ruang pese
 - **Membuat dan menghapus kelas, tambah, ubah, dan cabut staf, keluar, dikeluarkan, dan turun peran** mengunci workspace host lalu kelas. Tambah staf mengunci baris akun staf baru dengan `FOR KEY SHARE` lebih dulu.
 - **Impor, kirim ulang, dan cabut undangan** mengunci kelas, lalu baris undangan. Tidak ada foreign key ke `users` yang ditulis, jadi tidak perlu kunci akun.
 - **Menghapus akun** mengunci baris akun, lalu workspace pribadi dan ruang pesertanya, lalu host dan kelas tempat akun itu menjadi pengajar.
+- **Penugasan** (buat, ubah, urutkan, hapus) mengunci kelas saja.
+- **Tautkan proyek dan kumpulkan** mengunci baris keanggotaan peserta saja (setelah `classrooms` di urutan di atas, seperti menerima undangan). Tidak ada kelas, workspace, atau proyek yang dikunci; insert submission hanya mengambil `FOR KEY SHARE` foreign key ke proyek dan penugasan, yang tidak bentrok dengan update proyek oleh deploy.
+- **Cek** tidak mengunci apa pun selama request HTTP; hanya membaca ulang deployment aktif, mencatat hasil, dan memangkas di transaction pendek setelahnya, tanpa kunci baris. Pemicunya di jalur deploy berjalan setelah transaction deploy commit, jadi jalur deploy tidak mendapat kunci atau query baru di dalam transaction-nya.
 
-Test bersamaan ada di `tests/Feature/Concurrency/ClassroomLockingTest.php` (PostgreSQL): dua impor bersamaan, tambah dan cabut staf bersamaan dengan bergabung (termasuk staf yang ditambah di antara kunci akun dan kunci kelas), dua pengajar yang mundur bersamaan, dan menerima undangan yang sedang dicabut.
+Test bersamaan ada di `tests/Feature/Concurrency/ClassroomLockingTest.php` (PostgreSQL): dua impor bersamaan, tambah dan cabut staf bersamaan dengan bergabung (termasuk staf yang ditambah di antara kunci akun dan kunci kelas), dua pengajar yang mundur bersamaan, dan menerima undangan yang sedang dicabut. Untuk penugasan di `tests/Feature/Concurrency/AssignmentLockingTest.php`: satu proyek ditautkan ke dua penugasan bersamaan, dua pengumpulan bersamaan, dan dua penugasan dibuat bersamaan.
 
 ## Rollback migrasi
 
 `2026_11_30_000002_create_classrooms_tables` menolak di-rollback selama masih ada workspace `class_seat` atau workspace dengan `limit_profile_source = classroom`, dengan pesan yang menyebut jumlahnya. Hapus kelas dan ruang pesertanya dulu.
 
 `2026_11_30_000003_add_classroom_invitations` menambah kolom `invited_name`, `invited_email`, `invite_token_hash` (unik), `invite_expires_at`, dan `invited_at` di `classroom_enrollments`, index `(status, invite_expires_at)` untuk penyapu, dan index unik parsial per alamat. Semua kolom nullable dan tabelnya kecil (fitur mati di production), jadi kuncinya singkat (`lock_timeout` 5 detik di PostgreSQL). Rollback menolak selama masih ada baris `invited` atau baris dengan `source = csv` (peserta yang datang dari CSV, aktif maupun `ended`), dengan pesan yang menyebut kedua jumlahnya, karena irisan pertama tidak mengenal nilai `csv`. Cabut undangannya dan hapus kelas peserta itu dulu; selama peserta CSV masih aktif, rollback memang tidak bisa dijalankan.
+
+`2026_12_01_000001_create_assignments_tables` membuat `assignments`, `assignment_submissions`, dan `assignment_checks` (tabel baru, `lock_timeout` 5 detik di PostgreSQL). Rollback menolak selama masih ada penugasan, dengan pesan yang menyebut jumlahnya; hapus penugasannya dulu (`DELETE app/assignments/{id}`), submission dan cek ikut terhapus.
 
 ## Audit dan data pribadi
 
@@ -395,10 +629,17 @@ Test bersamaan ada di `tests/Feature/Concurrency/ClassroomLockingTest.php` (Post
 | `classroom.invitation_resent` | kelas | `host_workspace_id`, `enrollment_id` |
 | `classroom.invitation_revoked` | kelas | `host_workspace_id`, `enrollment_id` |
 | `classroom.invitations_pruned` | kelas | `host_workspace_id`, `count`; aktor `system` |
+| `assignment.created` | kelas | `host_workspace_id`, `assignment_id`, `allows_late`, `has_template` |
+| `assignment.updated` | kelas | `host_workspace_id`, `assignment_id`, `fields` (nama field yang berubah, tanpa nilainya) |
+| `assignment.deleted` | kelas | `host_workspace_id`, `assignment_id`, `submissions` (jumlah yang sudah dikumpulkan) |
+| `assignment.reordered` | kelas | `host_workspace_id`, `assignment_ids` (urutan baru) |
+| `assignment.project_linked` | kelas | `host_workspace_id`, `assignment_id`, `enrollment_id`, `project_id`, `previous_project_id`, `submission_cleared` |
+| `assignment.submitted` | kelas | `host_workspace_id`, `assignment_id`, `enrollment_id`, `deployment_id`, `late`, `resubmitted` |
+| `assignment.checks_requested` | kelas | `host_workspace_id`, `assignment_id`, `enrollment_id` (`null` untuk semua peserta), `queued` (jumlah) |
 | `workspace.created` | ruang peserta | `type` (`class_seat`), `classroom_id` |
 | `workspace.deleted` | ruang peserta | `reason` (`account_deleted`), `type` (`class_seat`) |
 
-Audit hanya memuat ID, peran, dan nama field. Nama kelas, nama orang, email, NIM, dan token tidak pernah masuk audit. Alias subjek di API admin adalah `classroom`.
+Audit hanya memuat ID, peran, flag, jumlah, dan nama field. Nama kelas, judul dan deskripsi penugasan, nama orang, email, NIM, dan token tidak pernah masuk audit. Hasil cek tidak masuk audit; tabelnya hanya memuat status HTTP dan durasi, bukan isi response. Alias subjek di API admin adalah `classroom`.
 
 Data yang disimpan untuk peserta: keanggotaan, NIM (bila kelas memintanya), waktu bergabung, dan untuk baris CSV nama serta alamat email dari file. Staf kelas melihatnya di daftar peserta bersama nama, username, dan username GitHub akun yang bergabung, tetapi tidak pernah email akun. Nama, alamat, dan NIM dari CSV tidak masuk audit, log aplikasi, atau email undangan. Undangan yang kedaluwarsa lebih dari 30 hari dihapus penyapu; menghapus akun peserta mengosongkan nama dan alamat CSV di barisnya. Pemberitahuan privasi untuk data ini (privasi-v5) harus berlaku sebelum fitur dinyalakan di production.
 
@@ -406,7 +647,8 @@ Sisa risiko: email undangan dikirim lewat queue, jadi payload job (alamat dan to
 
 ## Belum di irisan ini
 
-- Penugasan, cek deployment, pengumpulan, dan ringkasan pengajar (irisan A3).
+- Snapshot agregat saat tenggat lewat (`assignment_snapshots`) dan survei pengajar (irisan A6).
+- Syarat deployment selain "path menjawab 2xx" (teks di halaman, `{nim}`), query string di path cek.
 - Mengeluarkan peserta aktif, siklus akhir kelas, dan pindah proyek ke workspace pribadi (irisan A5).
 - Batas agregat kelas (`max_classroom_active_containers`, `max_classroom_builds_per_hour`) belum diperiksa saat deploy.
 - Daftar `GET app/workspaces` belum berhalaman; pengajar kelas besar menerima satu baris per ruang peserta. Perlu paginasi atau penyaringan `class_seat` sebelum kelas besar.

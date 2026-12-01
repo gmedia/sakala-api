@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Policies;
 
 use App\Models\Classroom;
+use App\Models\ClassroomEnrollment;
 use App\Models\User;
 use App\Models\Workspace;
 
@@ -39,5 +40,14 @@ final class ClassroomPolicy
     {
         return $classroom->staffRoleOf($user)?->managesClassroom() === true
             && $classroom->host?->roleOf($user)?->managesProjects() === true;
+    }
+
+    /**
+     * An active participant with a class seat: reads the class's assignments,
+     * links a project from their own seat, and submits (ADR-026, slice A3).
+     */
+    public function participate(User $user, Classroom $classroom): bool
+    {
+        return ClassroomEnrollment::activeOf($user, $classroom->id) !== null;
     }
 }
