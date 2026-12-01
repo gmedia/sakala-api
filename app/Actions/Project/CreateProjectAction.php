@@ -15,6 +15,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\GitHub\GithubInstallationService;
+use App\Services\Learn\ClassSeatGate;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Support\GitHub\RepositoryParser;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -37,6 +38,7 @@ final class CreateProjectAction
         private readonly RecordUsageSignalAction $recordAction,
         private readonly RequestProjectInspectionAction $requestInspection,
         private readonly CreatePersonalWorkspaceAction $createPersonalWorkspace,
+        private readonly ClassSeatGate $classSeats,
     ) {}
 
     /**
@@ -62,6 +64,9 @@ final class CreateProjectAction
                 if ($workspace->roleOf($user)?->managesProjects() !== true) {
                     throw new AuthorizationException;
                 }
+
+                // A class seat whose class ended, or whose participant was removed, takes no new project (ADR-026).
+                $this->classSeats->ensureOpen($workspace);
 
                 $this->runtimeLimitService->checkProjectCreationLimit($user, $workspace);
 

@@ -49,6 +49,12 @@ class Workspace extends Model
     /** @use HasFactory<WorkspaceFactory> */
     use HasFactory, HasUuids;
 
+    /** On seatClassroom(): the status of the enrollment that owns the seat. */
+    public const SEAT_STATUS_ATTRIBUTE = 'seat_enrollment_status';
+
+    /** On seatClassroom(): when a teacher removed the participant, or null. */
+    public const SEAT_REMOVED_AT_ATTRIBUTE = 'seat_removed_at';
+
     public function isPersonal(): bool
     {
         return $this->type === WorkspaceType::Personal;
@@ -170,11 +176,20 @@ class Workspace extends Model
      * row for any other type; WorkspaceResource only reads it for a class
      * seat, and lists load it with loadSeatClassrooms().
      *
+     * The enrollment's `status` and `removed_at` come along in the same
+     * query as SEAT_STATUS_ATTRIBUTE and SEAT_REMOVED_AT_ATTRIBUTE, so the
+     * resource can say when a removed participant's seat goes (slice A5).
+     *
      * @return HasOneThrough<Classroom, ClassroomEnrollment, $this>
      */
     public function seatClassroom(): HasOneThrough
     {
-        return $this->hasOneThrough(Classroom::class, ClassroomEnrollment::class, 'seat_workspace_id', 'id', 'id', 'classroom_id');
+        return $this->hasOneThrough(Classroom::class, ClassroomEnrollment::class, 'seat_workspace_id', 'id', 'id', 'classroom_id')
+            ->select('classrooms.*')
+            ->addSelect([
+                'classroom_enrollments.status as '.self::SEAT_STATUS_ATTRIBUTE,
+                'classroom_enrollments.removed_at as '.self::SEAT_REMOVED_AT_ATTRIBUTE,
+            ]);
     }
 
     /**

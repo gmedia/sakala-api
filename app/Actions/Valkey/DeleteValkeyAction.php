@@ -42,7 +42,7 @@ final class DeleteValkeyAction
      * @throws ValkeyInUseException
      * @throws ValkeyBusyException
      */
-    public function handle(User $actor, ManagedValkey $valkey, ?string $reason = null): array
+    public function handle(User|string $actor, ManagedValkey $valkey, ?string $reason = null): array
     {
         return DB::transaction(function () use ($actor, $valkey, $reason): array {
             /** @var ManagedValkey $locked */
@@ -81,7 +81,7 @@ final class DeleteValkeyAction
      *
      * @throws ValkeyBusyException
      */
-    private function cancelProvisioning(User $actor, ManagedValkey $valkey, ?string $reason): ManagedValkey
+    private function cancelProvisioning(User|string $actor, ManagedValkey $valkey, ?string $reason): ManagedValkey
     {
         $create = $valkey->openCommand(AgentCommandType::CreateValkey);
 

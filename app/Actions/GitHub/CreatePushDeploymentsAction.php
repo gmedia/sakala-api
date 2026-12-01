@@ -21,6 +21,9 @@ use App\Enums\WorkspaceRole;
 use App\Exceptions\Bucket\BucketEndpointUnavailableException;
 use App\Exceptions\Bucket\BucketKeyRotatingException;
 use App\Exceptions\Bucket\BucketNotReadyException;
+use App\Exceptions\Classroom\ClassroomArchivedException;
+use App\Exceptions\Classroom\ClassroomParticipantRemovedException;
+use App\Exceptions\Classroom\ProjectMovedException;
 use App\Exceptions\Database\DatabaseEndpointUnavailableException;
 use App\Exceptions\Database\DatabaseNotReadyException;
 use App\Exceptions\Runtime\ActiveContainerLimitExceededException;
@@ -90,6 +93,15 @@ final class CreatePushDeploymentsAction
 
     /** Audit reason of a push skipped because no node runs the project's worker processes. */
     private const SKIP_WORKER_PROCESSES_UNSUPPORTED = 'worker_processes_unsupported';
+
+    /** Audit reason of a push to a class seat whose class has ended (ADR-026, slice A5). */
+    private const SKIP_CLASSROOM_ARCHIVED = 'classroom_archived';
+
+    /** Audit reason of a push to a class seat whose participant a teacher removed (ADR-026, slice A5). */
+    private const SKIP_CLASSROOM_PARTICIPANT_REMOVED = 'classroom_participant_removed';
+
+    /** Audit reason of a push that arrived while the project moved to another workspace (ADR-026, slice A5). */
+    private const SKIP_PROJECT_MOVED = 'project_moved';
 
     /** Audit reason of a push skipped because the attached database's node has not reported its endpoint. */
     public const SKIP_DATABASE_ENDPOINT_UNAVAILABLE = 'database_endpoint_unavailable';
@@ -370,6 +382,12 @@ final class CreatePushDeploymentsAction
             $this->skip($project, $actor, self::SKIP_WORKER_CONTAINER_LIMIT, $commit, "Workspace ini sudah menjalankan worker sebanyak batasnya ({$e->limit}), jadi push terbaru tidak di-deploy. Kurangi replika worker atau tunggu proyek lain yang punya worker tidur, lalu deploy manual.");
         } catch (ProjectWorkerProcessesUnsupportedException) {
             $this->skip($project, $actor, self::SKIP_WORKER_PROCESSES_UNSUPPORTED, $commit, 'Node yang menjalankan proyek ini belum mendukung worker, jadi push terbaru tidak di-deploy. Hapus worker di pengaturan proyek, atau tunggu operator memperbarui agent, lalu deploy manual.');
+        } catch (ClassroomArchivedException) {
+            $this->skip($project, $actor, self::SKIP_CLASSROOM_ARCHIVED, $commit, 'Kelas untuk ruang peserta ini sudah selesai, jadi push terbaru tidak di-deploy. Pindahkan proyek ke workspace pribadimu kalau ingin terus men-deploy-nya.');
+        } catch (ClassroomParticipantRemovedException) {
+            $this->skip($project, $actor, self::SKIP_CLASSROOM_PARTICIPANT_REMOVED, $commit, 'Kamu sudah dikeluarkan dari kelas ini, jadi push terbaru tidak di-deploy. Pindahkan proyek ke workspace pribadimu kalau ingin terus men-deploy-nya.');
+        } catch (ProjectMovedException) {
+            $this->skip($project, $actor, self::SKIP_PROJECT_MOVED, $commit, 'Proyek ini sedang dipindahkan ke workspace lain saat push tiba, jadi push terbaru tidak di-deploy. Deploy manual sekarang.');
         }
     }
 

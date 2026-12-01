@@ -37,7 +37,7 @@ final class DeleteDatabaseAction
      * @throws DatabaseInUseException
      * @throws DatabaseBusyException
      */
-    public function handle(User $actor, ManagedDatabase $database, ?string $reason = null): ManagedDatabase
+    public function handle(User|string $actor, ManagedDatabase $database, ?string $reason = null): ManagedDatabase
     {
         return DB::transaction(function () use ($actor, $database, $reason): ManagedDatabase {
             /** @var ManagedDatabase $locked */
@@ -76,7 +76,7 @@ final class DeleteDatabaseAction
      *
      * @throws DatabaseBusyException
      */
-    private function cancelProvisioning(User $actor, ManagedDatabase $database, ?string $reason): ManagedDatabase
+    private function cancelProvisioning(User|string $actor, ManagedDatabase $database, ?string $reason): ManagedDatabase
     {
         $create = $database->openCommand(AgentCommandType::CreateDatabase);
 

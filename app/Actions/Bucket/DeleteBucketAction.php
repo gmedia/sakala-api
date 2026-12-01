@@ -40,7 +40,7 @@ final class DeleteBucketAction
      * @throws BucketInUseException
      * @throws BucketBusyException
      */
-    public function handle(User $actor, ManagedBucket $bucket, ?string $reason = null): array
+    public function handle(User|string $actor, ManagedBucket $bucket, ?string $reason = null): array
     {
         return DB::transaction(function () use ($actor, $bucket, $reason): array {
             /** @var ManagedBucket $locked */
@@ -80,7 +80,7 @@ final class DeleteBucketAction
      *
      * @throws BucketBusyException
      */
-    private function cancelProvisioning(User $actor, ManagedBucket $bucket, ?string $reason): ManagedBucket
+    private function cancelProvisioning(User|string $actor, ManagedBucket $bucket, ?string $reason): ManagedBucket
     {
         $create = $bucket->openCommand(AgentCommandType::CreateBucket);
 

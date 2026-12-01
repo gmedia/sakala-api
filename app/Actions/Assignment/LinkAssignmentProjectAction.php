@@ -74,6 +74,8 @@ final class LinkAssignmentProjectAction
                 'submitted_deployment_id' => null,
                 'submitted_commit_sha' => null,
                 'late' => null,
+                // Linking again after a move starts over (slice A5).
+                'project_moved_at' => null,
             ]);
 
             try {

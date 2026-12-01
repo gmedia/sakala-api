@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Enums\ClassroomEnrollmentSource;
 use App\Enums\ClassroomEnrollmentStatus;
 use App\Enums\ClassroomParticipantState;
+use App\Services\Learn\ClassroomRules;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -34,10 +35,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property CarbonImmutable|null $invite_expires_at
  * @property CarbonImmutable|null $invited_at When the latest invitation email was sent.
  * @property CarbonImmutable|null $joined_at
+ * @property CarbonImmutable|null $removed_at When a teacher removed the participant (status `removed`).
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
-#[Fillable(['classroom_id', 'user_id', 'seat_workspace_id', 'status', 'source', 'student_number', 'invited_name', 'invited_email', 'invite_token_hash', 'invite_expires_at', 'invited_at', 'joined_at'])]
+#[Fillable(['classroom_id', 'user_id', 'seat_workspace_id', 'status', 'source', 'student_number', 'invited_name', 'invited_email', 'invite_token_hash', 'invite_expires_at', 'invited_at', 'joined_at', 'removed_at'])]
 #[Hidden(['invite_token_hash'])]
 class ClassroomEnrollment extends Model
 {
@@ -66,8 +68,33 @@ class ClassroomEnrollment extends Model
                 ? ClassroomParticipantState::Invited
                 : ClassroomParticipantState::Expired,
             ClassroomEnrollmentStatus::Active => ClassroomParticipantState::Active,
+            ClassroomEnrollmentStatus::Removed => ClassroomParticipantState::Removed,
             ClassroomEnrollmentStatus::Ended => ClassroomParticipantState::Ended,
         };
+    }
+
+    /**
+     * When classrooms:sweep deletes this participant's seat: for a removed
+     * participant ClassroomRules::REMOVED_SEAT_RETENTION_DAYS after removal,
+     * or the class's `purge_at` when that comes first; for anyone else the
+     * class's `purge_at`, known once the class has ended. Null without a
+     * seat, and while the class runs. Needs the `classroom` relation.
+     */
+    public function seatDeletesAt(): ?CarbonImmutable
+    {
+        if ($this->seat_workspace_id === null) {
+            return null;
+        }
+
+        $purgeAt = $this->classroom?->purge_at;
+
+        if ($this->status !== ClassroomEnrollmentStatus::Removed || $this->removed_at === null) {
+            return $purgeAt;
+        }
+
+        $removedSeatAt = $this->removed_at->addDays(ClassroomRules::REMOVED_SEAT_RETENTION_DAYS);
+
+        return $purgeAt !== null && $purgeAt->lessThan($removedSeatAt) ? $purgeAt : $removedSeatAt;
     }
 
     /**
@@ -98,6 +125,7 @@ class ClassroomEnrollment extends Model
             ClassroomParticipantState::Invited => $query->where('status', ClassroomEnrollmentStatus::Invited)->where('invite_expires_at', '>', now()),
             ClassroomParticipantState::Expired => $query->where('status', ClassroomEnrollmentStatus::Invited)->where('invite_expires_at', '<=', now()),
             ClassroomParticipantState::Active => $query->where('status', ClassroomEnrollmentStatus::Active),
+            ClassroomParticipantState::Removed => $query->where('status', ClassroomEnrollmentStatus::Removed),
             ClassroomParticipantState::Ended => $query->where('status', ClassroomEnrollmentStatus::Ended),
         };
     }
@@ -129,6 +157,7 @@ class ClassroomEnrollment extends Model
             'invite_expires_at' => 'immutable_datetime',
             'invited_at' => 'immutable_datetime',
             'joined_at' => 'immutable_datetime',
+            'removed_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];
