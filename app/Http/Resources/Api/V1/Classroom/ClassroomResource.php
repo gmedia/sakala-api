@@ -48,6 +48,11 @@ final class ClassroomResource extends JsonResource
             'status' => $this->resource->status->value,
             /** When the class ends; an early end moves it to that moment. */
             'ends_at' => $this->resource->ends_at->toAtomString(),
+            /**
+             * When a Sakala admin ended the class; null otherwise. While set, `PATCH ends_at` answers
+             * `409 CLASSROOM_ENDED_BY_ADMIN`: only an admin opens the class again.
+             */
+            'ended_by_admin_at' => $this->resource->ended_by_admin_at?->toAtomString(),
             /** Days participant data is kept after the class ends (7 to 90). */
             'archive_days' => $this->resource->archive_days,
             /** When the class became `archived`; null while it runs. */

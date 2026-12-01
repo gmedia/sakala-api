@@ -46,13 +46,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable|null $purge_reminded_14_days_at When the reminder 14 days before `purge_at` went out.
  * @property CarbonImmutable|null $purge_reminded_3_days_at When the reminder 3 days before `purge_at` went out.
  * @property CarbonImmutable|null $purged_at When participant data was removed (status `purged`).
+ * @property CarbonImmutable|null $ended_by_admin_at An admin ended the class; its teachers cannot move `ends_at` until an admin opens it again.
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property int|null $participants_count Present after withParticipantsCount().
  * @property int|null $invitations_count Live invitations; present after withParticipantsCount().
  * @property int|null $expired_invitations_count Invitations past their expiry, not swept yet; present after withParticipantsCount().
  */
-#[Fillable(['host_workspace_id', 'name', 'status', 'ends_at', 'archive_days', 'purge_at', 'asks_student_number', 'join_token_hash', 'join_token_encrypted', 'join_expires_at', 'created_by', 'end_reminded_at', 'archived_at', 'purge_reminded_14_days_at', 'purge_reminded_3_days_at', 'purged_at'])]
+#[Fillable(['host_workspace_id', 'name', 'status', 'ends_at', 'archive_days', 'purge_at', 'asks_student_number', 'join_token_hash', 'join_token_encrypted', 'join_expires_at', 'created_by', 'end_reminded_at', 'archived_at', 'purge_reminded_14_days_at', 'purge_reminded_3_days_at', 'purged_at', 'ended_by_admin_at'])]
 #[Hidden(['join_token_hash', 'join_token_encrypted'])]
 class Classroom extends Model
 {
@@ -83,7 +84,10 @@ class Classroom extends Model
         return $this->status === ClassroomStatus::Active && $this->ends_at->isFuture();
     }
 
-    /** Ended: `archived` or `purged`, or `ends_at` has passed before the sweep archived it. */
+    /**
+     * The class is over: `archived` or `purged`, or past `ends_at` while the
+     * end-of-class sweep has not archived it yet (design section 20, A1 item 6).
+     */
     public function hasEnded(): bool
     {
         return ! $this->acceptsParticipants();
@@ -161,6 +165,17 @@ class Classroom extends Model
     }
 
     /**
+     * Deadline snapshots of the class's assignments (ADR-026, slice A6). They
+     * stay, with `classroom_id` nulled, when the class is deleted.
+     *
+     * @return HasMany<AssignmentSnapshot, $this>
+     */
+    public function snapshots(): HasMany
+    {
+        return $this->hasMany(AssignmentSnapshot::class);
+    }
+
+    /**
      * Invitations from a CSV roster not yet accepted, live or expired. Also
      * the scoped route binding of `{invitation}`, so an accepted row or a row
      * of another class is a 404 there.
@@ -188,6 +203,7 @@ class Classroom extends Model
             'purge_reminded_14_days_at' => 'immutable_datetime',
             'purge_reminded_3_days_at' => 'immutable_datetime',
             'purged_at' => 'immutable_datetime',
+            'ended_by_admin_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

@@ -6,6 +6,7 @@ namespace App\Actions\Classroom;
 
 use App\Data\Classroom\ClassroomSettingsData;
 use App\Enums\ClassroomStatus;
+use App\Exceptions\Classroom\ClassroomEndedByAdminException;
 use App\Exceptions\Classroom\ClassroomPurgedException;
 use App\Exceptions\Classroom\ClassroomPurgeStartedException;
 use App\Models\Classroom;
@@ -36,11 +37,15 @@ use Illuminate\Validation\ValidationException;
  *   is sent again;
  * - past `purge_at` the dates are final (CLASSROOM_PURGE_STARTED): the
  *   sweep may already have deleted seats;
- * - a `purged` class changes no more (CLASSROOM_PURGED).
+ * - a `purged` class changes no more (CLASSROOM_PURGED);
+ * - a class an admin ended (`ended_by_admin_at`) keeps its `ends_at`: a
+ *   teacher moving it would open the class again behind the admin's back,
+ *   so the whole request is refused with CLASSROOM_ENDED_BY_ADMIN.
  */
 final class UpdateClassroomAction
 {
     /**
+     * @throws ClassroomEndedByAdminException
      * @throws ClassroomPurgedException
      * @throws ClassroomPurgeStartedException
      * @throws ValidationException when new archive days put `purge_at` in the past
@@ -58,6 +63,12 @@ final class UpdateClassroomAction
             $now = CarbonImmutable::now();
             $locked->fill($settings->attributes());
             $reopened = false;
+
+            // An admin's end holds until an admin opens the class again
+            // (ADR-026, slice A6): refused before anything is decided.
+            if ($locked->ended_by_admin_at !== null && $locked->isDirty('ends_at')) {
+                throw new ClassroomEndedByAdminException;
+            }
 
             // Past purge_at the sweep is deleting the seats (possibly some
             // already gone, or held up by a node): the dates are final.

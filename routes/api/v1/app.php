@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Bucket\BucketAttachmentController;
 use App\Http\Controllers\Api\V1\Bucket\BucketController;
 use App\Http\Controllers\Api\V1\Classroom\AssignmentController;
 use App\Http\Controllers\Api\V1\Classroom\AssignmentProgressController;
+use App\Http\Controllers\Api\V1\Classroom\AssignmentSnapshotController;
 use App\Http\Controllers\Api\V1\Classroom\ClassroomController;
 use App\Http\Controllers\Api\V1\Classroom\ClassroomInvitationController;
 use App\Http\Controllers\Api\V1\Classroom\ClassroomInviteController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\Api\V1\Classroom\ClassroomJoinLinkController;
 use App\Http\Controllers\Api\V1\Classroom\ClassroomParticipantController;
 use App\Http\Controllers\Api\V1\Classroom\ClassroomRosterController;
 use App\Http\Controllers\Api\V1\Classroom\ClassroomStaffController;
+use App\Http\Controllers\Api\V1\Classroom\ClassroomSurveyController;
 use App\Http\Controllers\Api\V1\Classroom\ParticipantAssignmentController;
 use App\Http\Controllers\Api\V1\CustomDomain\ProjectDomainController;
 use App\Http\Controllers\Api\V1\Database\DatabaseAttachmentController;
@@ -433,6 +435,15 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
                 ->name('api.v1.app.classrooms.assignments.order');
             Route::get('/classrooms/{classroom}/me/assignments', [ParticipantAssignmentController::class, 'index'])
                 ->name('api.v1.app.classrooms.me.assignments.index');
+
+            // Pilot metrics (slice A6): deadline snapshots for staff, counts
+            // only; the end-of-class survey for teachers.
+            Route::get('/classrooms/{classroom}/assignment-snapshots', [AssignmentSnapshotController::class, 'index'])
+                ->name('api.v1.app.classrooms.assignment-snapshots.index');
+            Route::get('/classrooms/{classroom}/survey', [ClassroomSurveyController::class, 'show'])
+                ->name('api.v1.app.classrooms.survey.show');
+            Route::put('/classrooms/{classroom}/survey', [ClassroomSurveyController::class, 'update'])
+                ->name('api.v1.app.classrooms.survey.update');
         });
 
         Route::whereUuid(['assignment', 'enrollment'])->group(function (): void {
