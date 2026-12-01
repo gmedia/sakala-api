@@ -70,6 +70,13 @@ use Illuminate\Support\Facades\DB;
  * before the project), then the project. A deployment holds the workspace it
  * read before locking the project, and refuses with PROJECT_MOVED when the
  * project moved meanwhile.
+ *
+ * No class row is locked here, and none may be while the seat is held
+ * FOR UPDATE: adding class staff holds the class and then takes
+ * FOR KEY SHARE on every seat, so waiting for the class here would deadlock
+ * with it. A move that needs the class (to count a class limit, say) locks
+ * the seat FOR NO KEY UPDATE first, as ContainerSlotLock does, or reads the
+ * class without a lock.
  */
 final class MoveProjectToWorkspaceAction
 {
