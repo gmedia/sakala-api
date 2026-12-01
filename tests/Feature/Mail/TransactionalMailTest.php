@@ -555,7 +555,7 @@ test('every email uses the shared layout, in Indonesian, with at most one button
         ->and($html)->toContain('<h1')
         ->and($html)->toContain('<a href="'.MAIL_CONSOLE.'" class="wordmark"')
         ->and($html)->toMatch('#<img src="'.preg_quote(MAIL_LOGO, '#').'" width="140" height="59" alt="Sakala" class="logo" style="([^"]*)"#')
-        ->and($html)->toContain('PT Media Sarana Data (GMEDIA)')
+        ->and($html)->toContain('GMEDIA - PT Media Sarana Data')
         ->and($buttons)->toBeLessThanOrEqual(1)
         ->and(substr_count($html, '<v:roundrect'))->toBe($buttons, 'Outlook gets the same button')
         ->and(strlen($html))->toBeLessThan(100_000, 'Gmail clips messages over 102 KB');
