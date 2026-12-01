@@ -2,7 +2,7 @@
 
 Kelas menempel di workspace tim biasa (host) yang profil batasnya mengizinkan. Setiap peserta yang bergabung mendapat **ruang peserta**: workspace bertipe `class_seat` miliknya sendiri, dengan pengajar dan mentor kelas yang masih sah sebagai `viewer`. Karena itu batas akses proyek, deployment, log, secret, dan credential database tetap ditegakkan policy workspace yang sudah ada: staf membaca proyek peserta tanpa pernah melihat nilai secret atau credential, dan peserta tidak bisa melihat ruang peserta lain (ADR-026, keputusan maintainer 30 November 2026).
 
-Dokumen ini adalah kontrak tiga irisan pertama: kelas, tautan kelas, bergabung, menghapus kelas kosong (A1); kelola staf, daftar peserta, unggah CSV dengan undangan email, kirim ulang dan cabut undangan, serta penyapu undangan kedaluwarsa (A2); lalu penugasan, cek deployment, pengumpulan, dan ringkasan pengajar (A3, [Penugasan](#penugasan-irisan-a3)). Batas agregat kelas dan siklus akhir kelas menyusul di rilis berikutnya.
+Dokumen ini adalah kontrak tiga irisan pertama: kelas, tautan kelas, bergabung, menghapus kelas kosong (A1); kelola staf, daftar peserta, unggah CSV dengan undangan email, kirim ulang dan cabut undangan, serta penyapu undangan kedaluwarsa (A2); lalu penugasan, cek deployment, pengumpulan, dan ringkasan pengajar (A3, [Penugasan](#penugasan-irisan-a3)); lalu batas container dan build bersama per kelas (A4, [Batas agregat kelas](#batas-agregat-kelas-irisan-a4)). Siklus akhir kelas menyusul di rilis berikutnya.
 
 Fitur ini hanya aktif bila `SAKALA_LEARN_ENABLED=true` (default mati). Selama mati, semua endpoint di bawah dijawab `404` tanpa `code`, seolah tidak ada, dan `learn.enabled` di `GET app/pilot-limits` bernilai `false`. Ruang peserta yang sudah ada tetap bisa dibuka anggotanya lewat endpoint workspace biasa.
 
@@ -18,8 +18,8 @@ Fitur ini hanya aktif bila `SAKALA_LEARN_ENABLED=true` (default mati). Selama ma
 | `max_classrooms` | integer `0..100` | Kelas `active` dan `archived` yang boleh dimiliki tim di bawah profil ini. | `SAKALA_CLASSROOM_DEFAULT_MAX_COUNT`, kosong berarti `0` |
 | `max_classroom_participants` | integer `0..500` | Peserta aktif per kelas. | `SAKALA_CLASSROOM_DEFAULT_MAX_PARTICIPANTS`, kosong berarti `10` |
 | `classroom_seat_limit_profile_id` | UUID profil lain | Profil yang dipasang ke setiap ruang peserta baru, dengan `limit_profile_source = classroom`. Tidak boleh profil itu sendiri. | Ruang peserta memakai default ruang peserta |
-| `max_classroom_active_containers` | integer `0..1000` | Container berjalan semua ruang peserta satu kelas, dijumlah. **Disimpan, belum ditegakkan** sampai irisan batas agregat. | belum berlaku |
-| `max_classroom_builds_per_hour` | integer `0..1000` | Build semua ruang peserta satu kelas per jam bergulir. **Disimpan, belum ditegakkan.** | belum berlaku |
+| `max_classroom_active_containers` | integer `0..1000` | Container berjalan semua ruang peserta satu kelas, dijumlah ([Batas agregat kelas](#batas-agregat-kelas-irisan-a4)). `0`: tidak ada container ruang peserta yang boleh berjalan. | `SAKALA_CLASSROOM_DEFAULT_MAX_ACTIVE_CONTAINERS`, kosong berarti `3` |
+| `max_classroom_builds_per_hour` | integer `0..1000` | Build semua ruang peserta satu kelas dalam 60 menit bergulir. `0`: tanpa batas kelas (batas build ruang peserta sendiri tetap berlaku). | `SAKALA_CLASSROOM_DEFAULT_MAX_BUILDS_PER_HOUR`, kosong berarti `20` |
 
 Hanya workspace bertipe `team` yang bisa menjadi host. Workspace pribadi dan ruang peserta selalu punya batas kelas `0`, apa pun profilnya. Menghapus profil yang dipakai sebagai profil ruang peserta mengosongkan `classroom_seat_limit_profile_id` di profil host; ruang peserta yang sudah memakainya menahan penghapusan seperti biasa (`409 LIMIT_PROFILE_IN_USE`).
 
@@ -354,6 +354,67 @@ Apakah akun ini bisa bergabung (email belum terverifikasi, sudah bergabung, kela
 | `ASSIGNMENT_NOTHING_DEPLOYED` | `409` | Proyek tertaut tidak punya deployment aktif atau yang sedang antre/build. | – |
 | `ASSIGNMENT_PAST_DUE` | `409` | `due_at` sudah lewat dan `allows_late` `false`. Pengumpulan sebelumnya tetap. | `due_at` (string ISO 8601) |
 | `ASSIGNMENT_CHECK_RATE_LIMITED` | `429` | "Periksa ulang" melewati batas per proyek atau per kelas. Tidak ada yang diantrekan. | `retry_after` (integer, detik) |
+| `CLASSROOM_CONTAINER_LIMIT` | `422` | Deploy, rollback, atau bangunkan dari Console akan membuat container semua ruang peserta kelas melewati `max_classroom_active_containers` ([Batas agregat kelas](#batas-agregat-kelas-irisan-a4)). Dihitung di bawah row lock kelas. | `limit`, `in_use` (integer) |
+| `CLASSROOM_BUILD_LIMIT` | `429` | Ruang peserta kelas sudah memulai `limit` build dalam 60 menit terakhir. | `limit`, `in_use`, `retry_after` (integer, detik) |
+
+## Batas agregat kelas (irisan A4)
+
+Selain batas ruang peserta masing-masing, semua ruang peserta satu kelas berbagi dua batas dari profil host (design ADR-026 §4 dan §10, keputusan nomor 5): container yang berjalan bersamaan dan build per jam. Gunanya menjaga satu kelas tidak menghabiskan node yang dipakai semua pengguna. Pengajar tidak mengatur angkanya; admin memasangnya lewat profil host.
+
+| Batas | Field profil host | `null` di profil, atau host tanpa profil | Default bawaan |
+| --- | --- | --- | --- |
+| Container berjalan semua ruang peserta kelas | `max_classroom_active_containers` | `SAKALA_CLASSROOM_DEFAULT_MAX_ACTIVE_CONTAINERS` | `3` |
+| Build semua ruang peserta kelas per 60 menit bergulir | `max_classroom_builds_per_hour` | `SAKALA_CLASSROOM_DEFAULT_MAX_BUILDS_PER_HOUR` | `20` |
+
+Variabel yang kosong (`KEY=`) berarti default bawaan, bukan `0`. `0` mengikuti batas workspace yang sejenis: `0` container berarti tidak ada container ruang peserta yang boleh berjalan (seperti `max_active_containers`), dan `0` build berarti batas build kelas mati (seperti `max_builds_per_hour`). Default bawaan sama dengan keputusan pilot (10 peserta, 3 container, 20 build per jam) dan sengaja kecil untuk self-host: node 2 vCPU dan 4 GB menjalankan sekitar 5 container 256 MB untuk semua pengguna. Instalasi dengan mesin yang lebih besar menaikkan kedua variabel itu, atau field profil host per kelas.
+
+**Kapan diperiksa.** Hanya untuk proyek di workspace `class_seat`, setelah batas ruang peserta itu sendiri (jadi kode batas workspace yang sudah ada tetap dijawab lebih dulu), di `PilotRuntimeLimitService`:
+
+| Jalur | Batas container kelas | Batas build kelas |
+| --- | --- | --- |
+| Deploy, redeploy, push otomatis, deploy ulang setelah rotasi credential atau database siap, rollback (`CreateDeploymentAction`) | ya, kalau deployment butuh container lebih banyak dari yang dipegang proyek sekarang | ya, kecuali deployment yang memakai ulang image (`build.mode = reused`) |
+| Bangunkan dari Console (`POST app/projects/{id}/wake`) dan dari halaman tidur (`POST public/projects/{slug}/wake`) | ya, untuk semua replika dan worker deployment yang tidur | – |
+| Buka penangguhan oleh admin (`unsuspend`) | ya; kalau penuh, proyek dibuka tanpa dinyalakan (`wake = container_limit_reached`), seperti batas workspace | – |
+| Restart (`POST app/projects/{id}/restart`) | tidak perlu: restart hanya untuk proyek `running` atau `crashed`, yang containernya sudah terhitung di batas kelas | – |
+
+Container yang dihitung sama dengan batas workspace (`Project::heldContainers()`): replika dan worker setiap proyek ruang peserta kelas itu yang sedang melayani (termasuk `crashed`), atau yang deployment-nya masih berjalan. Proyek yang tidur tidak dihitung. Ruang peserta yang keanggotaannya sudah `ended` tetap dihitung selama proyeknya berjalan. Build yang dihitung juga sama dengan batas workspace: deployment proyek ruang peserta kelas itu (proyek yang sudah dihapus ikut) yang dibuat dalam 60 menit terakhir dan membangun image, apa pun statusnya.
+
+Admin yang men-deploy tidak dibatasi, sama seperti batas workspace. Bangunkan berlaku untuk semua orang, admin juga, karena bisa datang dari pengunjung anonim. Batas berlaku selama ruang peserta ada, juga saat `SAKALA_LEARN_ENABLED` mati, supaya kelas yang fiturnya dimatikan tetap tidak menghabiskan node.
+
+**Jawaban.** `422 CLASSROOM_CONTAINER_LIMIT` dan `429 CLASSROOM_BUILD_LIMIT` (tabel [Error](#error)). Tidak ada deployment atau command yang dibuat. Contoh:
+
+```json
+{
+  "message": "Kelas sedang menjalankan 3 dari 3 aplikasi. Coba deploy lagi beberapa menit lagi; aplikasi yang tidak dibuka tidur sendiri setelah 10 menit.",
+  "code": "CLASSROOM_CONTAINER_LIMIT",
+  "limit": 3,
+  "in_use": 3
+}
+```
+
+```json
+{
+  "message": "Kelas ini sudah menjalankan 20 build dalam 60 menit terakhir, dan itu batas kelas. Coba deploy sekitar 12 menit lagi.",
+  "code": "CLASSROOM_BUILD_LIMIT",
+  "limit": 20,
+  "in_use": 20,
+  "retry_after": 712
+}
+```
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `limit` | integer, selalu ada | Batas kelas yang berlaku saat itu. |
+| `in_use` | integer, selalu ada | Container: yang sedang dijalankan semua ruang peserta kelas, termasuk container proyek ini sendiri kalau ia sudah berjalan. Build: build kelas dalam 60 menit terakhir. Bisa lebih besar dari `limit` kalau admin menurunkan batas. |
+| `retry_after` | integer detik, hanya di `CLASSROOM_BUILD_LIMIT` | Sampai build tertua yang dihitung keluar dari jendela, paling kecil `1`. |
+
+`message` menyesuaikan diri: bangunkan memakai "Proyek ini belum bisa dibangunkan.", proyek dengan lebih dari satu container menyebut jumlahnya, dan bagian "tidur sendiri setelah N menit" memakai menit tidur ruang peserta itu (tidak ditulis kalau tidur otomatis mati). Console membaca `code`, bukan `message`. `CLASSROOM_BUILD_LIMIT` memakai `retry_after` seperti kode Learn lain, bukan `retry_after_seconds` milik `BUILD_RATE_LIMIT_EXCEEDED`.
+
+Halaman tidur (`POST public/projects/{slug}/wake`) tidak pernah menjawab `CLASSROOM_CONTAINER_LIMIT`. Kelas yang penuh dijawab sama persis dengan workspace yang penuh, `409 PROJECT_WAKE_LIMIT_EXCEEDED` tanpa angka, supaya jawaban publik tidak membuka bahwa proyek itu milik kelas. Push GitHub yang ditolak batas kelas dilewati dengan alasan yang sudah ada (`active_container_limit` atau `build_rate_limit` di audit `project.auto_deploy_skipped`) dan notifikasi yang menyebut kelas; deploy ulang otomatis setelah rotasi credential memakai `skipped_reason` yang sama. Penolakan dicatat sebagai usage signal `rejected_limits` dengan `scope` `classroom` dan `limit_name` `max_classroom_active_containers` atau `max_classroom_builds_per_hour`.
+
+**Posisi antrean.** Saat jam tenggat, deployment peserta bisa antre lama di node (design §10). `DeploymentResource.queue_position` (umum untuk semua pengguna, [API_CONVENTIONS](API_CONVENTIONS.md)) memberi perkiraan tempatnya di antrean build node selama `queue_state` `assigned`. Halaman penugasan peserta membaca deployment terbaru lewat `GET app/projects/{project}/deployments/{deployment}`.
+
+**Kunci.** Deploy mengunci ruang peserta (`FOR NO KEY UPDATE`), lalu baris kelas (`FOR NO KEY UPDATE`, `ClassroomCapacity::lockClassroomOfSeat()`), lalu proyek. Bangunkan dan buka penangguhan mengunci kelas, lalu proyek. Dua ruang peserta di kelas yang sama dihitung bergantian, jadi slot terakhir hanya didapat satu. Build kelas juga dihitung di bawah kunci kelas itu (desain mengizinkan tanpa kunci; karena kunci sudah diambil untuk container, hitungannya jadi tepat). Kunci ruang peserta sengaja `FOR NO KEY UPDATE`, bukan `FOR UPDATE`: menambah staf memegang kelas lalu menulis baris `viewer` ke setiap ruang peserta, dan foreign key-nya mengambil `FOR KEY SHARE` pada baris ruang peserta. Dengan `FOR UPDATE`, deploy yang memegang ruang peserta lalu menunggu kelas akan deadlock dengan tambah staf (test `ClassroomCapacityLockingTest` membuktikannya gagal dengan `FOR UPDATE`). Semua penulis lain yang menghitung kuota workspace tetap bentrok dengan kunci ini.
 
 ## Penugasan (irisan A3)
 
@@ -606,9 +667,13 @@ Bertambah blok `learn` untuk workspace yang diminta:
 | Satu submission per penugasan per peserta | index unik `assignment_submissions (assignment_id, enrollment_id)` | Tautkan dan kumpulkan mengunci baris keanggotaan peserta (`FOR UPDATE`), jadi dua klik berjalan bergantian |
 | Satu proyek untuk satu penugasan | index unik `assignment_submissions.project_id` (NULL tidak bentrok) | Dicek di bawah kunci keanggotaan; pelanggaran index dipetakan ke `ASSIGNMENT_PROJECT_TAKEN` lewat savepoint |
 | Kelas tidak melewati 50 penugasan, posisi tidak ganda | hitungan dan `MAX(position)` di bawah row lock kelas | Buat, ubah, urutkan, dan hapus penugasan mengunci baris kelas |
+| Container semua ruang peserta kelas tidak melewati `max_classroom_active_containers` | hitungan di bawah row lock kelas (deploy, rollback, bangunkan, buka penangguhan) | Deploy mengunci ruang peserta, lalu kelas, lalu proyek; bangunkan mengunci kelas, lalu proyek |
+| Build ruang peserta kelas tidak melewati `max_classroom_builds_per_hour` | hitungan di bawah row lock kelas yang sama | – |
 | Paling banyak 20 cek per submission | `RunAssignmentCheckAction` memangkas di transaction yang sama dengan cek baru | Dua cek bersamaan bisa menyisakan 21 sebentar; cek berikutnya memangkasnya lagi |
 
-Urutan kunci semua jalur kelas: `users`, lalu `workspaces` (host atau ruang peserta), lalu `classrooms`, lalu `limit_profiles`.
+Urutan kunci semua jalur kelas: `users`, lalu `workspaces` (host atau ruang peserta), lalu `classrooms`, lalu `limit_profiles`, lalu `projects`. Ditulis di `ClassroomCapacity` dan `ClassroomStaffAccess`.
+
+- **Deploy di ruang peserta** (semua jalur `CreateDeploymentAction`) mengunci ruang peserta dengan `FOR NO KEY UPDATE`, lalu kelasnya dengan `FOR NO KEY UPDATE`, lalu proyek. **Bangunkan** dan **buka penangguhan** mengunci kelas, lalu proyek. Restart tidak mengunci kelas.
 
 - **Bergabung** mengunci baris akun peserta dan staf dengan `FOR KEY SHARE` (hanya bentrok dengan penghapusan akun), lalu kelas, lalu profil ruang peserta (`FOR SHARE`). Tanpa urutan ini, bergabung yang memegang kelas bisa deadlock (`40P01`) dengan pengajar yang menghapus akun, yang mengunci barisnya lalu menyentuh `classrooms.created_by`. Deadlock atau kegagalan serialisasi yang tetap terjadi diulang sampai 3 kali. Staf yang akunnya hilang sebelum kunci diambil tidak ditambahkan, jadi tidak ada pelanggaran foreign key.
 - **Bergabung yang mendapati staf baru** (ditambah setelah baris akun dikunci, sebelum kelas dikunci) membatalkan transaction-nya dan mengulang dari awal, sehingga staf baru ikut dikunci dan dipasang sebagai `viewer`. Paling banyak 5 percobaan.
@@ -620,7 +685,7 @@ Urutan kunci semua jalur kelas: `users`, lalu `workspaces` (host atau ruang pese
 - **Tautkan proyek dan kumpulkan** mengunci baris keanggotaan peserta saja (setelah `classrooms` di urutan di atas, seperti menerima undangan). Tidak ada kelas, workspace, atau proyek yang dikunci; insert submission hanya mengambil `FOR KEY SHARE` foreign key ke proyek dan penugasan, yang tidak bentrok dengan update proyek oleh deploy.
 - **Cek** tidak mengunci apa pun selama request HTTP; hanya membaca ulang deployment aktif, mencatat hasil, dan memangkas di transaction pendek setelahnya, tanpa kunci baris. Pemicunya di jalur deploy berjalan setelah transaction deploy commit, jadi jalur deploy tidak mendapat kunci atau query baru di dalam transaction-nya.
 
-Test bersamaan ada di `tests/Feature/Concurrency/ClassroomLockingTest.php` (PostgreSQL): dua impor bersamaan, tambah dan cabut staf bersamaan dengan bergabung (termasuk staf yang ditambah di antara kunci akun dan kunci kelas), dua pengajar yang mundur bersamaan, dan menerima undangan yang sedang dicabut. Untuk penugasan di `tests/Feature/Concurrency/AssignmentLockingTest.php`: satu proyek ditautkan ke dua penugasan bersamaan, dua pengumpulan bersamaan, dan dua penugasan dibuat bersamaan.
+Test bersamaan ada di `tests/Feature/Concurrency/ClassroomLockingTest.php` (PostgreSQL): dua impor bersamaan, tambah dan cabut staf bersamaan dengan bergabung (termasuk staf yang ditambah di antara kunci akun dan kunci kelas), dua pengajar yang mundur bersamaan, dan menerima undangan yang sedang dicabut. Untuk penugasan di `tests/Feature/Concurrency/AssignmentLockingTest.php`: satu proyek ditautkan ke dua penugasan bersamaan, dua pengumpulan bersamaan, dan dua penugasan dibuat bersamaan. Untuk batas agregat di `tests/Feature/Concurrency/ClassroomCapacityLockingTest.php`: dua ruang peserta men-deploy ke slot terakhir bersamaan (tepat satu lolos), bangunkan bersamaan dengan deploy, lalu tanpa deadlock bersama tambah staf, bergabung, serta tautkan dan kumpulkan. Jalur lain berjalan di proses PHP terpisah (`tests/Support/Concurrency/learn.php`) dan test memeriksa transaction-nya tidak diulang.
 
 ## Rollback migrasi
 
@@ -669,5 +734,5 @@ Sisa risiko: email undangan dikirim lewat queue, jadi payload job (alamat dan to
 - Snapshot agregat saat tenggat lewat (`assignment_snapshots`) dan survei pengajar (irisan A6).
 - Syarat deployment selain "path menjawab 2xx" (teks di halaman, `{nim}`), query string di path cek.
 - Mengeluarkan peserta aktif, siklus akhir kelas, dan pindah proyek ke workspace pribadi (irisan A5).
-- Batas agregat kelas (`max_classroom_active_containers`, `max_classroom_builds_per_hour`) belum diperiksa saat deploy.
+- Angka pemakaian kelas (container berjalan, build dalam satu jam) belum ada di `GET app/pilot-limits` atau ringkasan kelas; Console hanya melihatnya saat ditolak.
 - Daftar `GET app/workspaces` belum berhalaman; pengajar kelas besar menerima satu baris per ruang peserta. Perlu paginasi atau penyaringan `class_seat` sebelum kelas besar.

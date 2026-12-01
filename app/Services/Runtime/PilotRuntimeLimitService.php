@@ -14,6 +14,8 @@ use App\Data\Runtime\WorkspaceLimitsData;
 use App\Enums\DeploymentBuildMode;
 use App\Enums\LimitProfileSource;
 use App\Enums\WorkspaceType;
+use App\Exceptions\Classroom\ClassroomBuildLimitException;
+use App\Exceptions\Classroom\ClassroomContainerLimitException;
 use App\Exceptions\Runtime\ActiveContainerLimitExceededException;
 use App\Exceptions\Runtime\ActiveDeploymentLimitExceededException;
 use App\Exceptions\Runtime\BuildRateLimitExceededException;
@@ -31,6 +33,8 @@ use App\Models\ProjectDomain;
 use App\Models\ProjectSchedule;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Learn\ClassroomCapacity;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 
 class PilotRuntimeLimitService
@@ -119,6 +123,10 @@ class PilotRuntimeLimitService
 
     /** The rolling window the build rate limit counts deployments in: one hour. */
     public const BUILD_RATE_WINDOW_SECONDS = 3600;
+
+    public function __construct(
+        private readonly ClassroomCapacity $classrooms,
+    ) {}
 
     /**
      * The workspace's limit profile, or the default for its type. A personal
@@ -596,8 +604,10 @@ class PilotRuntimeLimitService
 
     /**
      * Check whether a project deployment can be triggered under the workspace's
-     * limits. The caller holds the workspace and project row locks inside a
-     * transaction.
+     * limits, and for a class seat then under its class's running container
+     * limit (ADR-026). The caller holds the workspace row lock, then the
+     * class row lock of a seat (ClassroomCapacity::lockClassroomOfSeat()),
+     * then the project row lock, inside a transaction.
      *
      * `$workerContainers` are the worker containers the new deployment runs
      * next to its replicas (ADR-022); they count against
@@ -607,6 +617,7 @@ class PilotRuntimeLimitService
      * @throws ActiveDeploymentLimitExceededException
      * @throws ActiveContainerLimitExceededException
      * @throws WorkerContainerLimitExceededException
+     * @throws ClassroomContainerLimitException
      */
     public function checkActiveDeploymentLimit(User $actor, Project $project, int $workerContainers = 0): void
     {
@@ -673,6 +684,8 @@ class PilotRuntimeLimitService
         if ($others + $required > $limits->max_active_containers) {
             throw new ActiveContainerLimitExceededException($limits->max_active_containers, $others + $held, $required, $workerContainers);
         }
+
+        $this->checkClassroomContainers($workspace, $project, $required, $held, $limits->idle_sleep_minutes, wake: false);
     }
 
     /**
@@ -687,7 +700,13 @@ class PilotRuntimeLimitService
      * caller holds the workspace row lock inside a transaction, so two
      * deployments cannot both read the count below the limit.
      *
+     * A class seat is then checked against its class's builds in the window
+     * (ADR-026). The design allows counting those without a lock; a
+     * deployment holds the class row lock anyway for the container limit, so
+     * two seats are counted one at a time here too.
+     *
      * @throws BuildRateLimitExceededException
+     * @throws ClassroomBuildLimitException
      */
     public function checkBuildRateLimit(User $actor, Project $project): void
     {
@@ -703,28 +722,54 @@ class PilotRuntimeLimitService
 
         $limit = $this->limitsFor($workspace)->max_builds_per_hour;
 
-        if ($limit === null) {
+        if ($limit !== null) {
+            $recent = $this->buildsInWindow($workspace);
+            $current = $recent->count();
+
+            if ($current >= $limit) {
+                throw new BuildRateLimitExceededException(
+                    limit: $limit,
+                    current: $current,
+                    retryAfterSeconds: self::secondsUntilBuildSlot($recent, $current, $limit),
+                );
+            }
+        }
+
+        $classroom = $this->classrooms->classroomOfSeat($workspace);
+        $classLimit = $classroom === null ? null : $this->classrooms->maxBuildsPerHour($classroom);
+
+        if ($classroom === null || $classLimit === null) {
             return;
         }
 
-        $recent = $this->buildsInWindow($workspace);
-        $current = $recent->count();
+        $classBuilds = $this->classrooms->buildsInWindow($classroom);
+        $classCurrent = $classBuilds->count();
 
-        if ($current < $limit) {
-            return;
+        if ($classCurrent >= $classLimit) {
+            throw new ClassroomBuildLimitException(
+                limit: $classLimit,
+                inUse: $classCurrent,
+                retryAfter: self::secondsUntilBuildSlot($classBuilds, $classCurrent, $classLimit),
+            );
         }
+    }
 
-        // Ordered oldest first, a slot frees when the build at index
-        // current - limit leaves the window. That is the oldest one unless an
-        // admin lowered the limit below what already ran.
-        $freeing = $recent->orderBy('created_at')->offset($current - $limit)->first(['created_at']);
-        $freesAt = $freeing?->created_at?->addSeconds(self::BUILD_RATE_WINDOW_SECONDS) ?? now();
+    /**
+     * Seconds until one of $current builds of $recent leaves the window so
+     * that fewer than $limit remain; at least 1. Ordered oldest first, a slot
+     * frees when the build at index current - limit leaves the window. That
+     * is the oldest one unless an admin lowered the limit below what already
+     * ran. One query.
+     *
+     * @param  Builder<Deployment>  $recent
+     */
+    private static function secondsUntilBuildSlot(Builder $recent, int $current, int $limit): int
+    {
+        /** @var CarbonInterface|null $createdAt */
+        $createdAt = $recent->orderBy('created_at')->offset($current - $limit)->first(['created_at'])?->created_at;
+        $freesAt = $createdAt?->addSeconds(self::BUILD_RATE_WINDOW_SECONDS) ?? now();
 
-        throw new BuildRateLimitExceededException(
-            limit: $limit,
-            current: $current,
-            retryAfterSeconds: max(1, (int) ceil(now()->diffInSeconds($freesAt))),
-        );
+        return max(1, (int) ceil(now()->diffInSeconds($freesAt)));
     }
 
     /**
@@ -733,10 +778,14 @@ class PilotRuntimeLimitService
      * deployment the node keeps (`$workload`), whatever the project's setting
      * says now; its worker containers also stay within `max_worker_containers`. Applies to
      * everyone, admins included: a wake can come from an anonymous visitor, and
-     * the limit is what keeps a node's slots shared. The caller holds the
-     * project row lock.
+     * the limit is what keeps a node's slots shared. A class seat is then
+     * checked against its class's running container limit (ADR-026); the
+     * public wake ($exposeUsage false) answers that like the workspace limit,
+     * without counts. The caller holds the class row lock of a seat
+     * (ClassroomCapacity::lockClassroomOfSeat()), then the project row lock.
      *
      * @throws ProjectWakeLimitExceededException
+     * @throws ClassroomContainerLimitException
      */
     public function checkWakeLimit(Project $project, Deployment $workload, bool $exposeUsage = true): void
     {
@@ -762,6 +811,48 @@ class PilotRuntimeLimitService
                 throw new ProjectWakeLimitExceededException($limits->max_worker_containers, $workers, $exposeUsage, $workload->worker_containers, workers: true);
             }
         }
+
+        $this->checkClassroomContainers($workspace, $project, $requested, 0, $limits->idle_sleep_minutes, wake: true, exposeUsage: $exposeUsage);
+    }
+
+    /**
+     * For a class seat: whether the class's seats may run $required
+     * containers for $project, which holds $held of them now, next to what
+     * the other projects of all its seats run (ADR-026 §4). Nothing for any
+     * other workspace.
+     *
+     * @throws ClassroomContainerLimitException
+     * @throws ProjectWakeLimitExceededException on the public wake
+     */
+    private function checkClassroomContainers(
+        Workspace $workspace,
+        Project $project,
+        int $required,
+        int $held,
+        int $idleSleepMinutes,
+        bool $wake,
+        bool $exposeUsage = true,
+    ): void {
+        $classroom = $this->classrooms->classroomOfSeat($workspace);
+
+        if ($classroom === null) {
+            return;
+        }
+
+        $limit = $this->classrooms->maxActiveContainers($classroom);
+        $others = $this->classrooms->activeContainersIn($classroom, except: $project);
+
+        if ($others + $required <= $limit) {
+            return;
+        }
+
+        if (! $exposeUsage) {
+            throw new ProjectWakeLimitExceededException($limit, $others, exposeUsage: false, requested: $required);
+        }
+
+        throw $wake
+            ? ClassroomContainerLimitException::forWake($limit, $others + $held, $required, $idleSleepMinutes)
+            : ClassroomContainerLimitException::forDeploy($limit, $others + $held, $required, $idleSleepMinutes);
     }
 
     /**

@@ -12,6 +12,7 @@ use App\Exceptions\Runtime\ProjectWakeLimitExceededException;
 use App\Models\AgentCommand;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\Learn\ClassroomCapacity;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Runtime\ProjectWorkloadService;
 use App\Support\Database\TransactionRetry;
@@ -39,16 +40,27 @@ final class RequestProjectWakeAction
         private readonly PilotRuntimeLimitService $limits,
         private readonly ProjectWorkloadService $workloads,
         private readonly CreateWakeProjectCommandAction $createWakeCommand,
+        private readonly ClassroomCapacity $classrooms,
     ) {}
 
     /**
      * @throws ProjectSuspendedException
      * @throws ProjectNotSleepingException
      * @throws ProjectWakeLimitExceededException
+     *
+     * A class seat whose class is full throws ClassroomContainerLimitException
+     * when $user is set (the Console); the public wake gets
+     * ProjectWakeLimitExceededException. Not listed with @throws, so the
+     * public wake's OpenAPI does not show a 422 it never answers.
      */
     public function handle(Project $project, ?User $user = null): AgentCommand
     {
         return DB::transaction(function () use ($project, $user): AgentCommand {
+            // A class seat's class before the project (lock order in
+            // ClassroomCapacity): wakes in two seats of one class are counted
+            // one at a time against the class limit (ADR-026).
+            $this->classrooms->lockClassroomOfSeat($project->workspace);
+
             /** @var Project $locked */
             $locked = Project::query()->lockForUpdate()->findOrFail($project->id);
 

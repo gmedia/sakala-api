@@ -15,6 +15,8 @@ use App\Enums\RepositoryAccess;
 use App\Enums\RepositoryAccessState;
 use App\Enums\RollbackIneligibleReason;
 use App\Enums\UsageSignalType;
+use App\Exceptions\Classroom\ClassroomBuildLimitException;
+use App\Exceptions\Classroom\ClassroomContainerLimitException;
 use App\Exceptions\GitHub\GithubRateLimitedException;
 use App\Exceptions\Runtime\ActiveContainerLimitExceededException;
 use App\Exceptions\Runtime\ActiveDeploymentLimitExceededException;
@@ -38,8 +40,10 @@ use App\Services\Database\DatabaseConnectionEnvironment;
 use App\Services\Deployment\DeploymentInspectionHold;
 use App\Services\GitHub\GithubBranchService;
 use App\Services\GitHub\GithubRepositoryAccessService;
+use App\Services\Learn\ClassroomCapacity;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Valkey\ValkeyConnectionEnvironment;
+use App\Support\Database\RowLock;
 use App\Support\Database\TransactionRetry;
 use App\Support\Deployment\DeploymentRollbackEligibility;
 use App\Support\GitHub\CommitMessage;
@@ -54,6 +58,9 @@ final class CreateDeploymentAction
 {
     /** Usage signal scope of the limits that count across a workspace. */
     private const WORKSPACE_SCOPE = 'workspace';
+
+    /** Usage signal scope of the limits that count across the seats of a class (ADR-026). */
+    private const CLASSROOM_SCOPE = 'classroom';
 
     private function findExistingDeployment(
         Project $project,
@@ -112,6 +119,7 @@ final class CreateDeploymentAction
         private readonly PlanDeploymentBuildAction $planBuild,
         private readonly RecordRollbackAction $recordRollback,
         private readonly DeploymentInspectionHold $inspectionHold,
+        private readonly ClassroomCapacity $classrooms,
     ) {}
 
     /**
@@ -199,12 +207,24 @@ final class CreateDeploymentAction
 
                 // The workspace row first: its quotas span all of its projects,
                 // so two deployments in one workspace are counted one at a time.
-                if ($project->workspace_id !== null) {
-                    Workspace::query()
+                // FOR NO KEY UPDATE excludes every other writer that counts
+                // (they take FOR UPDATE or the same), but not the FOR KEY SHARE
+                // of a row that only references the workspace: adding class
+                // staff holds the class and inserts `viewer` rows into its
+                // seats, and must not wait on a deployment that waits on the
+                // class.
+                $workspace = $project->workspace_id === null
+                    ? null
+                    : Workspace::query()
                         ->whereKey($project->workspace_id)
-                        ->lockForUpdate()
+                        ->lock(RowLock::NO_KEY_UPDATE)
                         ->firstOrFail();
-                }
+
+                // Then a class seat's class (ADR-026): the running containers
+                // and builds of all its seats are counted one at a time. Lock
+                // order: workspaces, classrooms, then projects
+                // (ClassroomCapacity).
+                $this->classrooms->lockClassroomOfSeat($workspace);
 
                 /** @var Project $lockedProject */
                 $lockedProject = Project::query()
@@ -498,6 +518,24 @@ final class CreateDeploymentAction
                 count: 1,
                 scope: self::WORKSPACE_SCOPE,
                 tags: ['limit_name' => ActiveContainerLimitExceededException::LIMIT_NAME],
+            );
+
+            throw $e;
+        } catch (ClassroomContainerLimitException $e) {
+            $this->recordAction->handle(
+                type: UsageSignalType::RejectedLimits,
+                count: 1,
+                scope: self::CLASSROOM_SCOPE,
+                tags: ['limit_name' => ClassroomContainerLimitException::LIMIT_NAME],
+            );
+
+            throw $e;
+        } catch (ClassroomBuildLimitException $e) {
+            $this->recordAction->handle(
+                type: UsageSignalType::RejectedLimits,
+                count: 1,
+                scope: self::CLASSROOM_SCOPE,
+                tags: ['limit_name' => ClassroomBuildLimitException::LIMIT_NAME],
             );
 
             throw $e;

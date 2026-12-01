@@ -7,10 +7,15 @@ namespace App\Actions\Deployment;
 use App\Data\Deployment\GetDeploymentCollectionData;
 use App\Models\Deployment;
 use App\Models\Project;
+use App\Services\Deployment\DeploymentQueuePosition;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 final class GetDeploymentCollectionAction
 {
+    public function __construct(
+        private readonly DeploymentQueuePosition $queuePosition,
+    ) {}
+
     /**
      * @return LengthAwarePaginator<int, Deployment>
      */
@@ -40,7 +45,7 @@ final class GetDeploymentCollectionAction
             default => null,
         };
 
-        return $query
+        $page = $query
             ->orderByDesc('sequence')
             ->orderByDesc('id')
             ->paginate(
@@ -48,5 +53,10 @@ final class GetDeploymentCollectionAction
                 page: $data->page
             )
             ->withQueryString();
+
+        // `queue_position` of every row in one query, not one per row.
+        $this->queuePosition->load($page->items());
+
+        return $page;
     }
 }

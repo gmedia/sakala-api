@@ -17,6 +17,7 @@ use App\Enums\ProjectStatus;
 use App\Enums\RuntimeStatus;
 use App\Enums\UnsuspendWakeOutcome;
 use App\Enums\UsageSignalType;
+use App\Exceptions\Classroom\ClassroomContainerLimitException;
 use App\Exceptions\Runtime\ProjectWakeLimitExceededException;
 use App\Models\AgentCommand;
 use App\Models\AuditEvent;
@@ -24,6 +25,7 @@ use App\Models\Deployment;
 use App\Models\Project;
 use App\Models\ProjectControlRequest;
 use App\Models\User;
+use App\Services\Learn\ClassroomCapacity;
 use App\Services\Notification\UserNotifier;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Runtime\ProjectWorkloadService;
@@ -52,6 +54,7 @@ final class UnsuspendProjectAction
         private readonly PilotRuntimeLimitService $limits,
         private readonly CreateWakeProjectCommandAction $createWakeCommand,
         private readonly ValkeySuspensionLock $valkeyLocks,
+        private readonly ClassroomCapacity $classrooms,
     ) {}
 
     public function handle(
@@ -78,6 +81,9 @@ final class UnsuspendProjectAction
         ProjectControlData $data,
     ): ProjectControlResultData {
         return DB::transaction(function () use ($project, $user, $data): ProjectControlResultData {
+            // A class seat's class before the project, as a wake (ClassroomCapacity).
+            $this->classrooms->lockClassroomOfSeat($project->workspace);
+
             /** @var Project $locked */
             $locked = Project::query()->lockForUpdate()->findOrFail($project->id);
 
@@ -212,7 +218,7 @@ final class UnsuspendProjectAction
 
         try {
             $this->limits->checkWakeLimit($project, $deployment);
-        } catch (ProjectWakeLimitExceededException) {
+        } catch (ProjectWakeLimitExceededException|ClassroomContainerLimitException) {
             return [UnsuspendWakeOutcome::ContainerLimitReached, null];
         }
 

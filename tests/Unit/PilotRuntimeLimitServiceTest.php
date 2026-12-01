@@ -17,7 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    $this->service = new PilotRuntimeLimitService;
+    $this->service = app(PilotRuntimeLimitService::class);
 });
 
 test('it resolves default runtime limits when no requested resources provided', function () {
