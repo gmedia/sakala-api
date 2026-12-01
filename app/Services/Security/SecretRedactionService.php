@@ -53,8 +53,22 @@ final class SecretRedactionService
      * and VarDumper `"authorization" => array:1 [ 0 => "Bearer x" ]`. Keeps
      * the name and the scheme, masks the credential; a `Digest` header is
      * masked to the end of the line, since its parameters are the credential.
+     *
+     * A value that is already `[REDACTED]` or `<scheme> [REDACTED]` (masked by
+     * sakala-agent, or by an earlier pass) is left as it is: the look-aheads
+     * refuse it, the prefix is possessive so the pattern cannot retry without
+     * it, and a credential never contains `[`.
      */
-    private const AUTH_HEADER = '/\b((?:proxy-|x-)?authorization(?:\\\\?["\'][ \t]*+,|\\\\?["\']?[ \t]*+(?::=|=>|[:=]))[ \t]*+(?:array:\d++[ \t]*+\[[ \t]*+\d++[ \t]*+=>[ \t]*+|\[)?\\\\?["\']?)(?:(digest)[ \t]++[^\r\n]*+|(?:([a-z][a-z0-9_-]*+)[ \t]++)?([^\s"\'\\\\;\])]++))/i';
+    private const AUTH_HEADER = '/\b((?:proxy-|x-)?authorization(?:\\\\?["\'][ \t]*+,|\\\\?["\']?[ \t]*+(?::=|=>|:(?!=)|=(?!>)))[ \t]*+(?!\\\\?["\']?(?:[a-z][a-z0-9_-]*+[ \t]++)?\[REDACTED\])(?:array:\d++[ \t]*+\[[ \t]*+\d++[ \t]*+=>[ \t]*+|\[)?+\\\\?["\']?)(?!(?:[a-z][a-z0-9_-]*+[ \t]++)?\[REDACTED\])(?:(digest)[ \t]++[^\r\n]*+|(?:([a-z][a-z0-9_-]*+)[ \t]++)?([^\s"\'\\\\;\[\])]++))/i';
+
+    /**
+     * What sakala-agent leaves of a scheme header: it masks the first word
+     * after `Authorization:`, so `Authorization: Basic <credential>` arrives as
+     * `Authorization: [REDACTED] <credential>`. A credential-shaped word right
+     * after that marker is masked too. It runs in the same pass as
+     * {@see self::AUTH_HEADER}, so redacting twice changes nothing.
+     */
+    private const AUTH_LEFTOVER = '/\b((?:proxy-|x-)?authorization\\\\?["\']?[ \t]*+(?::=|=>|:(?!=)|=(?!>))[ \t]*+\\\\?["\']?\[REDACTED\][ \t]++)(?=[A-Za-z0-9+\/._~-]*[0-9=])[A-Za-z0-9+\/._~-]{8,}+=*+/i';
 
     /** `Cookie:` and `Set-Cookie:` header lines carry session tokens; the whole value goes. */
     private const COOKIE_HEADER = '/(?<![A-Za-z0-9_-])((?:Set-)?Cookie[ \t]*:[ \t]*)[^\r\n]++/i';
@@ -217,6 +231,7 @@ final class SecretRedactionService
                 },
                 $v,
             ),
+            static fn (string $v): ?string => preg_replace(self::AUTH_LEFTOVER, '$1'.self::REDACTED, $v),
             static fn (string $v): ?string => preg_replace(self::COOKIE_HEADER, '$1'.self::REDACTED, $v),
             static fn (string $v): ?string => preg_replace(self::BARE_AUTH_SCHEME, '$1 '.self::REDACTED, $v),
             static fn (string $v): ?string => preg_replace(self::URL_PASSWORD, '$1:'.self::REDACTED.'@', $v),
