@@ -43,6 +43,21 @@ class ClassroomEnrollment extends Model
 {
     use HasUuids;
 
+    /**
+     * The person's active enrollment in the class, with its seat, read fresh
+     * on every request like Classroom::staffRoleOf(). Null for staff,
+     * invitations, ended rows, and everyone else.
+     */
+    public static function activeOf(User $user, string $classroomId): ?self
+    {
+        return self::query()
+            ->where('classroom_id', $classroomId)
+            ->where('user_id', $user->id)
+            ->where('status', ClassroomEnrollmentStatus::Active)
+            ->whereNotNull('seat_workspace_id')
+            ->first();
+    }
+
     /** The state staff see: an invitation past its expiry is `expired`. */
     public function state(): ClassroomParticipantState
     {

@@ -1,0 +1,317 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Actions\Assignment\RunAssignmentCheckAction;
+use App\Actions\Deployment\TransitionDeploymentAction;
+use App\Enums\AssignmentCheckTrigger;
+use App\Enums\ClassroomStaffRole;
+use App\Enums\DeploymentStatus;
+use App\Enums\RuntimeStatus;
+use App\Enums\WorkspaceRole;
+use App\Jobs\Learn\RunAssignmentCheckJob;
+use App\Models\AssignmentCheck;
+use App\Models\AssignmentSubmission;
+use App\Models\ClassroomEnrollment;
+use App\Models\Deployment;
+use App\Models\Project;
+use App\Models\User;
+use GuzzleHttp\Promise\Create;
+use GuzzleHttp\Psr7\FnStream;
+use GuzzleHttp\Psr7\Response as PsrResponse;
+use GuzzleHttp\Psr7\Utils;
+use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
+
+// The check that runs after a deployment succeeds, and "Periksa ulang"
+// (ADR-026, decision 8). Every request goes to Http::fake().
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    config(['sakala.learn.enabled' => true]);
+    learnHostedProjectDomain();
+    Notification::fake();
+    Http::preventStrayRequests();
+
+    $this->teacher = User::factory()->create();
+    $this->host = learnHost($this->teacher);
+    $this->classroom = learnClassroom($this->teacher, $this->host);
+    $this->token = learnJoinToken($this->teacher, $this->classroom);
+    $this->assignment = learnAssignment($this->teacher, $this->classroom, ['check_path' => '/health']);
+
+    $this->student = User::factory()->create();
+    $this->seat = learnJoin($this->student, $this->token);
+    $this->project = Project::factory()->inWorkspace($this->seat, $this->student)->create(['slug' => 'profil-ani']);
+    $this->enrollment = ClassroomEnrollment::query()->where('user_id', $this->student->id)->sole();
+    $this->actingAs($this->student, 'web')->putJson("/api/v1/app/assignments/{$this->assignment->id}/project", ['project_id' => $this->project->id])->assertOk();
+    $this->submission = AssignmentSubmission::query()->sole();
+});
+
+const CHECK_URL = 'https://profil-ani.sakala.app/health';
+
+/** A deployment of the project that the agent reports as succeeded, through the real transition. */
+function succeedDeployment(Project $project, int $sequence): Deployment
+{
+    $deployment = Deployment::factory()->create([
+        'project_id' => $project->id,
+        'sequence' => $sequence,
+        'status' => DeploymentStatus::HealthChecking,
+        'commit_sha' => sha1((string) $sequence),
+    ]);
+
+    return app(TransitionDeploymentAction::class)->handle($deployment, DeploymentStatus::Succeeded);
+}
+
+test('a successful deployment of a linked project is checked once with a GET to its platform URL plus the path', function (): void {
+    Http::fake([CHECK_URL => Http::response('ok', 200)]);
+
+    $deployment = succeedDeployment($this->project, 1);
+
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $request): bool => $request->url() === CHECK_URL
+        && $request->method() === 'GET'
+        && $request->header('User-Agent') === ['Sakala-Learn-Check/1']);
+
+    $check = AssignmentCheck::query()->sole();
+    expect($check->submission_id)->toBe($this->submission->id)
+        ->and($check->deployment_id)->toBe($deployment->id)
+        ->and($check->trigger)->toBe(AssignmentCheckTrigger::Deploy)
+        ->and($check->result->value)->toBe('passed')
+        ->and($check->http_status)->toBe(200)
+        ->and($check->duration_ms)->toBeGreaterThanOrEqual(0);
+});
+
+test('the check job is queued after commit, only for linked projects, and only while Learn is on', function (): void {
+    Queue::fake([RunAssignmentCheckJob::class]);
+
+    succeedDeployment($this->project, 1);
+    Queue::assertPushed(RunAssignmentCheckJob::class, fn (RunAssignmentCheckJob $job): bool => $job->submissionId === $this->submission->id && $job->trigger === AssignmentCheckTrigger::Deploy);
+    expect(new RunAssignmentCheckJob('a', 'b', AssignmentCheckTrigger::Deploy))->toBeInstanceOf(ShouldQueueAfterCommit::class);
+
+    Queue::fake([RunAssignmentCheckJob::class]);
+    $unlinked = Project::factory()->inWorkspace($this->seat, $this->student)->create();
+    succeedDeployment($unlinked, 1);
+    Queue::assertNothingPushed();
+
+    config(['sakala.learn.enabled' => false]);
+    succeedDeployment($this->project, 2);
+    Queue::assertNothingPushed();
+});
+
+test('a job that runs after Learn was turned off stays silent', function (): void {
+    $deployment = learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    config(['sakala.learn.enabled' => false]);
+
+    (new RunAssignmentCheckJob($this->submission->id, $deployment->id, AssignmentCheckTrigger::Deploy))->handle(app(RunAssignmentCheckAction::class));
+
+    Http::assertNothingSent();
+    expect(AssignmentCheck::query()->count())->toBe(0);
+});
+
+test('a redirect is not followed: the 3xx is the result', function (): void {
+    Http::fake([
+        CHECK_URL => Http::response('', 302, ['Location' => 'http://169.254.169.254/latest/meta-data/']),
+        '*' => Http::response('metadata', 200),
+    ]);
+
+    succeedDeployment($this->project, 1);
+
+    Http::assertSentCount(1);
+    expect(AssignmentCheck::query()->sole())
+        ->result->value->toBe('failed')
+        ->http_status->toBe(302);
+});
+
+test('a non-2xx answer fails with its status, and no answer is unreachable', function (): void {
+    Http::fakeSequence(CHECK_URL)
+        ->push('boom', 500)
+        ->pushFailedConnection();
+
+    succeedDeployment($this->project, 1);
+    succeedDeployment($this->project, 2);
+
+    $checks = AssignmentCheck::query()->orderBy('id')->get();
+    expect($checks->pluck('result')->map->value->all())->toBe(['failed', 'unreachable'])
+        ->and($checks->pluck('http_status')->all())->toBe([500, null]);
+});
+
+test('a timeout is unreachable', function (): void {
+    Http::fake([CHECK_URL => fn () => throw new ConnectionException('cURL error 28: Operation timed out after 10001 milliseconds')]);
+
+    succeedDeployment($this->project, 1);
+
+    expect(AssignmentCheck::query()->sole())->result->value->toBe('unreachable')->http_status->toBeNull();
+});
+
+test('the response body is never read, and the stream is closed', function (): void {
+    $read = false;
+    $closed = false;
+    $body = FnStream::decorate(Utils::streamFor(str_repeat('x', 1024)), [
+        'read' => function () use (&$read): string {
+            $read = true;
+
+            return '';
+        },
+        'getContents' => function () use (&$read): string {
+            $read = true;
+
+            return '';
+        },
+        '__toString' => function () use (&$read): string {
+            $read = true;
+
+            return '';
+        },
+        'close' => function () use (&$closed): void {
+            $closed = true;
+        },
+    ]);
+    Http::fake([CHECK_URL => fn () => Create::promiseFor(new PsrResponse(200, [], $body))]);
+
+    succeedDeployment($this->project, 1);
+
+    expect($read)->toBeFalse()
+        ->and($closed)->toBeTrue()
+        ->and(AssignmentCheck::query()->sole()->result->value)->toBe('passed');
+});
+
+test('only the newest 20 checks of a submission are kept', function (): void {
+    Http::fake([CHECK_URL => Http::response('ok', 200)]);
+
+    foreach (range(1, 23) as $sequence) {
+        succeedDeployment($this->project, $sequence);
+    }
+
+    $kept = AssignmentCheck::query()->orderBy('id')->get();
+    expect($kept)->toHaveCount(20)
+        ->and(Deployment::query()->whereKey($kept->first()->deployment_id)->value('sequence'))->toBe(4);
+});
+
+test('a check never wakes a project or checks a deployment that no longer serves it', function (): void {
+    $deployment = learnDeployment($this->project, DeploymentStatus::Succeeded, 2);
+    $action = app(RunAssignmentCheckAction::class);
+
+    $this->project->update(['runtime_status' => RuntimeStatus::Sleeping]);
+    expect($action->handle($this->submission->id, $deployment->id, AssignmentCheckTrigger::Deploy))->toBeNull();
+
+    $this->project->update(['runtime_status' => RuntimeStatus::Running]);
+    $newer = learnDeployment($this->project, DeploymentStatus::Succeeded, 3);
+    expect($action->handle($this->submission->id, $deployment->id, AssignmentCheckTrigger::Deploy))->toBeNull();
+
+    // A late completion of an older attempt queues no check at all.
+    Queue::fake([RunAssignmentCheckJob::class]);
+    $older = Deployment::factory()->create(['project_id' => $this->project->id, 'sequence' => 1, 'status' => DeploymentStatus::Building]);
+    app(TransitionDeploymentAction::class)->handle($older, DeploymentStatus::Succeeded);
+    Queue::assertNothingPushed();
+
+    Http::assertNothingSent();
+    expect(AssignmentCheck::query()->count())->toBe(0)
+        ->and($this->project->fresh()->active_deployment_id)->toBe($newer->id);
+});
+
+test('a stored path that is not safe is never requested', function (): void {
+    $deployment = learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    $this->assignment->forceFill(['check_path' => '//169.254.169.254/'])->saveQuietly();
+
+    expect(app(RunAssignmentCheckAction::class)->handle($this->submission->id, $deployment->id, AssignmentCheckTrigger::Deploy))->toBeNull();
+
+    Http::assertNothingSent();
+});
+
+test('"Periksa ulang" checks running projects and skips the others without a request', function (): void {
+    Http::fake(['*' => Http::response('ok', 200)]);
+    learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+
+    $sleepy = User::factory()->create();
+    $sleepySeat = learnJoin($sleepy, $this->token);
+    $sleepyProject = Project::factory()->inWorkspace($sleepySeat, $sleepy)->create();
+    $this->actingAs($sleepy, 'web')->putJson("/api/v1/app/assignments/{$this->assignment->id}/project", ['project_id' => $sleepyProject->id])->assertOk();
+    learnDeployment($sleepyProject, DeploymentStatus::Succeeded, 1);
+    $sleepyProject->update(['runtime_status' => RuntimeStatus::Sleeping]);
+
+    $failed = User::factory()->create();
+    $failedSeat = learnJoin($failed, $this->token);
+    $failedProject = Project::factory()->inWorkspace($failedSeat, $failed)->create(['runtime_status' => RuntimeStatus::Failed]);
+    $this->actingAs($failed, 'web')->putJson("/api/v1/app/assignments/{$this->assignment->id}/project", ['project_id' => $failedProject->id])->assertOk();
+
+    $idle = User::factory()->create();
+    learnJoin($idle, $this->token);
+
+    $response = $this->actingAs($this->teacher, 'web')->postJson("/api/v1/app/assignments/{$this->assignment->id}/checks")
+        ->assertAccepted();
+
+    expect($response->json('data'))->toBe([
+        ['enrollment_id' => $this->enrollment->id, 'submission_id' => $this->submission->id, 'outcome' => 'queued', 'reason' => null],
+        ['enrollment_id' => ClassroomEnrollment::query()->where('user_id', $sleepy->id)->value('id'), 'submission_id' => AssignmentSubmission::query()->where('project_id', $sleepyProject->id)->value('id'), 'outcome' => 'skipped', 'reason' => 'sleeping'],
+        ['enrollment_id' => ClassroomEnrollment::query()->where('user_id', $failed->id)->value('id'), 'submission_id' => AssignmentSubmission::query()->where('project_id', $failedProject->id)->value('id'), 'outcome' => 'skipped', 'reason' => 'not_running'],
+        ['enrollment_id' => ClassroomEnrollment::query()->where('user_id', $idle->id)->value('id'), 'submission_id' => null, 'outcome' => 'skipped', 'reason' => 'no_project'],
+    ]);
+
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $request): bool => $request->url() === CHECK_URL);
+    expect(AssignmentCheck::query()->sole()->trigger)->toBe(AssignmentCheckTrigger::Manual);
+});
+
+test('"Periksa ulang" is limited per class round and per project, and a mentor may ask too', function (): void {
+    Http::fake(['*' => Http::response('ok', 200)]);
+    learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    $mentor = User::factory()->create();
+    addWorkspaceMember($this->host, $mentor, WorkspaceRole::Viewer);
+    addClassroomStaff($this->classroom, $mentor, ClassroomStaffRole::Mentor);
+    $url = "/api/v1/app/assignments/{$this->assignment->id}/checks";
+
+    $this->actingAs($mentor, 'web')->postJson($url, ['enrollment_id' => $this->enrollment->id])->assertAccepted()
+        ->assertJsonPath('data.0.outcome', 'queued');
+    $this->actingAs($this->teacher, 'web')->postJson($url, ['enrollment_id' => $this->enrollment->id])
+        ->assertStatus(429)
+        ->assertJsonPath('code', 'ASSIGNMENT_CHECK_RATE_LIMITED')
+        ->assertJsonPath('retry_after', 60);
+
+    $this->travel(61)->seconds();
+    $this->actingAs($this->teacher, 'web')->postJson($url)->assertAccepted();
+    $this->actingAs($this->teacher, 'web')->postJson($url)->assertStatus(429)->assertJsonPath('code', 'ASSIGNMENT_CHECK_RATE_LIMITED');
+
+    // Another assignment of the same class shares the class round limit.
+    $second = learnAssignment($this->teacher, $this->classroom, ['title' => 'Kedua']);
+    $this->actingAs($this->teacher, 'web')->postJson("/api/v1/app/assignments/{$second->id}/checks")->assertStatus(429);
+
+    $this->travel(10)->minutes();
+    $this->actingAs($this->teacher, 'web')->postJson($url)->assertAccepted();
+
+    expect(AssignmentCheck::query()->count())->toBe(3);
+});
+
+test('"Periksa ulang" and check history take only participants of the class, and each side reads only what it may', function (): void {
+    Http::fake(['*' => Http::response('nope', 503)]);
+    learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+
+    $otherTeacher = User::factory()->create();
+    addWorkspaceMember($this->host, $otherTeacher, WorkspaceRole::Member);
+    $classB = learnClassroom($otherTeacher, $this->host, ['name' => 'Kelas B']);
+    $outsider = User::factory()->create();
+    learnJoin($outsider, learnJoinToken($otherTeacher, $classB));
+    $foreignEnrollment = ClassroomEnrollment::query()->where('user_id', $outsider->id)->value('id');
+
+    $this->actingAs($this->teacher, 'web')->postJson("/api/v1/app/assignments/{$this->assignment->id}/checks", ['enrollment_id' => $foreignEnrollment])
+        ->assertNotFound()->assertJsonPath('message', 'Data tidak ditemukan.')->assertJsonMissingPath('code');
+    $this->actingAs($this->teacher, 'web')->getJson("/api/v1/app/assignments/{$this->assignment->id}/participants/{$foreignEnrollment}/checks")
+        ->assertNotFound();
+
+    $this->actingAs($this->teacher, 'web')->postJson("/api/v1/app/assignments/{$this->assignment->id}/checks", ['enrollment_id' => $this->enrollment->id])->assertAccepted();
+
+    $staffView = $this->actingAs($this->teacher, 'web')->getJson("/api/v1/app/assignments/{$this->assignment->id}/participants/{$this->enrollment->id}/checks")->assertOk();
+    $ownView = $this->actingAs($this->student, 'web')->getJson("/api/v1/app/assignments/{$this->assignment->id}/submission/checks")->assertOk();
+
+    expect($staffView->json('data'))->toBe($ownView->json('data'))
+        ->and(array_keys($ownView->json('data.0')))->toBe(['id', 'deployment_id', 'trigger', 'result', 'http_status', 'duration_ms', 'checked_at'])
+        ->and($ownView->json('data.0.result'))->toBe('failed')
+        ->and($ownView->json('data.0.http_status'))->toBe(503);
+
+    $this->actingAs($this->student, 'web')->getJson("/api/v1/app/assignments/{$this->assignment->id}/participants/{$this->enrollment->id}/checks")->assertForbidden();
+});

@@ -68,6 +68,11 @@ return [
         // Per minute per user: checking or importing a CSV roster and
         // resending an invitation (ADR-026).
         'classroom_roster' => (int) env('SAKALA_CLASSROOM_ROSTER_RATE_LIMIT', 10),
+        // "Periksa ulang" on an assignment (ADR-026): checks of one project per
+        // minute, and rounds over a whole class per 10 minutes. Each check is a
+        // GET to a participant's application, so they stay rare.
+        'assignment_recheck' => (int) env('SAKALA_ASSIGNMENT_RECHECK_RATE_LIMIT', 1),
+        'assignment_recheck_round' => (int) env('SAKALA_ASSIGNMENT_RECHECK_ROUND_RATE_LIMIT', 1),
     ],
 
     // Current versions of the published documents, stored per user on acceptance.

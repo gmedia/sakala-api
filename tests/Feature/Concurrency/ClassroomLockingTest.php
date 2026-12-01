@@ -200,6 +200,8 @@ test('regression: rolling the migration back is refused while class seats exist'
 });
 
 test('the migration rolls back and forward cleanly', function (): void {
+    // The assignment tables (slice A3) reference classroom_enrollments, so they go first.
+    $this->artisan('migrate:rollback', ['--path' => 'database/migrations/2026_12_01_000001_create_assignments_tables.php'])->assertSuccessful();
     $this->artisan('migrate:rollback', ['--path' => 'database/migrations/2026_11_30_000002_create_classrooms_tables.php'])->assertSuccessful();
 
     expect(Schema::hasTable('classrooms'))->toBeFalse()
