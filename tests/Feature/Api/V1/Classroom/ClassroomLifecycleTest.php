@@ -22,6 +22,7 @@ use App\Exceptions\Classroom\ClassroomArchivedException;
 use App\Models\AgentCommand;
 use App\Models\Assignment;
 use App\Models\AssignmentCheck;
+use App\Models\AssignmentSnapshot;
 use App\Models\AssignmentSubmission;
 use App\Models\AuditEvent;
 use App\Models\Classroom;
@@ -235,6 +236,34 @@ test('the purge drops the seat database, bucket, and Valkey store on their nodes
         ->and(ClassroomEnrollment::query()->where('status', ClassroomEnrollmentStatus::Invited)->exists())->toBeFalse()
         ->and(ClassroomEnrollment::query()->whereNotNull('invited_email')->exists())->toBeFalse()
         ->and($this->classroom->refresh()->status)->toBe(ClassroomStatus::Purged);
+});
+
+test('the purge takes the deadline snapshot the snapshot sweep missed, before the participant data goes', function (): void {
+    // The assignment's deadline passed while the scheduler was not taking
+    // snapshots; the snapshot sweep skips a purged class, so only the purge
+    // can still count it.
+    $this->travelTo($this->endsAt->addMinute());
+    learnSweep();
+    expect(AssignmentSnapshot::query()->count())->toBe(0);
+
+    $this->travelTo($this->endsAt->addDays(30)->addMinute());
+    learnSweep();
+
+    $snapshot = AssignmentSnapshot::query()->sole();
+
+    expect($this->classroom->refresh()->status)->toBe(ClassroomStatus::Purged)
+        ->and($snapshot->assignment_id)->toBe($this->assignment->id)
+        ->and($snapshot->classroom_id)->toBe($this->classroom->id)
+        ->and($snapshot->participants_count)->toBe(1)
+        ->and($snapshot->suppressed)->toBeTrue()
+        ->and($snapshot->taken_at->lessThanOrEqualTo(now()))->toBeTrue()
+        ->and(AssignmentSubmission::query()->exists())->toBeFalse();
+
+    // Later runs of either sweep add nothing.
+    learnSweep();
+    $this->artisan('assignments:snapshot')->assertSuccessful();
+
+    expect(AssignmentSnapshot::query()->count())->toBe(1);
 });
 
 test('a class created less than 7 days before its end is reminded at once, only once', function (): void {
