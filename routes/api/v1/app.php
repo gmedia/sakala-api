@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\V1\Project\DomainPreviewController;
 use App\Http\Controllers\Api\V1\Project\EnvironmentVariableController;
 use App\Http\Controllers\Api\V1\Project\ProjectController;
 use App\Http\Controllers\Api\V1\Project\ProjectMetricsController;
+use App\Http\Controllers\Api\V1\Project\ProjectMoveController;
 use App\Http\Controllers\Api\V1\Project\ProjectProcessController;
 use App\Http\Controllers\Api\V1\Project\SkippedPushController;
 use App\Http\Controllers\Api\V1\Runtime\PilotLimitsController;
@@ -84,6 +85,11 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
         ->name('api.v1.app.projects.metrics');
     Route::get('projects/{project}/skipped-pushes', SkippedPushController::class)
         ->name('api.v1.app.projects.skipped-pushes.index');
+    // Out of a class seat into the participant's personal workspace (ADR-026).
+    // Not behind SAKALA_LEARN_ENABLED: classrooms:sweep deletes seats whether
+    // or not the feature is on, so the way out must stay open too.
+    Route::post('projects/{project}/move-to-personal', ProjectMoveController::class)
+        ->name('api.v1.app.projects.move-to-personal');
 
     // Environment variable routes
     Route::scopeBindings()->group(function (): void {
@@ -372,6 +378,10 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
             Route::get('/classrooms/{classroom}/participants', [ClassroomParticipantController::class, 'index'])
                 ->name('api.v1.app.classrooms.participants.index');
 
+            // End now (slice A5); a later `ends_at` (PATCH) brings it back.
+            Route::post('/classrooms/{classroom}/end', [ClassroomController::class, 'end'])
+                ->name('api.v1.app.classrooms.end');
+
             // A CSV roster: checked, then invited by email (multipart upload).
             Route::post('/classrooms/{classroom}/roster/preview', [ClassroomRosterController::class, 'preview'])
                 ->middleware('throttle:classroom-roster')
@@ -388,7 +398,7 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
             // {staff} and {invitation} are found through the class (scoped
             // bindings), so an ID of another class is a 404; {invitation}
             // only matches rows not yet accepted (Classroom::invitations()).
-            Route::scopeBindings()->whereUuid(['staff', 'invitation'])->group(function (): void {
+            Route::scopeBindings()->whereUuid(['staff', 'invitation', 'enrollment'])->group(function (): void {
                 Route::patch('/classrooms/{classroom}/staff/{staff}', [ClassroomStaffController::class, 'update'])
                     ->name('api.v1.app.classrooms.staff.update');
                 Route::delete('/classrooms/{classroom}/staff/{staff}', [ClassroomStaffController::class, 'destroy'])
@@ -400,6 +410,12 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
                 Route::delete('/classrooms/{classroom}/invitations/{invitation}', [ClassroomInvitationController::class, 'destroy'])
                     ->middleware('throttle:classroom-roster')
                     ->name('api.v1.app.classrooms.invitations.destroy');
+
+                // Remove a participant (slice A5); {enrollment} goes through
+                // Classroom::enrollments(), and only an active one is removed.
+                Route::delete('/classrooms/{classroom}/participants/{enrollment}', [ClassroomParticipantController::class, 'destroy'])
+                    ->middleware('throttle:classroom-roster')
+                    ->name('api.v1.app.classrooms.participants.destroy');
             });
         });
 

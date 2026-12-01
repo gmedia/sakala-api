@@ -33,6 +33,9 @@ use Illuminate\Database\Eloquent\Builder;
  */
 final class ClassroomStaffAccess
 {
+    /** PostgreSQL row lock that only conflicts with deleting the row or changing its key. Ignored on SQLite. */
+    private const KEY_SHARE = 'for key share';
+
     /**
      * Whether a person with $hostRole in the host may hold $role in its classes.
      */
@@ -75,10 +78,22 @@ final class ClassroomStaffAccess
      */
     public function grantSeats(Classroom $classroom, int $userId): void
     {
-        $seatIds = $this->seatIdsOf($classroom)
+        $candidateIds = $this->seatIdsOf($classroom)
             ->whereNotIn('seat_workspace_id', WorkspaceMember::query()->select('workspace_id')->where('user_id', $userId))
             ->orderBy('seat_workspace_id')
-            ->pluck('seat_workspace_id');
+            ->pluck('seat_workspace_id')
+            ->all();
+
+        // FOR KEY SHARE, the lock the membership's foreign key would take
+        // anyway, but first: a seat classrooms:sweep is deleting right now
+        // (it holds the seat FOR UPDATE) is waited for and then skipped,
+        // instead of failing the insert on a workspace that is gone.
+        $seatIds = $candidateIds === [] ? [] : Workspace::query()
+            ->whereKey($candidateIds)
+            ->orderBy('id')
+            ->lock(self::KEY_SHARE)
+            ->pluck('id')
+            ->all();
 
         foreach ($seatIds as $seatId) {
             WorkspaceMember::query()->create([

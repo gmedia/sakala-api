@@ -384,6 +384,11 @@ return [
         // install unchanged; hosted uses `learn-checks` with a worker on
         // `--queue=default,learn-checks`, so email always goes first.
         'check_queue' => env('SAKALA_LEARN_CHECK_QUEUE', 'default'),
+        // Emergency switch: classrooms:sweep skips deleting seats (the class
+        // purge and seats of removed participants) and logs a warning each
+        // run. Reminders and the archive still run. Data then outlives the
+        // retention participants were told, so turn it back off soon.
+        'purge_paused' => (bool) env('SAKALA_CLASSROOM_PURGE_PAUSED', false),
     ],
 
     'workspaces' => [

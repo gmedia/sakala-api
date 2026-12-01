@@ -28,9 +28,10 @@ final class AssignmentSummaryResource extends JsonResource
             'assignment_id' => $summary->assignmentId,
             /** Active participants of the class. */
             'participants_count' => $summary->participants,
-            /** Participants per status; the six add up to `participants_count`. */
+            /** Participants per status; the seven add up to `participants_count`. */
             'counts' => [
                 'not_started' => $summary->count(Status::NotStarted),
+                'moved' => $summary->count(Status::Moved),
                 'in_progress' => $summary->count(Status::InProgress),
                 'failed' => $summary->count(Status::Failed),
                 'unchecked' => $summary->count(Status::Unchecked),
