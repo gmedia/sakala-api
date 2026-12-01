@@ -200,6 +200,7 @@ dataset('authorization in every shape', [
     'digest parameters' => ['Authorization: Digest username="app", nonce="abc", response="6629fae49393a05397450978507c4ef1"', 'Authorization: Digest [REDACTED]'],
     'header keeps its scheme' => ['Authorization: Bearer abc123def456ghi789', 'Authorization: Bearer [REDACTED]'],
     'upper-case bearer' => ['BEARER abc123def456ghi789', 'BEARER [REDACTED]'],
+    'escaped json' => ['{\\"Authorization\\":\\"Bearer abc123def456\\"}', '{\\"Authorization\\":\\"Bearer [REDACTED]\\"}'],
     'upper-case basic' => ['sent BASIC YXBwOlMzY3IzdA== upstream', 'sent BASIC [REDACTED] upstream'],
 ]);
 
@@ -291,6 +292,81 @@ dataset('lines that only look like a credential', [
 test('a line that only looks like a credential is left alone', function (string $input): void {
     expect(redactLine($input))->toBe($input);
 })->with('lines that only look like a credential');
+
+/*
+ * sakala-agent redacts a line before sending it (crates/sakala-agent-core/src/logs/redactor.rs
+ * on agent main 307984a), so the API sees its output and redacts again. These
+ * are the shapes the agent produces, and what the API must store.
+ */
+dataset('what sakala-agent sends', [
+    'header masked whole' => ['[runtime] Authorization: [REDACTED]', '[runtime] Authorization: [REDACTED]'],
+    'bearer masked' => ['Authorization: Bearer [REDACTED]', 'Authorization: Bearer [REDACTED]'],
+    'lower-case bearer, two spaces' => ['authorization: bearer  [REDACTED]', 'authorization: bearer  [REDACTED]'],
+    'quoted bearer' => ['Authorization: "Bearer [REDACTED]"', 'Authorization: "Bearer [REDACTED]"'],
+    'json header' => ['{"access_token":"[REDACTED]","Authorization":"[REDACTED]"} password: [REDACTED]', '{"access_token":"[REDACTED]","Authorization":"[REDACTED]"} password: [REDACTED]'],
+    'json bearer' => ['{"Authorization":"Bearer [REDACTED]"}', '{"Authorization":"Bearer [REDACTED]"}'],
+    'pair' => ['TOKEN=[REDACTED]', 'TOKEN=[REDACTED]'],
+    'known value' => ['connecting with [REDACTED] now, MY_THING=[REDACTED]', 'connecting with [REDACTED] now, MY_THING=[REDACTED]'],
+    'prefixed token' => ['remote rejected [REDACTED]', 'remote rejected [REDACTED]'],
+    'several pairs' => ['DB_PASSWORD=[REDACTED], token=[REDACTED], "password":"[REDACTED]", Cookie: [REDACTED]', 'DB_PASSWORD=[REDACTED], token=[REDACTED], "password":"[REDACTED]", Cookie: [REDACTED]'],
+    'unprocessable line' => ['[REDACTED: this line could not be processed]', '[REDACTED: this line could not be processed]'],
+    'proxy and x- headers' => ['Proxy-Authorization: [REDACTED] X-Authorization: [REDACTED]', 'Proxy-Authorization: [REDACTED] X-Authorization: [REDACTED]'],
+    // From gmedia/sakala-agent#155 on, the
+    // agent keeps the scheme and masks the whole credential, as the API does.
+    'basic, scheme kept' => ['Authorization: Basic [REDACTED]', 'Authorization: Basic [REDACTED]'],
+    'token, scheme kept' => ['Authorization: Token [REDACTED]', 'Authorization: Token [REDACTED]'],
+    'digest, scheme kept' => ['Authorization: Digest [REDACTED]', 'Authorization: Digest [REDACTED]'],
+    'upper-case scheme kept' => ['AUTHORIZATION: BASIC [REDACTED]', 'AUTHORIZATION: BASIC [REDACTED]'],
+    'json, scheme kept' => ['{"Authorization":"Token [REDACTED]"}', '{"Authorization":"Token [REDACTED]"}'],
+    'python dict, scheme kept' => ["headers: {'Authorization': 'Basic [REDACTED]'}", "headers: {'Authorization': 'Basic [REDACTED]'}"],
+    'proxy, scheme kept' => ['Proxy-Authorization: Basic [REDACTED]', 'Proxy-Authorization: Basic [REDACTED]'],
+    // Older agents (0.20.0 and before) mask only the first word after
+    // `Authorization:`, so a Basic or Token credential arrives in the
+    // clear; the API masks it.
+    'basic credential the agent left' => ['Authorization: [REDACTED] dXNlcjpwYXNzd29yZA==', 'Authorization: [REDACTED] [REDACTED]'],
+    'token credential the agent left' => ['Authorization: [REDACTED] 4f9a8b7c6d5e4f3a2b1c', 'Authorization: [REDACTED] [REDACTED]'],
+    'a plain word after the marker stays' => ['Authorization: [REDACTED] missing', 'Authorization: [REDACTED] missing'],
+]);
+
+test('a line sakala-agent already redacted is stored right', function (string $input, string $expected): void {
+    expect(redactLine($input))->toBe($expected);
+})->with('what sakala-agent sends');
+
+/*
+ * Redacting a redacted line must change nothing: the agent redacts first,
+ * the API again, and a retried report goes through the API twice. Every
+ * input of every table above is checked, the credential lines and the lines
+ * that must stay alike, and brackets that were balanced stay balanced.
+ */
+function assertIdempotentAndBalanced(string|Closure $input): void
+{
+    $input = $input instanceof Closure ? $input() : $input;
+    $once = redactLine($input);
+
+    expect(redactLine($once))->toBe($once, "redacting twice changed: {$input}");
+
+    foreach (['[' => ']', '{' => '}', '(' => ')'] as $open => $close) {
+        if (substr_count($input, $open) === substr_count($input, $close)) {
+            expect(substr_count($once, $open))->toBe(substr_count($once, $close), "{$open}{$close} unbalanced after redacting: {$input}");
+        }
+    }
+}
+
+foreach ([
+    'regressions from the 2026-11-30 audit',
+    'lines with a credential',
+    'lines without a credential',
+    'authorization in every shape',
+    'provider tokens',
+    'broken or open values',
+    'cookies, xml, and command lines',
+    'lines that only look like a credential',
+    'what sakala-agent sends',
+] as $table) {
+    test("redacting twice changes nothing: {$table}", function (string|Closure $input): void {
+        assertIdempotentAndBalanced($input);
+    })->with($table);
+}
 
 test('the project secret values are removed first and still win', function (): void {
     $known = ['plain-value-1234', 'TOKEN=abcdef1234'];
