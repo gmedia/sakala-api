@@ -78,6 +78,15 @@ class Classroom extends Model
         return $this->status === ClassroomStatus::Active && $this->ends_at->isFuture();
     }
 
+    /**
+     * The class is over: no longer `active`, or past `ends_at` while the
+     * end-of-class sweep has not moved it on yet (design section 20, A1 item 6).
+     */
+    public function hasEnded(): bool
+    {
+        return ! $this->acceptsParticipants();
+    }
+
     public function hasActiveJoinLink(): bool
     {
         return $this->join_token_hash !== null && $this->join_expires_at?->isFuture() === true;
@@ -147,6 +156,17 @@ class Classroom extends Model
     public function assignments(): HasMany
     {
         return $this->hasMany(Assignment::class)->orderBy('position')->orderBy('created_at')->orderBy('id');
+    }
+
+    /**
+     * Deadline snapshots of the class's assignments (ADR-026, slice A6). They
+     * stay, with `classroom_id` nulled, when the class is deleted.
+     *
+     * @return HasMany<AssignmentSnapshot, $this>
+     */
+    public function snapshots(): HasMany
+    {
+        return $this->hasMany(AssignmentSnapshot::class);
     }
 
     /**
