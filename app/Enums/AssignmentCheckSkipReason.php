@@ -18,4 +18,7 @@ enum AssignmentCheckSkipReason: string
 
     /** No project is linked to the assignment yet. */
     case NoProject = 'no_project';
+
+    /** In a round: the project was already checked again within its per-project limit (1 per minute by default). */
+    case RateLimited = 'rate_limited';
 }

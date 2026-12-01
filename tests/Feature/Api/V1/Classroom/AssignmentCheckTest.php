@@ -21,12 +21,15 @@ use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\Response as PsrResponse;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 
 // The check that runs after a deployment succeeds, and "Periksa ulang"
 // (ADR-026, decision 8). Every request goes to Http::fake().
@@ -314,4 +317,113 @@ test('"Periksa ulang" and check history take only participants of the class, and
         ->and($ownView->json('data.0.http_status'))->toBe(503);
 
     $this->actingAs($this->student, 'web')->getJson("/api/v1/app/assignments/{$this->assignment->id}/participants/{$this->enrollment->id}/checks")->assertForbidden();
+});
+
+test('regression: a slow check of the previous deployment is dropped once a newer deployment serves, so the status stays right', function (): void {
+    $previous = learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    $newer = null;
+    $calls = 0;
+
+    Http::fake(function () use (&$calls, &$newer) {
+        $calls++;
+
+        if ($calls === 1) {
+            // While the request for the previous deployment is in flight, the newer one succeeds and is checked.
+            $newer = learnDeployment($this->project, DeploymentStatus::Succeeded, 2);
+            app(RunAssignmentCheckAction::class)->handle($this->submission->id, $newer->id, AssignmentCheckTrigger::Deploy);
+        }
+
+        return Http::response('', 200);
+    });
+
+    $dropped = app(RunAssignmentCheckAction::class)->handle($this->submission->id, $previous->id, AssignmentCheckTrigger::Manual);
+
+    expect($dropped)->toBeNull()
+        ->and(AssignmentCheck::query()->pluck('deployment_id')->all())->toBe([$newer->id]);
+
+    $this->actingAs($this->student, 'web')->getJson("/api/v1/app/assignments/{$this->assignment->id}/submission")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'healthy')
+        ->assertJsonPath('data.last_check.deployment_id', $newer->id);
+});
+
+test('regression: the status reads the newest check of the latest deployment, even when an older deployment\'s check is newer', function (): void {
+    $previous = learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    $latest = learnDeployment($this->project, DeploymentStatus::Succeeded, 2);
+    $record = fn (Deployment $deployment, string $result, ?int $status) => AssignmentCheck::query()->create([
+        'submission_id' => $this->submission->id, 'deployment_id' => $deployment->id, 'trigger' => AssignmentCheckTrigger::Deploy,
+        'result' => $result, 'http_status' => $status, 'duration_ms' => 5, 'checked_at' => now(),
+    ]);
+
+    $record($latest, 'failed', 500);
+    $record($latest, 'passed', 200);
+    $record($previous, 'unreachable', null);
+
+    $this->actingAs($this->student, 'web')->getJson("/api/v1/app/assignments/{$this->assignment->id}/submission")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'healthy')
+        ->assertJsonPath('data.last_check.deployment_id', $previous->id);
+    $this->actingAs($this->teacher, 'web')->getJson("/api/v1/app/assignments/{$this->assignment->id}/summary")
+        ->assertOk()
+        ->assertJsonPath('data.counts.healthy', 1)
+        ->assertJsonPath('data.counts.unchecked', 0);
+});
+
+test('regression: a Learn error while looking up the submission never fails the deployment', function (): void {
+    $exceptions = Exceptions::fake();
+    $deployment = Deployment::factory()->create(['project_id' => $this->project->id, 'sequence' => 1, 'status' => DeploymentStatus::HealthChecking]);
+    Schema::disableForeignKeyConstraints();
+    Schema::drop('assignment_checks');
+    Schema::drop('assignment_submissions');
+
+    $result = app(TransitionDeploymentAction::class)->handle($deployment, DeploymentStatus::Succeeded);
+
+    expect($result->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($this->project->fresh()->active_deployment_id)->toBe($deployment->id);
+    $exceptions->assertReported(QueryException::class);
+});
+
+test('regression: a queue that cannot take the check never fails the deployment', function (): void {
+    $exceptions = Exceptions::fake();
+    $deployment = Deployment::factory()->create(['project_id' => $this->project->id, 'sequence' => 1, 'status' => DeploymentStatus::HealthChecking]);
+    // Only the check job fails to queue; the deployment's own broadcasts are not Learn's to break.
+    Queue::createPayloadUsing(fn (string $connection, ?string $queue, array $payload): array => $payload['displayName'] === RunAssignmentCheckJob::class
+        ? throw new RuntimeException('The queue is down.')
+        : []);
+
+    try {
+        $result = app(TransitionDeploymentAction::class)->handle($deployment, DeploymentStatus::Succeeded);
+    } finally {
+        Queue::createPayloadUsing(null);
+    }
+
+    expect($result->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($this->project->fresh()->active_deployment_id)->toBe($deployment->id);
+    $exceptions->assertReported(fn (RuntimeException $exception): bool => $exception->getMessage() === 'The queue is down.');
+});
+
+test('regression: a round right after a single check skips that project as rate_limited instead of requesting it again', function (): void {
+    Http::fake(['*' => Http::response('', 200)]);
+    learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    $url = "/api/v1/app/assignments/{$this->assignment->id}/checks";
+
+    $this->actingAs($this->teacher, 'web')->postJson($url, ['enrollment_id' => $this->enrollment->id])->assertAccepted();
+    $this->actingAs($this->teacher, 'web')->postJson($url)
+        ->assertAccepted()
+        ->assertJsonPath('data.0.outcome', 'skipped')
+        ->assertJsonPath('data.0.reason', 'rate_limited');
+
+    Http::assertSentCount(1);
+});
+
+test('the check job goes to the configured queue and its timeout fits the 10-second request', function (): void {
+    expect((new RunAssignmentCheckJob('a', 'b', AssignmentCheckTrigger::Deploy))->queue)->toBe('default');
+
+    config(['sakala.learn.check_queue' => 'learn-checks']);
+    Queue::fake([RunAssignmentCheckJob::class]);
+    succeedDeployment($this->project, 1);
+
+    Queue::assertPushedOn('learn-checks', RunAssignmentCheckJob::class);
+    expect((new RunAssignmentCheckJob('a', 'b', AssignmentCheckTrigger::Deploy))->timeout)->toBe(15);
 });

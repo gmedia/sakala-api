@@ -23,14 +23,19 @@ final class RunAssignmentCheckJob implements ShouldQueueAfterCommit
     /** A failed check is a result, not an error; "Periksa ulang" or the next deployment checks again. */
     public int $tries = 1;
 
-    /** The request's own limit plus room to record it. */
-    public int $timeout = AssignmentRules::CHECK_TIMEOUT_SECONDS + 20;
+    /** The request's own limit (AssignmentRules::CHECK_TIMEOUT_SECONDS) plus room to load and record it. */
+    public int $timeout = AssignmentRules::CHECK_TIMEOUT_SECONDS + self::RECORD_MARGIN_SECONDS;
+
+    private const RECORD_MARGIN_SECONDS = 5;
 
     public function __construct(
         public readonly string $submissionId,
         public readonly string $deploymentId,
         public readonly AssignmentCheckTrigger $trigger,
-    ) {}
+    ) {
+        // `sakala.learn.check_queue`: hosted keeps checks apart from email (docs/CONFIGURATION.md).
+        $this->onQueue((string) config('sakala.learn.check_queue', 'default'));
+    }
 
     public function handle(RunAssignmentCheckAction $action): void
     {

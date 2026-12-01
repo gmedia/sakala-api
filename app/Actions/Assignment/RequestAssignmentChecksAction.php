@@ -32,7 +32,10 @@ use Illuminate\Support\Facades\RateLimiter;
  *
  * Limited per project (`rate_limits.assignment_recheck` per minute) and,
  * for a round, per class (`rate_limits.assignment_recheck_round` per 10
- * minutes), with keys in the cache like every RateLimiter limit.
+ * minutes), with keys in the cache like every RateLimiter limit. A single
+ * check past its project's limit is refused; a round skips such a project
+ * with `rate_limited`, so a round cannot reach a project more often than a
+ * single check could.
  */
 final class RequestAssignmentChecksAction
 {
@@ -91,12 +94,14 @@ final class RequestAssignmentChecksAction
             return new AssignmentCheckRequestData($enrollmentId, $submission?->id, AssignmentCheckOutcome::Skipped, $reason ?? AssignmentCheckSkipReason::NoProject);
         }
 
-        $key = self::PROJECT_KEY.$project->id;
+        $withinLimit = $this->hit(self::PROJECT_KEY.$project->id, AssignmentRules::recheckPerProject(), AssignmentRules::RECHECK_PROJECT_WINDOW_SECONDS);
 
-        if ($single) {
-            $this->throttle($key, AssignmentRules::recheckPerProject(), AssignmentRules::RECHECK_PROJECT_WINDOW_SECONDS);
-        } else {
-            RateLimiter::hit($key, AssignmentRules::RECHECK_PROJECT_WINDOW_SECONDS);
+        if (! $withinLimit && $single) {
+            throw new AssignmentCheckRateLimitedException(max(1, RateLimiter::availableIn(self::PROJECT_KEY.$project->id)));
+        }
+
+        if (! $withinLimit) {
+            return new AssignmentCheckRequestData($enrollmentId, $submission->id, AssignmentCheckOutcome::Skipped, AssignmentCheckSkipReason::RateLimited);
         }
 
         RunAssignmentCheckJob::dispatch($submission->id, (string) $project->active_deployment_id, AssignmentCheckTrigger::Manual);
@@ -119,10 +124,20 @@ final class RequestAssignmentChecksAction
     /** @throws AssignmentCheckRateLimitedException */
     private function throttle(string $key, int $maxAttempts, int $decaySeconds): void
     {
-        if (RateLimiter::tooManyAttempts($key, $maxAttempts)) {
+        if (! $this->hit($key, $maxAttempts, $decaySeconds)) {
             throw new AssignmentCheckRateLimitedException(max(1, RateLimiter::availableIn($key)));
         }
+    }
 
-        RateLimiter::hit($key, $decaySeconds);
+    /**
+     * Counts one attempt and says whether it is within the limit. One atomic
+     * cache increment (RateLimiter::hit() returns the new count), so two
+     * requests at once cannot both see the last free attempt, as a check
+     * followed by a hit could (review of PR #234). Attempts past the limit
+     * still count, inside the same window.
+     */
+    private function hit(string $key, int $maxAttempts, int $decaySeconds): bool
+    {
+        return RateLimiter::hit($key, $decaySeconds) <= $maxAttempts;
     }
 }

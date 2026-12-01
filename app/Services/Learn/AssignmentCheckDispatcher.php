@@ -9,12 +9,17 @@ use App\Jobs\Learn\RunAssignmentCheckJob;
 use App\Models\AssignmentSubmission;
 use App\Models\Deployment;
 use App\Models\Project;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Queues the check of an assignment when a deployment of its linked project
- * succeeds and becomes the one serving it (TransitionDeploymentAction). One
- * indexed lookup per successful deployment while Learn is on; nothing while
- * it is off.
+ * succeeds and becomes the one serving it (TransitionDeploymentAction).
+ *
+ * Called inside the deploy transaction, but the lookup and the dispatch run
+ * after it commits, and any error there is reported and swallowed, like
+ * UserNotifier's emails: Learn must never fail or roll back a deployment
+ * (review of PR #234). One indexed lookup per successful deployment while
+ * Learn is on; nothing while it is off.
  */
 final class AssignmentCheckDispatcher
 {
@@ -24,12 +29,17 @@ final class AssignmentCheckDispatcher
             return;
         }
 
-        $submissionId = AssignmentSubmission::query()->where('project_id', $project->id)->value('id');
+        $projectId = $project->id;
+        $deploymentId = $deployment->id;
 
-        if ($submissionId === null) {
-            return;
-        }
+        DB::afterCommit(static fn () => rescue(static function () use ($projectId, $deploymentId): void {
+            // Its own (nested: a savepoint) transaction, so a failed lookup
+            // never leaves an enclosing PostgreSQL transaction aborted.
+            $submissionId = DB::transaction(static fn (): mixed => AssignmentSubmission::query()->where('project_id', $projectId)->value('id'));
 
-        RunAssignmentCheckJob::dispatch((string) $submissionId, $deployment->id, AssignmentCheckTrigger::Deploy);
+            if ($submissionId !== null) {
+                RunAssignmentCheckJob::dispatch((string) $submissionId, $deploymentId, AssignmentCheckTrigger::Deploy);
+            }
+        }, report: true));
     }
 }

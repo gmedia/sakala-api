@@ -65,6 +65,9 @@ return new class extends Migration
             $table->unique(['assignment_id', 'enrollment_id']);
             // A participant's submissions across the assignments of a class.
             $table->index('enrollment_id');
+            // PostgreSQL does not index a foreign key by itself: deleting or
+            // purging a deployment looks up the submissions naming it.
+            $table->index('submitted_deployment_id');
         });
 
         Schema::create('assignment_checks', function (Blueprint $table): void {
@@ -79,6 +82,9 @@ return new class extends Migration
 
             // The newest checks of a submission, and pruning past 20.
             $table->index(['submission_id', 'id']);
+            // The newest check of a deployment (AssignmentProgress), and the
+            // foreign key lookup when a deployment is deleted or purged.
+            $table->index(['deployment_id', 'submission_id']);
         });
     }
 

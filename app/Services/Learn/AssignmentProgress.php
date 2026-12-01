@@ -38,7 +38,8 @@ use LogicException;
  * "Latest deployment" is the project's highest sequence that was not
  * cancelled. Whatever the number of submissions, this costs a fixed number
  * of queries: submissions, projects, their active deployments, submitted
- * deployments, latest deployments, and latest checks, each in one query.
+ * deployments, latest deployments, the newest check of each submission, and
+ * the newest check of each latest deployment, each in one query.
  */
 final class AssignmentProgress
 {
@@ -81,11 +82,12 @@ final class AssignmentProgress
 
         $latest = $this->latestDeployments($projectIds);
         $checks = $this->latestChecks($submissions->modelKeys());
+        $checksOfLatest = $this->latestChecksOf(array_values(array_map(static fn (Deployment $deployment): string => $deployment->id, $latest)));
 
         $progress = [];
 
         foreach ($submissions as $submission) {
-            $progress[$submission->id] = $this->progressOf($submission, $latest, $checks);
+            $progress[$submission->id] = $this->progressOf($submission, $latest, $checks, $checksOfLatest);
         }
 
         return $progress;
@@ -180,9 +182,10 @@ final class AssignmentProgress
 
     /**
      * @param  array<string, Deployment>  $latest  by project ID
-     * @param  array<string, AssignmentCheck>  $checks  by submission ID
+     * @param  array<string, AssignmentCheck>  $checks  newest check by submission ID, of any deployment
+     * @param  array<string, array<string, AssignmentCheck>>  $checksOfLatest  newest check by submission ID, then deployment ID
      */
-    private function progressOf(AssignmentSubmission $submission, array $latest, array $checks): AssignmentProgressData
+    private function progressOf(AssignmentSubmission $submission, array $latest, array $checks, array $checksOfLatest): AssignmentProgressData
     {
         $project = $submission->project;
 
@@ -192,7 +195,10 @@ final class AssignmentProgress
 
         $deployment = $latest[$project->id] ?? null;
         $check = $checks[$submission->id] ?? null;
-        $status = self::statusOf($deployment, $check);
+        // The status reads the newest check OF the latest deployment, not the
+        // newest row: a slow check of an older deployment recorded later must
+        // not hide the latest one's (review of PR #234).
+        $status = self::statusOf($deployment, $deployment === null ? null : ($checksOfLatest[$submission->id][$deployment->id] ?? null));
 
         return new AssignmentProgressData(
             status: $status,
@@ -268,5 +274,37 @@ final class AssignmentProgress
             ->get()
             ->keyBy('submission_id')
             ->all();
+    }
+
+    /**
+     * The newest check of each submission for each of the given deployments,
+     * in one query. A submission sees its own project's deployments, plus a
+     * project it linked before, so the caller picks the one of its latest
+     * deployment.
+     *
+     * @param  list<string>  $deploymentIds
+     * @return array<string, array<string, AssignmentCheck>> submission ID => deployment ID => check
+     */
+    private function latestChecksOf(array $deploymentIds): array
+    {
+        if ($deploymentIds === []) {
+            return [];
+        }
+
+        $checks = [];
+
+        AssignmentCheck::query()
+            ->whereIn('deployment_id', $deploymentIds)
+            ->where('id', fn (QueryBuilder $newest) => $newest
+                ->from('assignment_checks', 'newest')
+                ->selectRaw('MAX(newest.id)')
+                ->whereColumn('newest.submission_id', 'assignment_checks.submission_id')
+                ->whereColumn('newest.deployment_id', 'assignment_checks.deployment_id'))
+            ->get()
+            ->each(function (AssignmentCheck $check) use (&$checks): void {
+                $checks[$check->submission_id][(string) $check->deployment_id] = $check;
+            });
+
+        return $checks;
     }
 }

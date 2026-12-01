@@ -397,11 +397,11 @@ Contoh diterima: `/`, `/health`, `/api/v1/status`, `/.well-known/health`, `/caf%
 
 ### Cek otomatis setelah deploy
 
-Setiap kali deployment proyek yang tertaut ke penugasan berhasil dan menjadi deployment aktif proyek itu, API mengantrekan satu `RunAssignmentCheckJob` (`ShouldQueueAfterCommit`), dari `TransitionDeploymentAction` di tempat status `succeeded` diset. Job itu:
+Setiap kali deployment proyek yang tertaut ke penugasan berhasil dan menjadi deployment aktif proyek itu, API mengantrekan satu `RunAssignmentCheckJob`, dari `TransitionDeploymentAction` di tempat status `succeeded` diset. Pencarian submission dan pengiriman job berjalan **setelah transaction deploy commit** (`DB::afterCommit`), dan error apa pun di sana dilaporkan lalu ditelan, seperti email notifikasi: Learn tidak pernah menggagalkan atau membatalkan deployment. Job itu:
 
 1. diam bila `SAKALA_LEARN_ENABLED` mati, submission atau proyeknya sudah tidak ada, deployment itu bukan lagi deployment aktif proyek (deployment yang lebih baru punya cek sendiri), atau proyek tidak `active` dan `running`. **Cek tidak pernah membangunkan proyek**;
-2. mengirim satu `GET` ke URL cek dengan `User-Agent: Sakala-Learn-Check/1`, batas sambung **3 detik** dan batas total **10 detik**, **tanpa mengikuti redirect**, dan tanpa membaca body: response di-stream dan body-nya ditutup begitu status diketahui;
-3. mencatat satu baris `assignment_checks` dan menyimpan paling banyak **20** cek terbaru per submission.
+2. mengirim satu `GET` ke URL cek dengan `User-Agent: Sakala-Learn-Check/1`, batas sambung **3 detik** dan batas **10 detik untuk seluruh request**, **tanpa mengikuti redirect**, dan tanpa mengunduh body. Request memakai handler cURL Guzzle (`CURLOPT_TIMEOUT_MS`), bukan stream handler yang batasnya hanya per jeda baca: server yang mengirim header sedikit demi sedikit tetap diputus di 10 detik. Status diambil di callback `on_headers`, yang langsung menghentikan transfer;
+3. mencatat satu baris `assignment_checks` dan menyimpan paling banyak **20** cek terbaru per submission. Sebelum mencatat, deployment aktif proyek dibaca ulang di dalam transaction; kalau selama request berjalan deployment lain menjadi aktif, hasil cek ini dibuang, karena deployment baru punya ceknya sendiri.
 
 | `result` | Arti | `http_status` |
 | --- | --- | --- |
@@ -409,7 +409,11 @@ Setiap kali deployment proyek yang tertaut ke penugasan berhasil dan menjadi dep
 | `failed` | menjawab selain 2xx, termasuk 3xx (redirect dicatat sebagai hasil, tidak diikuti) | statusnya |
 | `unreachable` | gagal sambung, timeout, DNS, atau TLS | `null` |
 
-Deployment proyek yang disuspend admin, deployment lama yang selesai terlambat, dan proyek yang dihapus tidak dicek. Cek berjalan di worker antrean API yang sama dengan email; kalau worker mati, cek tidak tercatat dan peserta berstatus `unchecked` sampai dicek ulang (design §11). Request cek melewati Edge dan router node seperti pengunjung biasa, jadi kemungkinan besar ikut dihitung sebagai aktivitas dan menunda tidur otomatis proyek itu satu kali (belum dibuktikan di staging).
+Deployment proyek yang disuspend admin, deployment lama yang selesai terlambat, dan proyek yang dihapus tidak dicek. Kalau worker antrean mati, cek tidak tercatat dan peserta berstatus `unchecked` sampai dicek ulang (design §11).
+
+**Antrean.** Job dikirim ke antrean `SAKALA_LEARN_CHECK_QUEUE` (config `sakala.learn.check_queue`, default `default`, jadi instalasi self-host tidak berubah). Satu cek bisa memegang worker sampai sekitar 10 detik. Untuk hosted, pakai `SAKALA_LEARN_CHECK_QUEUE=learn-checks` dan worker `php artisan queue:work --queue=default,learn-checks`: worker selalu mengambil email dan job lain di `default` lebih dulu, dan satu cek paling lama menunda job berikutnya sekitar 10 detik. Mengubah perintah worker di compose deployment adalah pekerjaan terpisah di `sakala-deployment`. `$timeout` job 15 detik (10 detik request ditambah 5 detik untuk memuat dan mencatat).
+
+**Self-host dan domain internal.** URL cek selalu `<slug>.<SAKALA_PROJECT_DEFAULT_DOMAIN>`. Kalau instalasi self-host mengarahkan domain proyek itu ke alamat internal, pengajar bisa membuat API mengirim GET ke host di bawah domain itu dengan path pilihannya. Yang kembali ke pengajar hanya hasil (`passed`, `failed`, `unreachable`), status HTTP, dan durasi; body tidak pernah dibaca atau disimpan. Request cek melewati Edge dan router node seperti pengunjung biasa, jadi kemungkinan besar ikut dihitung sebagai aktivitas dan menunda tidur otomatis proyek itu satu kali (belum dibuktikan di staging).
 
 ### "Periksa ulang"
 
@@ -421,6 +425,7 @@ Deployment proyek yang disuspend admin, deployment lama yang selesai terlambat, 
 | `skipped` | `sleeping` | proyek sedang tidur; tidak ada request, tidak dibangunkan |
 | `skipped` | `not_running` | proyek tidak `running` (belum pernah deploy, berhenti, gagal, crash, sedang deploy) atau tidak `active` (disuspend) |
 | `skipped` | `no_project` | belum ada proyek tertaut |
+| `skipped` | `rate_limited` | hanya di putaran: proyek ini sudah dicek ulang dalam batas per proyeknya (misalnya lewat cek satu peserta semenit sebelumnya) |
 
 Yang dilewati tidak dicatat di `assignment_checks`. Batasnya (design §12), dihitung di cache lewat `RateLimiter` dengan kunci per proyek dan per kelas:
 
@@ -429,7 +434,7 @@ Yang dilewati tidak dicatat di `assignment_checks`. Batasnya (design §12), dihi
 | cek satu proyek | `SAKALA_ASSIGNMENT_RECHECK_RATE_LIMIT` | 1 per menit per proyek |
 | putaran semua peserta | `SAKALA_ASSIGNMENT_RECHECK_ROUND_RATE_LIMIT` | 1 per 10 menit per kelas (semua penugasan kelas itu bersama) |
 
-Melewati salah satunya menjawab `429 ASSIGNMENT_CHECK_RATE_LIMITED` dengan `retry_after` (detik), dan tidak ada yang diantrekan. Putaran ikut menghitung batas per proyek untuk proyek yang dicek, tetapi tidak ditolak olehnya.
+Cek satu peserta yang melewati batas per proyek, dan putaran yang melewati batas per kelas, menjawab `429 ASSIGNMENT_CHECK_RATE_LIMITED` dengan `retry_after` (detik), dan tidak ada yang diantrekan. Di dalam putaran, proyek yang sudah melewati batas per proyeknya dilewati dengan `rate_limited`, jadi putaran tidak bisa mengenai satu proyek lebih sering daripada cek satu peserta. Setiap percobaan dihitung dengan satu increment cache yang atomik (nilai balik `RateLimiter::hit()`), jadi dua permintaan bersamaan tidak bisa sama-sama memakai jatah terakhir. Percobaan yang ditolak tetap dihitung di jendela yang sama.
 
 ### Menautkan proyek dan "Kumpulkan"
 
@@ -445,7 +450,7 @@ Melewati salah satunya menjawab `429 ASSIGNMENT_CHECK_RATE_LIMITED` dengan `retr
 - mengumpulkan lagi menimpa baris yang sama; setiap pengumpulan tercatat di audit (`assignment.submitted` dengan `resubmitted`);
 - proyek tetap bisa di-deploy setelah dikumpulkan: staf melihat `submitted_commit_sha` dan `running_commit_sha` berdampingan.
 
-`submitted_commit_sha` dari deployment yang masih antre bisa `null` saat ditekan (commit baru diketahui setelah checkout); respons lalu menampilkan commit deployment itu begitu ada.
+`submitted_commit_sha` dari deployment yang masih antre bisa `null` saat ditekan (commit baru diketahui setelah checkout); respons lalu menampilkan commit deployment itu begitu ada. **Sisa risiko yang diterima (design §6):** deployment yang masih antre baru menentukan commit saat checkout, yaitu commit terbaru di branch saat itu. Jadi push yang dibuat setelah tenggat, sebelum deployment antre itu mulai, bisa ikut tercatat sebagai pengumpulan tepat waktu. Pengajar tetap melihat commit dan waktu deployment, dan GitHub mencatat waktu push.
 
 ### Status turunan
 
@@ -460,7 +465,7 @@ Status peserta dihitung saat dibaca dari data deployment dan cek, tidak disimpan
 | `unhealthy` | Tidak sehat | deployment terbaru berhasil, dan cek terbarunya untuk deployment itu `failed` atau `unreachable` |
 | `healthy` | Sehat | deployment terbaru berhasil, dan cek terbarunya untuk deployment itu `passed` |
 
-Cek dari deployment yang lebih lama tidak dipakai untuk status deployment yang lebih baru, jadi deployment baru yang belum dicek tampil `unchecked`, bukan mewarisi hasil lama.
+Status membaca **cek terbaru milik deployment terbaru**, bukan sekadar baris cek terbaru. Cek dari deployment yang lebih lama tidak pernah dipakai untuk deployment yang lebih baru: deployment baru yang belum dicek tampil `unchecked`, dan cek lambat deployment lama yang tercatat belakangan tidak menutupi hasil deployment baru. `last_check` tetap menampilkan cek terbaru dari deployment mana pun.
 
 ### `AssignmentResource`
 
@@ -548,7 +553,7 @@ Satu peserta aktif di daftar staf, urut waktu bergabung. Halaman standar Laravel
 | `enrollment_id` | string UUID | Pesertanya. |
 | `submission_id` | string UUID atau null | `null` bila belum pernah menautkan proyek. |
 | `outcome` | `queued` \| `skipped` | Lihat ["Periksa ulang"](#periksa-ulang). |
-| `reason` | `sleeping` \| `not_running` \| `no_project` \| null | Alasan dilewati; `null` untuk `queued`. |
+| `reason` | `sleeping` \| `not_running` \| `no_project` \| `rate_limited` \| null | Alasan dilewati; `null` untuk `queued`. |
 
 Semua enum di atas di dokumen OpenAPI berupa `$ref` ke skema yang dibuat dari enum PHP-nya (`AssignmentParticipantStatus`, `AssignmentCheckResult`, `AssignmentCheckTrigger`, `AssignmentCheckOutcome`, `AssignmentCheckSkipReason`, `DeploymentFailureCategory`, `DeploymentStatus`, `RuntimeStatus`), dan `ClassroomOpenApiEnumTest` mencocokkannya. Console menampilkan nilai yang tidak dikenal sebagai keadaan umum.
 
@@ -594,7 +599,7 @@ Urutan kunci semua jalur kelas: `users`, lalu `workspaces` (host atau ruang pese
 - **Menghapus akun** mengunci baris akun, lalu workspace pribadi dan ruang pesertanya, lalu host dan kelas tempat akun itu menjadi pengajar.
 - **Penugasan** (buat, ubah, urutkan, hapus) mengunci kelas saja.
 - **Tautkan proyek dan kumpulkan** mengunci baris keanggotaan peserta saja (setelah `classrooms` di urutan di atas, seperti menerima undangan). Tidak ada kelas, workspace, atau proyek yang dikunci; insert submission hanya mengambil `FOR KEY SHARE` foreign key ke proyek dan penugasan, yang tidak bentrok dengan update proyek oleh deploy.
-- **Cek** tidak mengunci apa pun selama request HTTP; hanya mencatat hasil dan memangkas di transaction pendek setelahnya. Pemicunya di jalur deploy hanya membaca `assignment_submissions` tanpa kunci.
+- **Cek** tidak mengunci apa pun selama request HTTP; hanya membaca ulang deployment aktif, mencatat hasil, dan memangkas di transaction pendek setelahnya, tanpa kunci baris. Pemicunya di jalur deploy berjalan setelah transaction deploy commit, jadi jalur deploy tidak mendapat kunci atau query baru di dalam transaction-nya.
 
 Test bersamaan ada di `tests/Feature/Concurrency/ClassroomLockingTest.php` (PostgreSQL): dua impor bersamaan, tambah dan cabut staf bersamaan dengan bergabung (termasuk staf yang ditambah di antara kunci akun dan kunci kelas), dua pengajar yang mundur bersamaan, dan menerima undangan yang sedang dicabut. Untuk penugasan di `tests/Feature/Concurrency/AssignmentLockingTest.php`: satu proyek ditautkan ke dua penugasan bersamaan, dua pengumpulan bersamaan, dan dua penugasan dibuat bersamaan.
 

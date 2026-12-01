@@ -26,7 +26,8 @@ use LogicException;
  * or its project is gone, the deployment it was asked for no longer serves
  * the project (a newer one has its own check), or the project is not
  * running: a check never wakes a project. The request runs outside any
- * transaction.
+ * transaction; a result is dropped when another deployment became active
+ * while the request ran.
  */
 final class RunAssignmentCheckAction
 {
@@ -64,7 +65,17 @@ final class RunAssignmentCheckAction
 
         $outcome = $this->runner->run($url);
 
-        return DB::transaction(function () use ($submission, $deploymentId, $trigger, $outcome): AssignmentCheck {
+        return DB::transaction(function () use ($submission, $project, $deploymentId, $trigger, $outcome): ?AssignmentCheck {
+            // The request took up to 10 seconds. A deployment activated meanwhile
+            // has its own check, so this answer, about the deployment before
+            // it, is thrown away instead of recorded as the newest (review of
+            // PR #234).
+            $serving = Project::query()->whereKey($project->id)->value('active_deployment_id');
+
+            if ($serving !== $deploymentId) {
+                return null;
+            }
+
             $check = AssignmentCheck::query()->create([
                 'submission_id' => $submission->id,
                 'deployment_id' => $deploymentId,

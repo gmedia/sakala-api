@@ -371,6 +371,11 @@ return [
         'invitation_emails_per_day' => env('SAKALA_CLASSROOM_INVITE_EMAILS_PER_DAY'),
         'invitation_emails_per_class_per_day' => env('SAKALA_CLASSROOM_INVITE_EMAILS_PER_CLASS_PER_DAY'),
         'invitation_emails_per_address_per_day' => env('SAKALA_CLASSROOM_INVITE_EMAILS_PER_ADDRESS_PER_DAY'),
+        // The queue assignment checks (RunAssignmentCheckJob) go to. Each check
+        // may hold a worker for up to 10 seconds. `default` keeps a self-hosted
+        // install unchanged; hosted uses `learn-checks` with a worker on
+        // `--queue=default,learn-checks`, so email always goes first.
+        'check_queue' => env('SAKALA_LEARN_CHECK_QUEUE', 'default'),
     ],
 
     'workspaces' => [
