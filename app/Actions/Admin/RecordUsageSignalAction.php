@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Actions\Admin;
 
 use App\Enums\UsageSignalType;
+use App\Exceptions\Classroom\ClassroomBuildLimitException;
+use App\Exceptions\Classroom\ClassroomContainerLimitException;
 use App\Exceptions\Runtime\ActiveContainerLimitExceededException;
 use App\Exceptions\Runtime\BuildRateLimitExceededException;
 use App\Models\AuditEvent;
@@ -84,6 +86,8 @@ final class RecordUsageSignalAction
         'command_timeout_seconds',
         BuildRateLimitExceededException::LIMIT_NAME,
         ActiveContainerLimitExceededException::LIMIT_NAME,
+        ClassroomContainerLimitException::LIMIT_NAME,
+        ClassroomBuildLimitException::LIMIT_NAME,
     ];
 
     /**

@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace App\Enums;
 
 /**
- * A participant's place in a class (ADR-026). Removal and the end of a class
- * add statuses in later releases.
+ * A participant's place in a class (ADR-026).
  */
 enum ClassroomEnrollmentStatus: string
 {
@@ -21,7 +20,16 @@ enum ClassroomEnrollmentStatus: string
     case Active = 'active';
 
     /**
-     * Over: the account was deleted, with its seat. The student number, the
+     * Removed by a teacher (slice A5): the seat stays with the participant
+     * for ClassroomRules::REMOVED_SEAT_RETENTION_DAYS, asleep and closed to
+     * deploys, so the projects can be moved to the personal workspace; then
+     * classrooms:sweep deletes it with the student number, the CSV name and
+     * address, and the links to the account. The row stays for counts.
+     */
+    case Removed = 'removed';
+
+    /**
+     * Over: the account was deleted with its seat, or the class was purged. The student number, the
      * CSV name and address, and the links to the account and the seat are
      * cleared; the row stays for counts.
      */

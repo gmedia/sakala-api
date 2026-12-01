@@ -50,6 +50,9 @@ test('a class seat names its class to its participant, in the list and alone', f
         'name' => 'Pemrograman Web A',
         'status' => 'active',
         'ends_at' => $this->classroom->ends_at->toAtomString(),
+        'purge_at' => null,
+        'seat_status' => 'active',
+        'seat_deletes_at' => null,
     ];
 
     expect(workspaceRow($this, $this->participant, $this->seat->id))
@@ -192,9 +195,10 @@ test('the OpenAPI document gives WorkspaceResource.classroom and CLASSROOM_ALREA
 
     expect($workspace['required'])->toContain('classroom')
         ->and($classroom['type'])->toBe(['object', 'null'])
-        ->and(array_keys($classroom['properties']))->toBe(['id', 'name', 'status', 'ends_at'])
+        ->and(array_keys($classroom['properties']))->toBe(['id', 'name', 'status', 'ends_at', 'purge_at', 'seat_status', 'seat_deletes_at'])
         ->and($classroom['properties']['status']['$ref'])->toBe('#/components/schemas/ClassroomStatus')
-        ->and($classroom['required'])->toBe(['id', 'name', 'status', 'ends_at']);
+        ->and($classroom['properties']['seat_status']['$ref'])->toBe('#/components/schemas/ClassroomEnrollmentStatus')
+        ->and($classroom['required'])->toBe(['id', 'name', 'status', 'ends_at', 'purge_at', 'seat_status', 'seat_deletes_at']);
 
     $conflict = $document['paths']['/v1/app/classroom-invites/{token}/accept']['post']['responses'][409]['content']['application/json']['schema']['anyOf'];
     $joined = collect($conflict)->first(fn (array $variant): bool => ($variant['properties']['code']['enum'] ?? []) === ['CLASSROOM_ALREADY_JOINED']);
