@@ -176,6 +176,31 @@ test('a join holding the class row makes the end wait; the new seat is then arch
         ->and(ClassroomEnrollment::query()->where('user_id', $newcomer->id)->value('status'))->toBe(ClassroomEnrollmentStatus::Active);
 });
 
+test('ending a class makes a deployment from a seat wait on the class row, then refuses it', function (): void {
+    $blocked = whileTransactionHoldsLocks(
+        fn () => app(EndClassroomAction::class)->handle($this->teacher, $this->classroom),
+        fn () => deployNow($this->project, $this->participant, str_repeat('c', 40)),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('classrooms')
+        ->and(fn () => deployNow($this->project, $this->participant, str_repeat('c', 40)))->toThrow(ClassroomArchivedException::class)
+        ->and(Deployment::query()->where('commit_sha', str_repeat('c', 40))->exists())->toBeFalse();
+});
+
+test('a deployment holding the class row makes the end wait; the class then ends with the deployment kept', function (): void {
+    $blocked = whileTransactionHoldsLocks(
+        fn () => deployNow($this->project, $this->participant, str_repeat('d', 40)),
+        fn () => app(ClassroomLifecycle::class)->archive($this->classroom->id, $this->teacher, early: true),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('classrooms');
+
+    app(EndClassroomAction::class)->handle($this->teacher, $this->classroom);
+
+    expect($this->classroom->refresh()->status)->toBe(ClassroomStatus::Archived)
+        ->and(Deployment::query()->where('commit_sha', str_repeat('d', 40))->exists())->toBeTrue();
+});
+
 test('the end of a class and a submission in flight do not wait on each other', function (): void {
     learnDeployment($this->project, DeploymentStatus::Succeeded, 2);
 

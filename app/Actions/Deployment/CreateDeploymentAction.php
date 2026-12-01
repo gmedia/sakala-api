@@ -243,8 +243,11 @@ final class CreateDeploymentAction
                 }
 
                 // A class seat whose class ended, or whose participant was
-                // removed, deploys nothing new (ADR-026, slice A5).
-                $this->classSeats->ensureOpen($lockedProject->workspace);
+                // removed, deploys nothing new (ADR-026, slice A5). Decided on
+                // the class locked above: a teacher ending the class now
+                // either waits for this deployment or makes it wait and
+                // refuses it.
+                $this->classSeats->ensureOpen($lockedProject->workspace, $classroom);
 
                 // Decided under the lock: the active deployment and the
                 // branch cannot change before the rollback is created.
