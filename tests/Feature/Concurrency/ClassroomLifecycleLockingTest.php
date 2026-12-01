@@ -4,26 +4,33 @@ declare(strict_types=1);
 
 use App\Actions\Assignment\LinkAssignmentProjectAction;
 use App\Actions\Assignment\SubmitAssignmentAction;
+use App\Actions\Classroom\AddClassroomStaffAction;
 use App\Actions\Classroom\EndClassroomAction;
 use App\Actions\Classroom\JoinClassroomAction;
 use App\Actions\Classroom\RemoveClassroomParticipantAction;
 use App\Actions\Deployment\CreateDeploymentAction;
+use App\Actions\Project\DeleteProjectAction;
 use App\Actions\Project\MoveProjectToWorkspaceAction;
 use App\Data\Deployment\CreateDeploymentData;
 use App\Enums\ClassroomEnrollmentStatus;
+use App\Enums\ClassroomStaffRole;
 use App\Enums\ClassroomStatus;
 use App\Enums\DeploymentStatus;
 use App\Enums\ProjectMoveBlockReason;
+use App\Enums\WorkspaceRole;
+use App\Exceptions\Classroom\AssignmentProjectInvalidException;
 use App\Exceptions\Classroom\ClassroomArchivedException;
 use App\Exceptions\Classroom\ProjectMoveBlockedException;
 use App\Exceptions\Classroom\ProjectMovedException;
 use App\Models\AssignmentSubmission;
 use App\Models\ClassroomEnrollment;
+use App\Models\ClassroomStaff;
 use App\Models\Deployment;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Learn\ClassroomLifecycle;
+use App\Services\Learn\ClassSeatEraser;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -213,6 +220,56 @@ test('a submission holding the enrollment makes the removal wait; the submission
 
     expect($this->enrollment->refresh()->status)->toBe(ClassroomEnrollmentStatus::Removed)
         ->and(AssignmentSubmission::query()->sole()->submitted_at)->not->toBeNull();
+});
+
+test('a move holding the project makes a link to an assignment wait, which then refuses the project that left the seat', function (): void {
+    $second = learnAssignment($this->teacher, $this->classroom, ['title' => 'Dua']);
+    $link = app(LinkAssignmentProjectAction::class);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => app(MoveProjectToWorkspaceAction::class)->handle($this->participant, $this->project),
+        fn () => $link->handle($this->participant, $second, $this->project->id),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('projects')
+        ->and(fn () => $link->handle($this->participant, $second, $this->project->id))->toThrow(AssignmentProjectInvalidException::class)
+        ->and(AssignmentSubmission::query()->where('assignment_id', $second->id)->exists())->toBeFalse();
+});
+
+test('adding staff while a removed seat is being deleted waits for it, then skips the seat instead of failing', function (): void {
+    app(RemoveClassroomParticipantAction::class)->handle($this->teacher, $this->classroom, $this->enrollment);
+    $mentor = User::factory()->create();
+    addWorkspaceMember($this->host, $mentor, WorkspaceRole::Viewer);
+    $add = app(AddClassroomStaffAction::class);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => app(ClassSeatEraser::class)->erase($this->enrollment->refresh(), ClassSeatEraser::REASON_PARTICIPANT_REMOVED),
+        fn () => $add->handle($this->teacher, $this->classroom, $mentor->id, ClassroomStaffRole::Mentor),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('workspaces');
+
+    $add->handle($this->teacher, $this->classroom, $mentor->id, ClassroomStaffRole::Mentor);
+
+    expect(Workspace::query()->whereKey($this->seat->id)->exists())->toBeFalse()
+        ->and(ClassroomStaff::query()->where('user_id', $mentor->id)->exists())->toBeTrue();
+});
+
+test('a project moved while the sweep erases its seat is not deleted', function (): void {
+    app(RemoveClassroomParticipantAction::class)->handle($this->teacher, $this->classroom, $this->enrollment);
+    $stale = Project::query()->findOrFail($this->project->id);
+    $delete = app(DeleteProjectAction::class);
+
+    // The move holds the seat and the project; the erase's delete waits on
+    // the project row, then finds it moved and leaves it.
+    $blocked = whileTransactionHoldsLocks(
+        fn () => app(MoveProjectToWorkspaceAction::class)->handle($this->participant, $this->project),
+        fn () => $delete->handle($stale, null, expectedWorkspaceId: $this->seat->id),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('projects')
+        ->and($delete->handle($stale, null, expectedWorkspaceId: $this->seat->id))->toBeFalse()
+        ->and(Project::query()->findOrFail($this->project->id)->workspace_id)->toBe($this->personal->id);
 });
 
 test('the end-of-class migration refuses to roll back while a class has ended, and rolls back and forward without', function (): void {

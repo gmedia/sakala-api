@@ -232,7 +232,9 @@ final class CreateDeploymentAction
                 // The workspace locked above is the one read before the
                 // transaction. A participant who moved the project to their
                 // personal workspace meanwhile (ADR-026) changed it, and the
-                // new one is not locked: refuse, and the retry locks it.
+                // new one is not locked, so its limits cannot be counted:
+                // refuse with PROJECT_MOVED. Nothing here retries; the client
+                // sends the request again, which reads and locks the new one.
                 if ($lockedProject->workspace_id !== $project->workspace_id) {
                     throw new ProjectMovedException;
                 }

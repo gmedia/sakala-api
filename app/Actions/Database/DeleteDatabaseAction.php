@@ -37,11 +37,17 @@ final class DeleteDatabaseAction
      * @throws DatabaseInUseException
      * @throws DatabaseBusyException
      */
-    public function handle(User|string $actor, ManagedDatabase $database, ?string $reason = null): ManagedDatabase
+    public function handle(User|string $actor, ManagedDatabase $database, ?string $reason = null, ?string $expectedWorkspaceId = null): ManagedDatabase
     {
-        return DB::transaction(function () use ($actor, $database, $reason): ManagedDatabase {
+        return DB::transaction(function () use ($actor, $database, $reason, $expectedWorkspaceId): ManagedDatabase {
             /** @var ManagedDatabase $locked */
             $locked = ManagedDatabase::query()->whereKey($database->id)->lockForUpdate()->firstOrFail();
+
+            // Emptying a workspace reads its resources without a lock; one a
+            // participant moved out of a class seat meanwhile (ADR-026) stays.
+            if ($expectedWorkspaceId !== null && $locked->workspace_id !== $expectedWorkspaceId) {
+                return $locked;
+            }
 
             $projects = $locked->projects()->orderBy('name')->get();
 

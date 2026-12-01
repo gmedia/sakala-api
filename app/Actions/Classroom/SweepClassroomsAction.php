@@ -24,6 +24,7 @@ use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -49,6 +50,9 @@ use Throwable;
  *    yet keeps the class `archived` until a later run.
  * 5. Seats of participants removed ClassroomRules::REMOVED_SEAT_RETENTION_DAYS
  *    ago are deleted the same way.
+ *
+ * SAKALA_CLASSROOM_PURGE_PAUSED (emergency switch) skips steps 4 and 5
+ * and logs a warning on every run; steps 1 to 3 still run.
  *
  * Runs whether or not SAKALA_LEARN_ENABLED is on (docs/LEARN.md): switching
  * the feature off must not keep participant data past the retention the
@@ -99,6 +103,15 @@ final class SweepClassroomsAction
             fn (Classroom $classroom) => $sweep->purgeReminded += $this->remindPurge($classroom->id, $now) ? 1 : 0,
             $sweep,
         );
+
+        // The emergency switch stops every deletion of seats and data, and
+        // says so on every run; reminders and the archive go on.
+        if (ClassroomRules::purgePaused()) {
+            $sweep->purgePaused = true;
+            Log::warning('classrooms:sweep is not deleting class seats or participant data: SAKALA_CLASSROOM_PURGE_PAUSED is on, so data is kept past the retention participants were told.');
+
+            return $sweep;
+        }
 
         $this->each(
             Classroom::query()

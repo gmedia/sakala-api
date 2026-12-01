@@ -54,13 +54,15 @@ final class ClassSeatEraser
     {
         $seatId = $enrollment->seat_workspace_id;
 
-        if ($seatId !== null) {
+        // Only ever a class seat, whatever the enrollment row says: nothing
+        // in any other workspace is asked to go.
+        if ($seatId !== null && Workspace::query()->whereKey($seatId)->where('type', WorkspaceType::ClassSeat)->exists()) {
             $this->eraser->requestDeletion([$seatId], self::ACTOR_ID, $reason);
         }
 
         return DB::transaction(function () use ($enrollment, $seatId, $reason): bool {
             /** @var Workspace|null $seat */
-            $seat = $seatId === null ? null : Workspace::query()->whereKey($seatId)->lockForUpdate()->first();
+            $seat = $seatId === null ? null : Workspace::query()->whereKey($seatId)->where('type', WorkspaceType::ClassSeat)->lockForUpdate()->first();
             /** @var ClassroomEnrollment|null $locked */
             $locked = ClassroomEnrollment::query()->whereKey($enrollment->id)->lockForUpdate()->first();
 
@@ -79,9 +81,13 @@ final class ClassSeatEraser
 
             AssignmentSubmission::query()->where('enrollment_id', $locked->id)->delete();
 
+            // A removed participant keeps only the link to their account until
+            // the class is purged, so the class link keeps refusing them
+            // (JoinClassroomAction); everything else about them goes now.
+            $removed = $locked->status === ClassroomEnrollmentStatus::Removed;
             $locked->update([
-                'status' => $locked->status === ClassroomEnrollmentStatus::Removed ? ClassroomEnrollmentStatus::Removed : ClassroomEnrollmentStatus::Ended,
-                ...self::clearedAttributes(),
+                'status' => $removed ? ClassroomEnrollmentStatus::Removed : ClassroomEnrollmentStatus::Ended,
+                ...self::clearedAttributes(keepAccount: $removed),
             ]);
 
             /** @var Classroom|null $classroom */
@@ -106,13 +112,15 @@ final class ClassSeatEraser
 
     /**
      * What an enrollment keeps about a person, cleared: the student number,
-     * the CSV row, the invitation token, the account, and the seat.
+     * the CSV row, the invitation token, the account, and the seat. With
+     * $keepAccount the account link stays (a removed participant, until the
+     * class is purged).
      *
      * @return array<string, null>
      */
-    public static function clearedAttributes(): array
+    public static function clearedAttributes(bool $keepAccount = false): array
     {
-        return [
+        $cleared = [
             'student_number' => null,
             'invited_name' => null,
             'invited_email' => null,
@@ -121,5 +129,11 @@ final class ClassSeatEraser
             'user_id' => null,
             'seat_workspace_id' => null,
         ];
+
+        if ($keepAccount) {
+            unset($cleared['user_id']);
+        }
+
+        return $cleared;
     }
 }

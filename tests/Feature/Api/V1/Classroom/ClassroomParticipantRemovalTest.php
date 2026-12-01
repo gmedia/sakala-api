@@ -115,7 +115,8 @@ test('the sweep deletes a removed seat 14 days later, not before, and clears the
         ->and(Project::withTrashed()->findOrFail($this->project->id)->trashed())->toBeTrue()
         ->and($this->enrollment->status)->toBe(ClassroomEnrollmentStatus::Removed)
         ->and($this->enrollment->student_number)->toBeNull()
-        ->and($this->enrollment->user_id)->toBeNull()
+        // The account link stays until the class purge, so the class link keeps refusing them.
+        ->and($this->enrollment->user_id)->toBe($this->participant->id)
         ->and($this->enrollment->seat_workspace_id)->toBeNull();
 });
 
@@ -150,16 +151,6 @@ test('only a teacher removes, only an active participant of that class, and only
     removeParticipant($this, $this->teacher, $this->enrollment->id)->assertNotFound();
 
     expect(AuditEvent::query()->where('action', 'classroom.participant_removed')->count())->toBe(1);
-});
-
-test('a removed participant may join again through the link, with a new seat', function (): void {
-    removeParticipant($this, $this->teacher, $this->enrollment->id)->assertOk();
-
-    $this->actingAs($this->participant, 'web')->postJson("/api/v1/app/classroom-invites/{$this->token}/accept", ['student_number' => '2311102'])
-        ->assertCreated();
-
-    expect(ClassroomEnrollment::query()->where('user_id', $this->participant->id)->pluck('status')->map->value->sort()->values()->all())
-        ->toBe(['active', 'removed']);
 });
 
 test('removing is 404 while Learn is switched off', function (): void {

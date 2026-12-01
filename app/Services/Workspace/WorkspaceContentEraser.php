@@ -23,7 +23,11 @@ use App\Models\User;
  *
  * 1. requestDeletion(): every project through DeleteProjectAction (its
  *    workload stops, the row waits for the purge window), then every
- *    database, bucket, and Valkey store dropped on its node. Each commits on
+ *    database, bucket, and Valkey store dropped on its node. The list is
+ *    read without a lock, so each delete checks again under the row lock
+ *    that the item is still in the workspace it was read from: a project
+ *    and its resources a participant moved out of a class seat meanwhile
+ *    (MoveProjectToWorkspaceAction locks the same rows) are left alone. Each commits on
  *    its own, outside the caller's final transaction; one whose creation a
  *    node is still running throws its BUSY exception, and the caller tries
  *    again later.
@@ -56,24 +60,24 @@ final class WorkspaceContentEraser
 
         Project::query()
             ->whereIn('workspace_id', $workspaceIds)
-            ->each(fn (Project $project) => $this->deleteProject->handle($project, $user));
+            ->each(fn (Project $project) => $this->deleteProject->handle($project, $user, expectedWorkspaceId: $project->workspace_id));
 
         // Their projects are gone, so nothing is attached: each one is
         // dropped on its node, and finishes without a workspace.
         ManagedDatabase::query()
             ->whereIn('workspace_id', $workspaceIds)
             ->holdingWorkspace()
-            ->each(fn (ManagedDatabase $database) => $this->deleteDatabase->handle($actor, $database, $reason));
+            ->each(fn (ManagedDatabase $database) => $this->deleteDatabase->handle($actor, $database, $reason, $database->workspace_id));
 
         ManagedBucket::query()
             ->whereIn('workspace_id', $workspaceIds)
             ->holdingWorkspace()
-            ->each(fn (ManagedBucket $bucket) => $this->deleteBucket->handle($actor, $bucket, $reason));
+            ->each(fn (ManagedBucket $bucket) => $this->deleteBucket->handle($actor, $bucket, $reason, $bucket->workspace_id));
 
         ManagedValkey::query()
             ->whereIn('workspace_id', $workspaceIds)
             ->holdingWorkspace()
-            ->each(fn (ManagedValkey $valkey) => $this->deleteValkey->handle($actor, $valkey, $reason));
+            ->each(fn (ManagedValkey $valkey) => $this->deleteValkey->handle($actor, $valkey, $reason, $valkey->workspace_id));
     }
 
     /**

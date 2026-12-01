@@ -22,6 +22,9 @@ final class ClassroomSweepData
     /** Seats deleted: those of purged classes and those of participants removed 14 days ago. */
     public int $seatsDeleted = 0;
 
+    /** Whether SAKALA_CLASSROOM_PURGE_PAUSED kept the purge and seat deletion from running. */
+    public bool $purgePaused = false;
+
     /** Steps that failed and wait for the next run (reported). */
     public int $failed = 0;
 }

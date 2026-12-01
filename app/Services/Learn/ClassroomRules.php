@@ -120,6 +120,12 @@ final class ClassroomRules
         return config('sakala.learn.enabled') === true;
     }
 
+    /** SAKALA_CLASSROOM_PURGE_PAUSED: classrooms:sweep deletes no seat while true. */
+    public static function purgePaused(): bool
+    {
+        return config('sakala.learn.purge_paused') === true;
+    }
+
     /**
      * Classes the workspace may hold, active and archived. Only a team hosts
      * classes: a personal workspace or a class seat may hold none.

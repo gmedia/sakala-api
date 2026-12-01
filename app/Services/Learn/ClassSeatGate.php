@@ -48,7 +48,7 @@ final class ClassSeatGate
         }
 
         if ($enrollment->status === ClassroomEnrollmentStatus::Removed) {
-            throw new ClassroomParticipantRemovedException;
+            throw ClassroomParticipantRemovedException::forSeat();
         }
 
         if ($enrollment->classroom->hasEnded()) {

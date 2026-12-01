@@ -7,6 +7,7 @@ namespace App\Actions\Classroom;
 use App\Data\Classroom\ClassroomSettingsData;
 use App\Enums\ClassroomStatus;
 use App\Exceptions\Classroom\ClassroomPurgedException;
+use App\Exceptions\Classroom\ClassroomPurgeStartedException;
 use App\Models\Classroom;
 use App\Models\User;
 use App\Services\Learn\ClassroomRules;
@@ -28,17 +29,20 @@ use Illuminate\Validation\ValidationException;
  *   cleared, and the sweep archives it again at the new end. Its projects
  *   stay asleep until someone wakes or deploys them; the class link has to
  *   be made again;
- * - a new `ends_at` further than the reminder window clears
- *   `end_reminded_at`, so participants are reminded again before the new end;
+ * - a new `ends_at` clears `end_reminded_at`, so participants are reminded
+ *   of the new date (at once when it is within the reminder window);
  * - new `archive_days` on an `archived` class moves `purge_at`, which must
  *   stay in the future, and a purge reminder whose threshold now lies ahead
  *   is sent again;
+ * - past `purge_at` the dates are final (CLASSROOM_PURGE_STARTED): the
+ *   sweep may already have deleted seats;
  * - a `purged` class changes no more (CLASSROOM_PURGED).
  */
 final class UpdateClassroomAction
 {
     /**
      * @throws ClassroomPurgedException
+     * @throws ClassroomPurgeStartedException
      * @throws ValidationException when new archive days put `purge_at` in the past
      */
     public function handle(User $actor, Classroom $classroom, ClassroomSettingsData $settings): Classroom
@@ -55,6 +59,14 @@ final class UpdateClassroomAction
             $locked->fill($settings->attributes());
             $reopened = false;
 
+            // Past purge_at the sweep is deleting the seats (possibly some
+            // already gone, or held up by a node): the dates are final.
+            if ($locked->status === ClassroomStatus::Archived
+                && $locked->purge_at?->lessThanOrEqualTo($now) === true
+                && $locked->isDirty(['ends_at', 'archive_days'])) {
+                throw new ClassroomPurgeStartedException;
+            }
+
             if ($locked->isDirty('ends_at') && $locked->status === ClassroomStatus::Archived) {
                 $locked->forceFill([
                     'status' => ClassroomStatus::Active,
@@ -66,7 +78,10 @@ final class UpdateClassroomAction
                 $reopened = true;
             }
 
-            if ($locked->isDirty('ends_at') && $locked->ends_at->greaterThan($now->addDays(ClassroomRules::END_REMINDER_DAYS))) {
+            // A new end date is a new reminder: the sweep tells participants
+            // the new date once it is within the reminder window, also when
+            // it already is.
+            if ($locked->isDirty('ends_at')) {
                 $locked->end_reminded_at = null;
             }
 

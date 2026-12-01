@@ -28,6 +28,10 @@ final class SweepClassroomsCommand extends Command
     {
         $sweep = $action->handle();
 
+        if ($sweep->purgePaused) {
+            $this->warn('SAKALA_CLASSROOM_PURGE_PAUSED is on: no class seat or participant data was deleted.');
+        }
+
         $this->info("Reminded {$sweep->endReminded} class(es) of their end, archived {$sweep->archived}, sent purge reminders for {$sweep->purgeReminded}, purged {$sweep->purged}, deleted {$sweep->seatsDeleted} seat(s); {$sweep->failed} step(s) failed and wait for the next run.");
 
         return $sweep->failed > 0 ? self::FAILURE : self::SUCCESS;
