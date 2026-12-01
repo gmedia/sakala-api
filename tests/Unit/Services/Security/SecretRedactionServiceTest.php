@@ -311,8 +311,18 @@ dataset('what sakala-agent sends', [
     'several pairs' => ['DB_PASSWORD=[REDACTED], token=[REDACTED], "password":"[REDACTED]", Cookie: [REDACTED]', 'DB_PASSWORD=[REDACTED], token=[REDACTED], "password":"[REDACTED]", Cookie: [REDACTED]'],
     'unprocessable line' => ['[REDACTED: this line could not be processed]', '[REDACTED: this line could not be processed]'],
     'proxy and x- headers' => ['Proxy-Authorization: [REDACTED] X-Authorization: [REDACTED]', 'Proxy-Authorization: [REDACTED] X-Authorization: [REDACTED]'],
-    // The agent masks only the first word after `Authorization:`, so a
-    // Basic or Token credential arrives in the clear; the API masks it.
+    // From gmedia/sakala-agent#155 on, the
+    // agent keeps the scheme and masks the whole credential, as the API does.
+    'basic, scheme kept' => ['Authorization: Basic [REDACTED]', 'Authorization: Basic [REDACTED]'],
+    'token, scheme kept' => ['Authorization: Token [REDACTED]', 'Authorization: Token [REDACTED]'],
+    'digest, scheme kept' => ['Authorization: Digest [REDACTED]', 'Authorization: Digest [REDACTED]'],
+    'upper-case scheme kept' => ['AUTHORIZATION: BASIC [REDACTED]', 'AUTHORIZATION: BASIC [REDACTED]'],
+    'json, scheme kept' => ['{"Authorization":"Token [REDACTED]"}', '{"Authorization":"Token [REDACTED]"}'],
+    'python dict, scheme kept' => ["headers: {'Authorization': 'Basic [REDACTED]'}", "headers: {'Authorization': 'Basic [REDACTED]'}"],
+    'proxy, scheme kept' => ['Proxy-Authorization: Basic [REDACTED]', 'Proxy-Authorization: Basic [REDACTED]'],
+    // Older agents (0.20.0 and before) mask only the first word after
+    // `Authorization:`, so a Basic or Token credential arrives in the
+    // clear; the API masks it.
     'basic credential the agent left' => ['Authorization: [REDACTED] dXNlcjpwYXNzd29yZA==', 'Authorization: [REDACTED] [REDACTED]'],
     'token credential the agent left' => ['Authorization: [REDACTED] 4f9a8b7c6d5e4f3a2b1c', 'Authorization: [REDACTED] [REDACTED]'],
     'a plain word after the marker stays' => ['Authorization: [REDACTED] missing', 'Authorization: [REDACTED] missing'],
