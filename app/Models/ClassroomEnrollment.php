@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * A participant of a class and their class seat, or an invitation from a CSV
@@ -112,6 +113,16 @@ class ClassroomEnrollment extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * The participant's submissions in this class, one per assignment (slice A3).
+     *
+     * @return HasMany<AssignmentSubmission, $this>
+     */
+    public function submissions(): HasMany
+    {
+        return $this->hasMany(AssignmentSubmission::class, 'enrollment_id');
     }
 
     /** @return BelongsTo<Workspace, $this> */

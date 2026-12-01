@@ -23,7 +23,20 @@ final class ExportAccountDataAction
     public function handle(User $user): AccountExportData
     {
         $max = (int) config('sakala.account.export_max_items');
-        $user->load(['legalAcceptances', 'oauthAccounts', 'githubInstallations', 'institutionVerifications', 'classroomEnrollments.classroom']);
+        $user->load([
+            'legalAcceptances',
+            'oauthAccounts',
+            'githubInstallations',
+            'institutionVerifications',
+            // Learn (ADR-026): the account's own places in classes, with its own
+            // submissions and their checks (at most 20 per submission are kept),
+            // and the classes it teaches or mentors, without their participants.
+            'classroomEnrollments.classroom:id,name',
+            'classroomEnrollments.submissions' => fn ($submissions) => $submissions->orderBy('created_at')->orderBy('id'),
+            'classroomEnrollments.submissions.assignment:id,title,due_at',
+            'classroomEnrollments.submissions.checks' => fn ($checks) => $checks->orderBy('id'),
+            'classroomStaff.classroom:id,name,host_workspace_id,status,ends_at',
+        ]);
 
         // The personal workspace's projects. Team projects belong to the team.
         $user->load('workspaces');

@@ -22,6 +22,7 @@ use App\Console\Commands\RollUpProjectMetricsCommand;
 use App\Console\Commands\SettleInspectionHoldsCommand;
 use App\Console\Commands\SleepIdleProjectsCommand;
 use App\Console\Commands\SweepInstitutionVerificationsCommand;
+use App\Console\Commands\TakeAssignmentSnapshotsCommand;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -101,6 +102,16 @@ Schedule::command(CheckCustomDomainsCommand::class)
 // SAKALA_CAMPUS_VERIFICATION_ENABLED is off.
 Schedule::command(SweepInstitutionVerificationsCommand::class)
     ->hourly()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// Sakala Learn deadline snapshots (ADR-026, slice A6): counts only, once
+// per assignment per deadline. Every minute, so the counts are taken within
+// about a minute of `due_at`, before late deploys change them much. Runs even
+// while SAKALA_LEARN_ENABLED is off: the end-of-class sweep keeps running
+// then too, and a deadline that passes unseen cannot be counted later.
+Schedule::command(TakeAssignmentSnapshotsCommand::class)
+    ->everyMinute()
     ->withoutOverlapping()
     ->onOneServer();
 

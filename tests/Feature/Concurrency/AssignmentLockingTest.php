@@ -91,6 +91,8 @@ test('the assignment migration refuses to roll back while assignments exist, and
     expect(Schema::hasTable('assignments'))->toBeTrue();
 
     Assignment::query()->delete();
+    // The snapshots (slice A6) reference assignments, so they go first.
+    $this->artisan('migrate:rollback', ['--path' => 'database/migrations/2026_12_01_000003_create_assignment_snapshots_and_learn_survey.php'])->assertSuccessful();
     $this->artisan('migrate:rollback', ['--path' => $path])->assertSuccessful();
 
     expect(Schema::hasTable('assignments'))->toBeFalse()
