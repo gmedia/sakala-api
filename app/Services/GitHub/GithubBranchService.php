@@ -17,6 +17,12 @@ use InvalidArgumentException;
 
 final class GithubBranchService
 {
+    /**
+     * GitHub compare statuses of `<branch>...<commit>` that mean the commit is
+     * in the branch's history: the head itself, or one of its ancestors.
+     */
+    private const ON_BRANCH_COMPARE_STATUSES = ['identical', 'behind'];
+
     public function __construct(
         private readonly GithubAPIClient $githubClient,
         private readonly GithubInstallationTokenService $installationTokens,
@@ -156,6 +162,79 @@ final class GithubBranchService
             // The subject line, read like a pushed commit's (`\r\n`, control characters, broken UTF-8).
             'message' => CommitMessage::subject((string) $commits[0]['commit']['message']) ?? '',
         ];
+    }
+
+    /**
+     * A commit a member named, full or abbreviated, checked to be in the
+     * history of `$branch`: GitHub compares the branch with it, and only
+     * `identical` (the head) or `behind` (an ancestor) pass. That keeps out a
+     * commit that exists in the repository but was never on the branch, such
+     * as a pull request from a fork, which `git fetch` by SHA would still find.
+     *
+     * @return array{sha: string, message: string}
+     *
+     * @throws GithubRateLimitedException when limited and nothing is cached
+     * @throws ValidationException on `commit_sha` when the commit is unknown or not on the branch
+     * @throws HttpResponseException when the GitHub App lost access
+     * @throws GithubUnavailableException when GitHub fails
+     */
+    public function getCommitOnBranch(Project $project, string $branch, string $commit): array
+    {
+        $installation = $project->github_installation_id === null ? null : $project->githubInstallation;
+        if ($project->github_installation_id !== null && $installation === null) {
+            $this->throwRepositoryAccessRemoved();
+        }
+
+        $uri = "/repos/{$project->repository_full_name}/compare/".self::compareRef($branch)."...{$commit}";
+
+        if ($installation === null) {
+            if (! $this->publicRepositoryIsReadable((string) $project->repository_full_name)) {
+                $this->throwBranchNotFound();
+            }
+
+            // Asked again every time, like a branch head: a force push can take a commit off the branch.
+            $response = $this->publicReader->get($uri, [], GithubPublicReader::TTL_BRANCH_HEAD_SECONDS, revalidate: true);
+            $status = $response->status;
+            $json = $response->json;
+        } else {
+            $raw = $this->githubClient->get($uri, $this->installationTokens->for($installation));
+            $status = $raw->status();
+            $json = $raw->json();
+        }
+
+        // GitHub answers an unknown commit (or a branch gone meanwhile) with 404, and some malformed ones with 422.
+        if (in_array($status, [404, 422], true)) {
+            throw ValidationException::withMessages([
+                'commit_sha' => ["Commit {$commit} tidak ditemukan di repository. Periksa lagi SHA-nya."],
+            ]);
+        }
+
+        if ($status >= 400 || ! is_array($json)) {
+            throw new GithubUnavailableException(
+                'Sakala belum bisa memeriksa commit itu di GitHub. Coba lagi beberapa saat lagi.',
+            );
+        }
+
+        $onBranch = in_array($json['status'] ?? null, self::ON_BRANCH_COMPARE_STATUSES, true);
+        // When the commit is on the branch, it is the merge base itself.
+        $sha = $json['merge_base_commit']['sha'] ?? null;
+
+        if (! $onBranch || ! is_string($sha) || ! str_starts_with(strtolower($sha), strtolower($commit))) {
+            throw ValidationException::withMessages([
+                'commit_sha' => ["Commit {$commit} bukan bagian dari branch {$branch}. Pilih commit dari riwayat branch itu."],
+            ]);
+        }
+
+        return [
+            'sha' => strtolower($sha),
+            'message' => CommitMessage::subject((string) ($json['merge_base_commit']['commit']['message'] ?? '')) ?? '',
+        ];
+    }
+
+    /** A branch name in a compare path: every character escaped except the `/` GitHub expects as is. */
+    private static function compareRef(string $branch): string
+    {
+        return str_replace('%2F', '/', rawurlencode($branch));
     }
 
     private function publicBranchCommits(Project $project, string $branch, bool $revalidate): mixed

@@ -7,6 +7,7 @@ namespace App\Http\Requests\Api\V1\Deployment;
 use App\Data\Deployment\CreateDeploymentData;
 use App\Data\Runtime\RuntimeResourceLimitsData;
 use App\Http\Requests\Concerns\ExplainsProjectSuspension;
+use App\Support\GitHub\CommitReference;
 use Illuminate\Foundation\Http\FormRequest;
 
 final class StoreDeploymentRequest extends FormRequest
@@ -33,7 +34,30 @@ final class StoreDeploymentRequest extends FormRequest
              * Defaults to `false`.
              */
             'force_build' => ['sometimes', 'boolean'],
+            /**
+             * Deploy this commit instead of the branch head: a Git SHA, 7 to 40
+             * hexadecimal characters, in the history of `branch`. The response's
+             * `commit_sha` is the full SHA. Omit it to deploy the branch head.
+             */
+            'commit_sha' => ['sometimes', 'nullable', 'string', 'regex:'.CommitReference::PATTERN],
         ];
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return [
+            'commit_sha.regex' => 'SHA commit harus 7 sampai 40 karakter heksadesimal (0-9, a-f), seperti yang tampil di GitHub.',
+        ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $commit = $this->input('commit_sha');
+
+        if (is_string($commit)) {
+            $this->merge(['commit_sha' => CommitReference::normalize($commit)]);
+        }
     }
 
     public function getIdempotencyKey(): ?string
@@ -48,6 +72,7 @@ final class StoreDeploymentRequest extends FormRequest
         $branch = (string) $this->validated('branch');
         $idempotencyKey = $this->getIdempotencyKey();
         $resources = $this->validated('resources');
+        $commit = $this->validated('commit_sha');
         $requestedResources = is_array($resources)
             ? RuntimeResourceLimitsData::fromArray($resources)
             : null;
@@ -57,6 +82,7 @@ final class StoreDeploymentRequest extends FormRequest
             idempotencyKey: $idempotencyKey,
             requested_resources: $requestedResources,
             forceBuild: (bool) $this->validated('force_build', false),
+            requestedCommit: is_string($commit) && $commit !== '' ? $commit : null,
         );
     }
 }

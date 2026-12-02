@@ -25,6 +25,9 @@ final readonly class CreateDeploymentData
         public ?Deployment $rollbackTarget = null,
         // Run with what this deployment recorded instead of the project's settings (DeploymentSettingsData::recordedBy()).
         public ?Deployment $settingsSource = null,
+        // A commit a member named (CommitReference, possibly abbreviated), checked on
+        // the branch through GitHub before it becomes `commit_sha`. Null deploys the head.
+        public ?string $requestedCommit = null,
     ) {}
 
     /**

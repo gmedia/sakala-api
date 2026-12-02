@@ -327,18 +327,44 @@ Rollback dicatat sebagai audit event `deployment.rollback_requested` (actor user
 | `auto_deploy_pause.deployment_sequence` | integer atau `null` | `sequence` deployment itu, dengan aturan `null` yang sama. |
 | `auto_deploy_pause.held_push_count` | integer ≥ 0 | Push yang dicatat dengan `reason` `auto_deploy_paused` sejak `paused_at`. Push itu bisa dibaca di `GET .../skipped-pushes`. |
 
-Jeda berakhir lewat `PATCH /api/v1/app/projects/{project}` dengan `auto_deploy` (hak `update`: owner, member, admin): `true` menyalakan lagi auto-deploy, `false` membiarkannya mati tanpa jeda. Field lain tidak pernah menyentuh jeda, dan menyalakan lagi tidak men-deploy apa pun; push berikutnya yang men-deploy (dengan aturan monorepo di atas: selama deployment terbaru masih rollback, atau ada push yang tertahan sejak deployment terbaru, push di-deploy walaupun hanya mengubah folder project lain). Deploy manual selama jeda tetap boleh dan men-deploy head branch; jedanya tetap.
+Jeda berakhir lewat `PATCH /api/v1/app/projects/{project}` dengan `auto_deploy` (hak `update`: owner, member, admin): `true` menyalakan lagi auto-deploy, `false` membiarkannya mati tanpa jeda. Field lain tidak pernah menyentuh jeda, dan menyalakan lagi tidak men-deploy apa pun; push berikutnya yang men-deploy (dengan aturan monorepo di atas: selama deployment terbaru masih rollback, atau ada push yang tertahan sejak deployment terbaru, push di-deploy walaupun hanya mengubah folder project lain). Deploy manual selama jeda tetap boleh dan men-deploy head branch, atau commit yang dipilih (lihat [Deploy commit tertentu](#deploy-commit-tertentu)); jedanya tetap.
+
+### Deploy commit tertentu
+
+`POST /api/v1/app/projects/{project}/deployments` menerima `commit_sha` (opsional) untuk men-deploy commit itu, bukan head branch. Otorisasi, `branch` (tetap wajib dan harus branch project), batas, `Idempotency-Key`, dan `force_build` sama dengan deploy biasa; `trigger` tetap `manual` dan `triggered_by` menyebut anggota yang meminta.
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `commit_sha` | string atau `null`, opsional | SHA Git, 7 sampai 40 karakter heksadesimal (`CommitReference::PATTERN`); huruf besar dan spasi di ujung dinormalkan. `null` atau tidak dikirim berarti head branch, seperti sebelumnya. Response `commit_sha` selalu SHA lengkap 40 karakter huruf kecil, satu-satunya bentuk yang di-fetch agent. |
+
+Sebelum deployment dibuat, API bertanya ke GitHub `GET /repos/{owner}/{repo}/compare/{branch}...{commit_sha}` (alur publik lewat `GithubPublicReader` tanpa cache segar, project GitHub App dengan token installation). Commit diterima hanya bila `status` `identical` (head branch) atau `behind` (leluhur head), jadi commit yang ada di repository tetapi tidak pernah masuk branch, misalnya commit pull request dari fork yang tetap bisa di-fetch dengan SHA, ditolak. SHA lengkap dan subjek pesan commit diambil dari `merge_base_commit`.
+
+| Kondisi | Jawaban |
+| --- | --- |
+| Format salah (bukan string, kurang dari 7 atau lebih dari 40 karakter, bukan heksadesimal) | `422` pada `commit_sha`, sebelum GitHub ditanya. |
+| GitHub menjawab `404` atau `422` (commit tidak dikenal, atau branch hilang) | `422` pada `commit_sha`: "Commit ... tidak ditemukan di repository." |
+| `status` `ahead` atau `diverged` | `422` pada `commit_sha`: "Commit ... bukan bagian dari branch ...". |
+| GitHub gagal | `503 GITHUB_UNAVAILABLE`. |
+| GitHub membatasi | Jawaban tersimpan dipakai bila ada; tanpa itu, commit diterima hanya bila sama dengan, atau singkatan unik dari, commit yang pernah di-deploy project ini dari branch yang sama (pesannya diambil dari deployment itu). Selain itu `503 GITHUB_RATE_LIMITED`. |
+
+Pemeriksaan ini terjadi saat deployment dibuat. Bila commit hilang dari branch setelahnya (force push), agent tetap mencoba mengambil SHA itu dan deployment gagal di tahap `cloning` dengan kategori `checkout`.
+
+Image dipakai ulang dengan aturan [Redeploy tanpa build](#redeploy-tanpa-build): commit yang sedang live memakai image deployment aktif, dan commit deployment `previous` (lihat `previous_active_deployment_id` di atas) memakai image yang disimpan node sebagai `previous`, keduanya hanya bila build fingerprint dengan pengaturan project sekarang sama. Commit lain di-build dan diperiksa terhadap batas build per jam seperti biasa. Berbeda dengan rollback, deployment ini memakai pengaturan project sekarang (bukan pengaturan tercatat), dan **tidak mengubah auto-deploy**: bila auto-deploy menyala, push berikutnya men-deploy head branch seperti biasa; bila sedang dijeda setelah rollback, jedanya tetap.
+
+`Idempotency-Key` yang sama dengan `commit_sha` yang tidak cocok dengan commit deployment yang sudah ada (perbandingan awalan, jadi SHA lengkap dan singkatannya dianggap sama) dijawab `409`. Tanpa `commit_sha`, key yang sama tetap mengembalikan deployment yang ada.
+
+Setiap deployment dengan `commit_sha` dicatat sebagai audit event `deployment.commit_requested` (actor user, subjek deployment baru) dengan `project_id`, `branch`, `commit_sha` (lengkap), dan `build_mode`. Deploy head branch tidak diaudit, sama seperti sebelumnya.
 
 ### Redeploy tanpa build
 
-Deployment yang hanya mengubah konfigurasi runtime tidak perlu mem-build ulang image. `POST /api/v1/app/projects/{project}/deployments` menerima `force_build` (boolean, opsional, default `false`; nilai selain boolean dijawab `422` pada `force_build`, otorisasinya sama dengan deploy biasa sehingga viewer tetap `403`). `true` selalu mem-build. Tanpa itu, deployment baru memakai ulang image deployment aktif project bila **semua** syarat ini terpenuhi (`PlanDeploymentBuildAction`, satu-satunya tempat keputusan ini dibuat, di bawah row lock project):
+Deployment yang hanya mengubah konfigurasi runtime tidak perlu mem-build ulang image. `POST /api/v1/app/projects/{project}/deployments` menerima `force_build` (boolean, opsional, default `false`; nilai selain boolean dijawab `422` pada `force_build`, otorisasinya sama dengan deploy biasa sehingga viewer tetap `403`). `true` selalu mem-build. Itu bukan "hapus cache build": setiap build agent memang sudah tanpa layer cache (`docker buildx build --no-cache --pull`, demi isolasi antar project), dan yang tetap dipakai antar build satu project hanya cache mount milik project itu (`cache-key` Railpack dan `BUILDKIT_CACHE_MOUNT_NS` Dockerfile, misalnya cache npm atau pip). `force_build` tidak mengosongkan cache mount itu. Tanpa itu, deployment baru memakai ulang image deployment aktif project bila **semua** syarat ini terpenuhi (`PlanDeploymentBuildAction`, satu-satunya tempat keputusan ini dibuat, di bawah row lock project):
 
 1. `force_build` tidak `true`;
-2. project punya deployment aktif (`active_deployment_id`), apa pun status runtime-nya: melayani, tidur, atau crash, image-nya masih ada di node;
-3. `commit_sha` deployment aktif sama dengan commit deployment baru;
-4. build fingerprint deployment aktif ada dan sama dengan yang baru (lihat di bawah);
-5. deployment baru dipin ke node deployment aktif, dan node itu mengiklankan capability `image-reuse`;
-6. deployment yang mem-build image itu diketahui: deployment aktif sendiri, atau sumbernya bila deployment aktif juga memakai ulang image, sehingga rantai pakai ulang selalu menunjuk deployment yang mem-build.
+2. project punya deployment aktif (`active_deployment_id`), apa pun status runtime-nya: melayani, tidur, atau crash, image-nya masih ada di node. Bila commit deployment aktif berbeda dari commit deployment baru tetapi commit deployment `previous` (`previous_active_deployment_id`) sama, dan node yang dipilih punya capability `image-rollback` (yang menyimpan image itu), deployment `previous` yang menjadi kandidat untuk syarat 3 sampai 6. Ini yang membuat [Deploy commit tertentu](#deploy-commit-tertentu) ke versi sebelumnya tanpa build;
+3. `commit_sha` kandidat sama dengan commit deployment baru;
+4. build fingerprint kandidat ada dan sama dengan yang baru (lihat di bawah);
+5. deployment baru dipin ke node kandidat, dan node itu mengiklankan capability `image-reuse`;
+6. deployment yang mem-build image itu diketahui: kandidat sendiri, atau sumbernya bila kandidat juga memakai ulang image, sehingga rantai pakai ulang selalu menunjuk deployment yang mem-build.
 
 Selain itu deployment di-build seperti biasa. Jadi deploy ulang setelah rotasi password database (`database_password_rotated`), setelah memasang atau melepas database, setelah mengubah variabel runtime server biasa, dan tombol Redeploy selagi head branch masih commit yang live, memakai ulang image. Commit baru, perubahan yang memengaruhi build, atau `force_build: true` mem-build. Pemanggil lain (deploy ulang setelah rotasi, webhook `push`) tidak mengirim `force_build` dan ikut keputusan otomatis ini.
 
