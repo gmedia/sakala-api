@@ -44,6 +44,7 @@ use App\Support\Database\TransactionRetry;
 use App\Support\Deployment\DeploymentRollbackEligibility;
 use App\Support\GitHub\CommitMessage;
 use App\Support\Project\DeploymentConfigFingerprint;
+use App\Support\Project\DeploymentConfigSnapshot;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -375,6 +376,9 @@ final class CreateDeploymentAction
                     // What `redeploy_required` compares with the project later,
                     // taken from the same locked row as the payload below.
                     'config_fingerprint' => $lockedProject->deploymentConfigFingerprint(),
+                    // The same configuration part by part, so `pending_changes`
+                    // can name what differs later; signed, never a value.
+                    'config_snapshot' => DeploymentConfigSnapshot::forProject($lockedProject, $variables),
                     'build_fingerprint' => $buildFingerprint,
                     'build_mode' => $buildPlan->mode,
                     'image_source_deployment_id' => $buildPlan->imageSourceDeploymentId,

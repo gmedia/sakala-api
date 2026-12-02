@@ -45,6 +45,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $replicas_desired Containers the node runs for it, from heartbeats. Null until reported.
  * @property int|null $replicas_ready Of those, how many pass the router's health check, from heartbeats. Null until reported.
  * @property string|null $config_fingerprint DeploymentConfigFingerprint::forProject() of the project when this deployment was created. Null for deployments created before it existed.
+ * @property array<string, mixed>|null $config_snapshot DeploymentConfigSnapshot::forProject() of the project when this deployment was created: the signed parts behind `config_fingerprint`, read through DeploymentConfigSnapshot::read(). Null for deployments created before it existed.
  * @property string|null $build_fingerprint DeploymentConfigFingerprint::forBuild() when this deployment was created, classified once the inspection lands when it was created without one (ClassifyFallbackBuildFingerprintsAction). Null for deployments created before image reuse, which are never reused.
  * @property string|null $idempotency_key
  * @property array{
@@ -112,6 +113,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'replicas_desired',
     'replicas_ready',
     'config_fingerprint',
+    'config_snapshot',
     'build_fingerprint',
     'requested_resources',
     'effective_resources',
@@ -129,7 +131,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'awaiting_inspection_until',
     'crash_notified_at',
 ])]
-#[Hidden(['config_fingerprint', 'build_fingerprint'])]
+#[Hidden(['config_fingerprint', 'config_snapshot', 'build_fingerprint'])]
 class Deployment extends Model
 {
     /** @use HasFactory<DeploymentFactory> */
@@ -280,6 +282,7 @@ class Deployment extends Model
             'awaiting_inspection_until' => 'immutable_datetime',
             'crash_notified_at' => 'immutable_datetime',
             'crashed_processes' => 'array',
+            'config_snapshot' => 'array',
         ];
     }
 }

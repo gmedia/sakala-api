@@ -40,6 +40,9 @@ use App\Support\Runtime\RuntimeFeatures;
  * The build fingerprint (forBuild()) is a narrower definition: what changes
  * the image a build produces, so a deployment whose build fingerprint and
  * commit match the live one may reuse its image.
+ *
+ * DeploymentConfigSnapshot signs the same parts one by one, so
+ * `pending_changes` can name the part that differs.
  */
 final class DeploymentConfigFingerprint
 {
@@ -231,6 +234,18 @@ final class DeploymentConfigFingerprint
             self::presentOrNull($project->start_command),
             array_values($pairs),
         ]);
+    }
+
+    /**
+     * One part of the configuration, signed like the fingerprints, for
+     * DeploymentConfigSnapshot: equal parts give equal strings, and a short
+     * secret value cannot be guessed from it.
+     *
+     * @param  list<mixed>  $canonical
+     */
+    public static function forPart(array $canonical): string
+    {
+        return self::sign($canonical);
     }
 
     private static function presentOrNull(?string $value): ?string

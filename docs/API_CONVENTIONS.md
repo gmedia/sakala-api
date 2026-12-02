@@ -490,6 +490,7 @@ Rollback tidak pernah ditahan, begitu juga redeploy setelah rotasi password data
 | `latest_deployment` | object atau `null` | Deployment dengan `sequence` terbesar, apa pun hasilnya, atau `null` bila belum pernah ada. Bisa berbeda dari `active_deployment_id`. Ada juga di `GET /api/v1/app/projects`, jadi daftar project tidak perlu request per kartu. Lihat tabel di bawah. |
 | `suspension` | object atau `null` | Terisi selama `status` bernilai `suspended`, dan `null` di luar itu, termasuk setelah penangguhan dibuka. Ada juga di `GET /api/v1/app/projects`. Lihat "Pemberitahuan dan Membuka Penangguhan". |
 | `redeploy_required` | boolean | `true` bila deployment aktif dibuat dengan konfigurasi yang relevan untuk deploy yang berbeda dari sekarang: `branch`, port (`effective_port`), konfigurasi build (`build_command`, `start_command`, `release_command`, `root_directory`), `replicas`, environment variable (key dan nilai), atau database terpasang (pasang, lepas, dan password yang dirotasi). Mengembalikan nilainya seperti semula membuatnya `false` lagi. `name`, `thumbnail_url`, `auto_deploy`, `region`, dan `is_secret` tidak pernah membuatnya `true`. Selalu `false` bila tidak ada deployment aktif. |
+| `pending_changes` | object atau `null` | Apa yang akan diterapkan redeploy, menurut nama dan jenis, tanpa nilai. `null` selama `redeploy_required` bernilai `false` dan bila deployment aktif dibuat sebelum Sakala mencatatnya. Hanya di resource satu project (`GET`, `POST`, dan `PATCH` project), tidak di daftar. Lihat [Perubahan yang menunggu deploy](#perubahan-yang-menunggu-deploy). |
 | `stack` | object atau `null` | Lihat "Inspeksi". |
 | `variable_changes` | object | Apakah perubahan variabel project membuat redeploy berikutnya mem-build, dan kenapa. Selalu ada. Lihat [Variabel yang memengaruhi build](#variabel-yang-memengaruhi-build). |
 | `databases` | array | Database terkelola yang terpasang, paling banyak satu: `id`, `name`, `status`, `region`, `variables` (nama variabel yang diterima deployment berikutnya dari database itu, tanpa nilai), dan `overridden_variables` (nama yang di-set proyek sendiri, sehingga nilai proyek yang dipakai; Console sebaiknya memperingatkannya). `[]` tanpa database. Daftar project (`GET /api/v1/app/projects`) memuat versi ringan dengan `id`, `name`, dan `status` saja, supaya dialog pemasangan bisa menandai proyek yang sudah memakai database. Lihat [Database](#database). |
@@ -523,6 +524,36 @@ Nilai `runtime_status` dan yang menuliskannya:
 Mengganti port tidak mengubah workload yang sedang berjalan: `PORT` dan route baru berlaku pada deployment berikutnya, dan `redeploy_required` menandainya sampai saat itu. Ini termasuk port baru yang ditemukan inspeksi selama `configured_port` kosong, karena `effective_port` ikut berubah. Aplikasi harus membaca `PORT`. Bila project sendiri punya environment variable `PORT` dengan nilai lain, deployment gagal dengan `runtime_port_conflict`.
 
 Field konfigurasi diterima pada `POST` dan `PATCH /api/v1/app/projects`. Pada `PATCH`, field yang tidak dikirim tidak berubah dan `null` mengosongkannya. `thumbnail_url` belum punya generator, jadi console memakai gambar cadangannya bila kosong.
+
+### Perubahan yang menunggu deploy
+
+`pending_changes` menyebut apa yang berbeda antara konfigurasi project sekarang dan konfigurasi saat deployment aktif dibuat, supaya Console bisa menulis "2 variabel diubah, 1 database dipasang sejak deployment #6" alih-alih hanya "perlu redeploy". Setiap deployment menyimpan `config_snapshot`: bagian-bagian konfigurasi yang sama dengan `config_fingerprint`, masing-masing ditandatangani HMAC-SHA256 berkunci `APP_KEY`. Perbandingannya per bagian, jadi perubahan yang dikembalikan ke nilai semula tidak lagi disebut, sama seperti `redeploy_required`.
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `deployment_id` | UUID | Deployment aktif yang menjadi pembanding, sama dengan `active_deployment_id`. |
+| `deployment_sequence` | integer | Nomor urut deployment itu, untuk "sejak deployment #6". |
+| `variables` | object | `added`, `changed`, `removed`: array nama variabel project, urut menurut nama. Tidak pernah memuat nilai, termasuk untuk variabel secret. Mengubah `is_secret` saja tidak dihitung. Variabel koneksi dari database, bucket, atau Valkey tidak ada di sini; perubahannya tampil di `resources`. |
+| `settings` | array string | Pengaturan yang berbeda, dalam urutan tetap: `branch`, `port` (`effective_port`, termasuk port baru dari inspeksi selama `configured_port` kosong), `build_command`, `start_command`, `release_command`, `root_directory`, `replicas`. |
+| `processes` | object | `added`, `changed`, `removed`: nama proses worker. Selalu tiga array kosong selama `SAKALA_WORKERS_ENABLED` mati. |
+| `resources` | array object | `{type, change}` per resource yang berubah, urut database, bucket, Valkey. `type`: `database`, `bucket`, `valkey` (hanya selama `SAKALA_VALKEY_ENABLED` menyala). `change`: `attached` (dipasang), `detached` (dilepas), `replaced` (resource lain sejenis yang terpasang sekarang), `updated` (resource yang sama dengan password atau key yang dirotasi, atau Valkey yang alamatnya berubah). |
+
+Contoh, setelah satu variabel ditambah, `TOKEN` diubah, dan database dipasang:
+
+```json
+{
+  "deployment_id": "0193f0c2-5b7a-7c1e-9a51-3f2d8e6b4a10",
+  "deployment_sequence": 6,
+  "variables": { "added": ["MAIL_FROM"], "changed": ["TOKEN"], "removed": [] },
+  "settings": [],
+  "processes": { "added": [], "changed": [], "removed": [] },
+  "resources": [{ "type": "database", "change": "attached" }]
+}
+```
+
+`null` dalam tiga keadaan: `redeploy_required` bernilai `false`, tidak ada deployment aktif, atau deployment aktif dibuat sebelum `config_snapshot` ada (sebelum v0.14.0). Pada keadaan terakhir Console menampilkan pemberitahuan biasa; deployment berikutnya mengisinya. Mengganti `APP_KEY` mengubah semua tanda tangan, sehingga semua variabel disebut `changed` satu kali, sama seperti anjuran redeploy yang tidak perlu dari `environment_fingerprint`.
+
+Snapshot mencatat konfigurasi project saat deployment dibuat, juga untuk rollback, sama seperti `config_fingerprint`. Penyimpanannya dijelaskan di [DATABASE.md](DATABASE.md#concurrency-dan-idempotensi).
 
 ### Replika
 

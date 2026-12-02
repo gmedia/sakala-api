@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Resources\Api\V1\Project;
 
 use App\Actions\Project\RestartProjectAction;
+use App\Enums\PendingResourceChange;
+use App\Enums\PendingResourceType;
+use App\Enums\PendingSettingChange;
 use App\Enums\ProjectRestartState;
 use App\Enums\VariableBuildReason;
 use App\Models\ManagedBucket;
@@ -13,6 +16,7 @@ use App\Models\ManagedValkey;
 use App\Models\Project;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Support\Project\AutoDeployPausePresenter;
+use App\Support\Project\PendingChangesPresenter;
 use App\Support\Project\ProjectPreviewPresenter;
 use App\Support\Project\ProjectSuspensionPresenter;
 use App\Support\Project\VariableBuildPolicy;
@@ -209,6 +213,17 @@ final class ProjectResource extends JsonResource
              * @var bool
              */
             'redeploy_required' => $this->resource->requiresRedeploy(),
+            /**
+             * What a redeploy would apply, by name and kind, never a value: the project's variables added, changed, and
+             * removed, the settings that differ, worker processes (empty lists while workers are off), and attached
+             * resources (`attached`, `detached`, `replaced`, or `updated` for a rotated password or key). Compared with
+             * the active deployment `deployment_sequence`. Null while `redeploy_required` is false, and when that
+             * deployment was created before Sakala recorded what it ran with: show the plain notice then. A change set
+             * back to its old value is not listed. See docs/API_CONVENTIONS.md#perubahan-yang-menunggu-deploy.
+             *
+             * @var array{deployment_id: string, deployment_sequence: int, variables: array{added: list<string>, changed: list<string>, removed: list<string>}, settings: list<PendingSettingChange>, processes: array{added: list<string>, changed: list<string>, removed: list<string>}, resources: list<array{type: PendingResourceType, change: PendingResourceChange}>}|null
+             */
+            'pending_changes' => PendingChangesPresenter::present($this->resource),
             /** @var string|null */
             'active_deployment_id' => $this->resource->active_deployment_id,
             'latest_deployment' => LatestDeploymentResource::fromProject(
