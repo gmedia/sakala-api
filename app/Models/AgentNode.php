@@ -198,6 +198,21 @@ class AgentNode extends Model
 
     public const MEMORY_AVAILABLE_METADATA_KEY = 'memory_available_bytes';
 
+    /** `metadata.resources` keys only the admin capacity view reads. */
+    public const CPU_TOTAL_METADATA_KEY = 'cpu_total';
+
+    public const CPU_LOAD_1M_METADATA_KEY = 'cpu_load_1m';
+
+    public const DISK_TOTAL_METADATA_KEY = 'disk_total_bytes';
+
+    public const DISK_AVAILABLE_METADATA_KEY = 'disk_available_bytes';
+
+    /** Heartbeat `metadata.disk_pressure`, which every revision 4 agent sends. */
+    public const DISK_PRESSURE_METADATA_KEY = 'disk_pressure';
+
+    /** `metadata.disk_pressure.minimum_workspace_free_bytes` (`SAKALA_MIN_WORKSPACE_FREE_MB`). */
+    public const DISK_MINIMUM_FREE_METADATA_KEY = 'minimum_workspace_free_bytes';
+
     /**
      * The region the node serves: the admin override, else what its last
      * heartbeat reported, else null (a node without a region only takes
@@ -340,19 +355,31 @@ class AgentNode extends Model
         return new ValkeyHostData($capacity, $available);
     }
 
-    /** Free memory and container slots from the last heartbeat. */
+    /**
+     * CPU, memory, disk, and container slots from the last heartbeat. Read
+     * from the stored metadata alone, so listing nodes costs no query.
+     */
     public function capacity(): NodeCapacityData
     {
         $resources = $this->metadata['resources'] ?? null;
         $resources = is_array($resources) ? $resources : [];
+        $diskPressure = $this->metadata[self::DISK_PRESSURE_METADATA_KEY] ?? null;
+        $diskPressure = is_array($diskPressure) ? $diskPressure : [];
         $workloads = $this->workloadMetadata();
         $integer = static fn (mixed $value): ?int => is_int($value) && $value >= 0 ? $value : null;
+        $load = $resources[self::CPU_LOAD_1M_METADATA_KEY] ?? null;
 
         return new NodeCapacityData(
             memoryTotalBytes: $integer($resources[self::MEMORY_TOTAL_METADATA_KEY] ?? null),
             memoryAvailableBytes: $integer($resources[self::MEMORY_AVAILABLE_METADATA_KEY] ?? null),
             activeWorkloads: $integer($workloads[self::ACTIVE_WORKLOADS_METADATA_KEY] ?? null),
             maximumActiveWorkloads: $integer($workloads[self::MAXIMUM_ACTIVE_WORKLOADS_METADATA_KEY] ?? null),
+            cpuTotal: $integer($resources[self::CPU_TOTAL_METADATA_KEY] ?? null),
+            cpuLoad1m: (is_int($load) || is_float($load)) && $load >= 0 ? (float) $load : null,
+            diskTotalBytes: $integer($resources[self::DISK_TOTAL_METADATA_KEY] ?? null),
+            diskAvailableBytes: $integer($resources[self::DISK_AVAILABLE_METADATA_KEY] ?? null),
+            diskMinimumFreeBytes: $integer($diskPressure[self::DISK_MINIMUM_FREE_METADATA_KEY] ?? null),
+            reportedAt: $this->last_seen_at,
         );
     }
 

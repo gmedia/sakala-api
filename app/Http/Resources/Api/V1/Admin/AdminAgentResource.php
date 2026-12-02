@@ -71,7 +71,7 @@ final class AdminAgentResource extends JsonResource
             'edge_address_override' => $node->edge_address_override,
             /** From the last heartbeat. */
             'reported_edge_address' => $node->reportedEdgeAddress(),
-            /** Free memory and container slots from the last heartbeat, as the scheduler ranks nodes. */
+            /** CPU, memory, disk, and container slots from the last heartbeat. Memory and slots are what the scheduler ranks nodes by. */
             'capacity' => new AgentNodeCapacityResource($node->capacity()),
             /**
              * For example `docker`, `caddy`, `railpack`.

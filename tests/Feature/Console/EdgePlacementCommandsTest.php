@@ -172,6 +172,12 @@ test('admin node resources show region, edge address, and capacity', function ()
             'active_workloads' => 2,
             'maximum_active_workloads' => 5,
             'free_workload_slots' => 3,
+            'cpu_total' => null,
+            'cpu_load_1m' => null,
+            'disk_total_bytes' => null,
+            'disk_available_bytes' => null,
+            'disk_minimum_free_bytes' => null,
+            'reported_at' => null,
         ]);
 
     $this->actingAs($admin, 'web')
