@@ -151,7 +151,8 @@ final class CreateDeploymentAction
      * A commit a member named, checked on the branch (GithubBranchService::getCommitOnBranch()).
      * While GitHub rate limits us, a commit this project already deployed from
      * the branch is accepted without asking: it was on the branch then, and
-     * the agent's fetch fails plainly if a force push removed it since.
+     * if a force push took it off the branch since, GitHub may still serve it
+     * by SHA, so it can be deployed again (docs/API_CONVENTIONS.md).
      *
      * @return array{sha: string, message: string|null}
      */
@@ -396,6 +397,7 @@ final class CreateDeploymentAction
                     'branch' => $data->branch,
                     'commit_sha' => $commit['sha'],
                     'commit_message' => CommitMessage::subject($commit['message']),
+                    'commit_pinned' => $data->pinsCommit(),
                     // Fixed at creation: a later port change only affects the next
                     // deployment. While the inspection that may find the port is
                     // still running, the command is held and gets the port then.

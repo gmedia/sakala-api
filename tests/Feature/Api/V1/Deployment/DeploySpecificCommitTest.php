@@ -5,17 +5,24 @@ declare(strict_types=1);
 use App\Actions\Deployment\CreateDeploymentAction;
 use App\Enums\DeploymentBuildMode;
 use App\Enums\DeploymentTrigger;
+use App\Enums\GithubInstallationStatus;
 use App\Models\AgentNode;
 use App\Models\AuditEvent;
 use App\Models\Deployment;
+use App\Models\GithubInstallation;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\GitHub\GithubBranchService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -377,6 +384,20 @@ test('a chosen commit is audited with who asked; the branch head is not', functi
         ]);
 });
 
+test('a chosen commit is marked pinned, so a monorepo push does not take it as current; the head is not', function (): void {
+    pinnedGithubOnBranch(ROLLBACK_OLD_COMMIT);
+    ['team' => $team, 'project' => $project, 'live' => $live] = pinnedTwoVersions();
+
+    $chosen = pinnedDeployment(pinnedDeploy($project, $team['owner'], ['commit_sha' => ROLLBACK_OLD_COMMIT]));
+    rollbackSucceed($chosen);
+    $head = pinnedDeployment(pinnedDeploy($project, $team['owner']));
+
+    expect($chosen->commit_pinned)->toBeTrue()
+        ->and($chosen->runsPinnedCommit())->toBeTrue()
+        ->and($head->commit_pinned)->toBeFalse()
+        ->and($live->commit_pinned)->toBeFalse();
+});
+
 test('without commit_sha the branch head is deployed as before', function (): void {
     pinnedGithub(pinnedCompare(PINNED_UNDEPLOYED_COMMIT));
     ['team' => $team, 'project' => $project] = pinnedTwoVersions();
@@ -387,4 +408,73 @@ test('without commit_sha the branch head is deployed as before', function (): vo
         ->assertJsonPath('data.trigger', DeploymentTrigger::Manual->value);
 
     Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/compare/'));
+});
+
+// ─── Branch names and GitHub App access ──────────────────────────────────────
+
+test('a stored branch Git would refuse is refused on branch before GitHub is asked', function (string $branch): void {
+    Http::preventStrayRequests();
+    ['team' => $team, 'project' => $project] = pinnedTwoVersions();
+    // Saved before GitBranchName existed: no migration, refused where it would enter a URL path.
+    Project::query()->whereKey($project->id)->update(['branch' => $branch]);
+
+    test()->actingAs($team['owner'], 'web')
+        ->postJson("/api/v1/app/projects/{$project->id}/deployments", ['branch' => $branch, 'commit_sha' => PINNED_UNDEPLOYED_COMMIT])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['branch' => 'tidak sah untuk Git']);
+
+    Http::assertNothingSent();
+})->with([
+    'parent segment' => ['main/../../../user'],
+    'dot segment' => ['a/./b'],
+]);
+
+/** A project of an active GitHub App installation, whose token is already cached. */
+function pinnedInstallationProject(): Project
+{
+    $installation = GithubInstallation::query()->create([
+        'github_installation_id' => 4242,
+        'account_id' => 100,
+        'account_login' => 'sakala',
+        'account_type' => 'Organization',
+        'repository_selection' => 'selected',
+        'permissions' => ['contents' => 'read'],
+        'status' => GithubInstallationStatus::Active,
+    ]);
+    Cache::put("github-app-installation-token:{$installation->id}", Crypt::encryptString('installation-token'), now()->addHour());
+
+    return Project::factory()->create([
+        'github_installation_id' => $installation->id,
+        'github_repository_id' => 777,
+        'repository_full_name' => 'sakala/private-app',
+        'branch' => 'main',
+    ]);
+}
+
+test('through the GitHub App, a 404 for a readable repository is an unknown commit', function (): void {
+    Http::fake([
+        'api.github.com/repos/sakala/private-app/compare/*' => Http::response(['message' => 'Not Found'], 404),
+        'api.github.com/repos/sakala/private-app' => Http::response(['id' => 777, 'full_name' => 'sakala/private-app'], 200),
+    ]);
+    $project = pinnedInstallationProject();
+
+    expect(fn () => app(GithubBranchService::class)->getCommitOnBranch($project, 'main', PINNED_UNDEPLOYED_COMMIT))
+        ->toThrow(ValidationException::class);
+
+    Http::assertSent(fn (Request $request): bool => $request->hasHeader('Authorization', 'Bearer installation-token'));
+});
+
+test('through the GitHub App, a 404 for the repository too is lost access, 409 like a branch head', function (): void {
+    Http::fake([
+        'api.github.com/repos/sakala/private-app/compare/*' => Http::response(['message' => 'Not Found'], 404),
+        'api.github.com/repos/sakala/private-app' => Http::response(['message' => 'Not Found'], 404),
+    ]);
+    $project = pinnedInstallationProject();
+
+    try {
+        app(GithubBranchService::class)->getCommitOnBranch($project, 'main', PINNED_UNDEPLOYED_COMMIT);
+        $this->fail('Expected lost access to be reported.');
+    } catch (HttpResponseException $exception) {
+        expect($exception->getResponse()->status())->toBe(409);
+    }
 });

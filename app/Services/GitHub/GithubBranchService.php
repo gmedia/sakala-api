@@ -9,6 +9,7 @@ use App\Exceptions\GitHub\GithubUnavailableException;
 use App\Models\GithubInstallation;
 use App\Models\Project;
 use App\Models\User;
+use App\Rules\GitBranchName;
 use App\Support\GitHub\CommitMessage;
 use App\Support\GitHub\RepositoryParser;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -174,12 +175,20 @@ final class GithubBranchService
      * @return array{sha: string, message: string}
      *
      * @throws GithubRateLimitedException when limited and nothing is cached
-     * @throws ValidationException on `commit_sha` when the commit is unknown or not on the branch
+     * @throws ValidationException on `commit_sha` when the commit is unknown or not on the branch, on `branch`
+     *                             when the project's branch is no valid Git branch name
      * @throws HttpResponseException when the GitHub App lost access
      * @throws GithubUnavailableException when GitHub fails
      */
     public function getCommitOnBranch(Project $project, string $branch, string $commit): array
     {
+        // A branch saved before GitBranchName could hold `..` or `.` segments, which must not reach the URL path.
+        if (! GitBranchName::isValid($branch)) {
+            throw ValidationException::withMessages([
+                'branch' => ['Nama branch proyek ini tidak sah untuk Git, jadi commit-nya tidak bisa diperiksa. Ganti branch di Pengaturan proyek.'],
+            ]);
+        }
+
         $installation = $project->github_installation_id === null ? null : $project->githubInstallation;
         if ($project->github_installation_id !== null && $installation === null) {
             $this->throwRepositoryAccessRemoved();
@@ -197,9 +206,16 @@ final class GithubBranchService
             $status = $response->status;
             $json = $response->json;
         } else {
-            $raw = $this->githubClient->get($uri, $this->installationTokens->for($installation));
+            $token = $this->installationTokens->for($installation);
+            $raw = $this->githubClient->get($uri, $token);
             $status = $raw->status();
             $json = $raw->json();
+
+            // GitHub answers 404 both for an unknown commit and for a repository the App can no longer
+            // read. Only then is the repository asked for, to tell the two apart like a branch head does.
+            if ($status === 404 && $this->githubClient->get("/repos/{$project->repository_full_name}", $token)->status() === 404) {
+                $this->throwRepositoryAccessRemoved();
+            }
         }
 
         // GitHub answers an unknown commit (or a branch gone meanwhile) with 404, and some malformed ones with 422.
@@ -231,7 +247,10 @@ final class GithubBranchService
         ];
     }
 
-    /** A branch name in a compare path: every character escaped except the `/` GitHub expects as is. */
+    /**
+     * A branch name in a compare path: every character escaped except the `/` GitHub expects as is.
+     * GitBranchName, checked before, keeps out `.` and `..` segments.
+     */
     private static function compareRef(string $branch): string
     {
         return str_replace('%2F', '/', rawurlencode($branch));

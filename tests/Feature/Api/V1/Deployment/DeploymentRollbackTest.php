@@ -356,6 +356,9 @@ test('a password rotation redeploy of a live rollback keeps its recorded setting
     $payload = rollbackPayload($redeploy);
 
     expect($redeploy->settings_source_deployment_id)->toBe($old->id)
+        // Both still run the older commit, which a monorepo push must not take as current.
+        ->and($rollback->fresh()->commit_pinned)->toBeTrue()
+        ->and($redeploy->commit_pinned)->toBeTrue()
         ->and($redeploy->commit_sha)->toBe(ROLLBACK_OLD_COMMIT)
         ->and($redeploy->build_mode)->toBe(DeploymentBuildMode::Reused)
         ->and($redeploy->image_source_deployment_id)->toBe($old->id)
