@@ -15,11 +15,15 @@ use App\Support\Runtime\RuntimeFeatures;
  * difference between the active deployment's DeploymentConfigSnapshot and the
  * project's current one. Names and kinds only, never a value.
  *
- * Null while `redeploy_required` is false, and when the active deployment has
- * no snapshot (created before it existed): the Console then shows the plain
- * notice. Like `redeploy_required`, a change set back to its old value is no
- * longer listed. Decrypts the project's variables to sign them, so only the
- * one-project resource carries it, and only while a redeploy is required.
+ * Null while `redeploy_required` is false, when the active deployment has no
+ * snapshot of this version (created before this feature shipped), and when
+ * every list is empty, as after SAKALA_WORKERS_ENABLED or
+ * SAKALA_VALKEY_ENABLED is turned off with a process or store deployed: the
+ * fingerprint still differs, but nothing nameable does. The Console then
+ * shows the plain notice. Like `redeploy_required`, a change set back to its
+ * old value is no longer listed. Decrypts the project's variables to sign
+ * them, so only the one-project resource carries it, and only while a
+ * redeploy is required.
  *
  * @phpstan-import-type Snapshot from DeploymentConfigSnapshot
  *
@@ -54,16 +58,31 @@ final class PendingChangesPresenter
             $project->loadMissing('environmentVariables')->environmentVariables,
         );
 
+        $variables = self::names($deployed['variables'], $current['variables']);
+        $settings = self::settings($deployed['settings'], $current['settings']);
+        $processes = RuntimeFeatures::workersEnabled()
+            ? self::names($deployed['processes'], $current['processes'])
+            : self::names([], []);
+        $resources = self::resources($deployed['resources'], $current['resources']);
+
+        if (self::isEmpty($variables) && $settings === [] && self::isEmpty($processes) && $resources === []) {
+            return null;
+        }
+
         return [
             'deployment_id' => $deployment->id,
             'deployment_sequence' => $deployment->sequence,
-            'variables' => self::names($deployed['variables'], $current['variables']),
-            'settings' => self::settings($deployed['settings'], $current['settings']),
-            'processes' => RuntimeFeatures::workersEnabled()
-                ? self::names($deployed['processes'], $current['processes'])
-                : self::names([], []),
-            'resources' => self::resources($deployed['resources'], $current['resources']),
+            'variables' => $variables,
+            'settings' => $settings,
+            'processes' => $processes,
+            'resources' => $resources,
         ];
+    }
+
+    /** @param  NameChanges  $changes */
+    private static function isEmpty(array $changes): bool
+    {
+        return $changes['added'] === [] && $changes['changed'] === [] && $changes['removed'] === [];
     }
 
     /**
@@ -93,8 +112,8 @@ final class PendingChangesPresenter
     /**
      * In PendingSettingChange's order, so the list reads the same every time.
      *
-     * @param  array<string, string>  $before
-     * @param  array<string, string>  $after
+     * @param  array<string, string|int|null>  $before
+     * @param  array<string, string|int|null>  $after
      * @return list<PendingSettingChange>
      */
     private static function settings(array $before, array $after): array

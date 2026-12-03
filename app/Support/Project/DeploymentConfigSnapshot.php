@@ -14,16 +14,20 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * The deploy-relevant configuration of DeploymentConfigFingerprint::forProject(),
- * signed part by part instead of as one value: each setting, each variable by
- * key, each worker process by name, and each attached resource with its ID. A
- * deployment stores it as `config_snapshot` when it is created, and
+ * recorded part by part instead of as one value: each setting, each variable
+ * by key, each worker process by name, and each attached resource with its ID.
+ * A deployment stores it as `config_snapshot` when it is created, and
  * PendingChangesPresenter compares it with the project's current one to name
  * what a redeploy would apply.
  *
- * Holds variable and process names and resource IDs, never a value: every part
- * is signed with DeploymentConfigFingerprint::forPart(), so a secret cannot be
- * read or guessed from it. Rotating APP_KEY changes every part, like the
- * fingerprints, and the next comparison names every variable once.
+ * Never holds a variable's value: each variable and each process is signed
+ * with DeploymentConfigFingerprint::forPart(), bound to the project, so a
+ * secret cannot be read or guessed from it, nor matched with another
+ * project's. The resources keep their ID and the project's fingerprint of them.
+ * The settings are kept as they are: none is a secret, and anyone who can read
+ * the project already reads them on it. Rotating APP_KEY therefore changes the
+ * variable and process parts only, and the next comparison names each of them
+ * once; settings and resources compare as before.
  *
  * Worker processes are recorded only while RuntimeFeatures::workersEnabled(),
  * and the Valkey store only while RuntimeFeatures::valkeyEnabled(), as the
@@ -32,7 +36,7 @@ use Illuminate\Database\Eloquent\Model;
  * @phpstan-type ResourcePart array{id: string, fingerprint: string}
  * @phpstan-type Snapshot array{
  *     version: int,
- *     settings: array<string, string>,
+ *     settings: array<string, string|int|null>,
  *     variables: array<string, string>,
  *     processes: array<string, string>,
  *     resources: array<string, ResourcePart|null>
@@ -41,7 +45,7 @@ use Illuminate\Database\Eloquent\Model;
 final class DeploymentConfigSnapshot
 {
     /** Raised when the shape changes, so an older snapshot is never compared with a newer one. */
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     /**
      * @param  iterable<EnvironmentVariable>  $variables  the project's variables, as loaded for the payload
@@ -52,9 +56,9 @@ final class DeploymentConfigSnapshot
         return [
             'version' => self::VERSION,
             'settings' => self::settings($project),
-            'variables' => self::variables($variables),
+            'variables' => self::variables((string) $project->getKey(), $variables),
             'processes' => RuntimeFeatures::workersEnabled()
-                ? self::processes($project->loadMissing('processes')->processes)
+                ? self::processes((string) $project->getKey(), $project->loadMissing('processes')->processes)
                 : [],
             'resources' => [
                 PendingResourceType::Database->value => self::resource(
@@ -74,7 +78,8 @@ final class DeploymentConfigSnapshot
 
     /**
      * The stored snapshot when it has this version's shape, else null: a
-     * deployment from before snapshots, or from another version.
+     * deployment from before snapshots, or from another version (version 1
+     * signed its parts without the project and its settings too).
      *
      * @param  array<array-key, mixed>|null  $stored
      * @return Snapshot|null
@@ -97,13 +102,13 @@ final class DeploymentConfigSnapshot
 
     /**
      * The settings DeploymentConfigFingerprint::forProject() covers, with the
-     * same values: the release command only when the project has one.
+     * same values, unsigned: the release command only when the project has one.
      *
-     * @return array<string, string>
+     * @return array<string, string|int|null>
      */
     private static function settings(Project $project): array
     {
-        $values = [
+        return [
             PendingSettingChange::Branch->value => $project->branch,
             PendingSettingChange::Port->value => $project->effectivePort(),
             PendingSettingChange::BuildCommand->value => $project->build_command,
@@ -112,11 +117,6 @@ final class DeploymentConfigSnapshot
             PendingSettingChange::RootDirectory->value => $project->root_directory,
             PendingSettingChange::Replicas->value => $project->replicas,
         ];
-
-        return array_map(
-            static fn (mixed $value): string => DeploymentConfigFingerprint::forPart([$value]),
-            $values,
-        );
     }
 
     /**
@@ -126,12 +126,12 @@ final class DeploymentConfigSnapshot
      * @param  iterable<EnvironmentVariable>  $variables
      * @return array<string, string>
      */
-    private static function variables(iterable $variables): array
+    private static function variables(string $projectId, iterable $variables): array
     {
         $parts = [];
 
         foreach ($variables as $variable) {
-            $parts[$variable->key] = DeploymentConfigFingerprint::forPart([$variable->key, (string) $variable->encrypted_value]);
+            $parts[$variable->key] = DeploymentConfigFingerprint::forPart($projectId, [$variable->key, (string) $variable->encrypted_value]);
         }
 
         ksort($parts, SORT_STRING);
@@ -145,12 +145,13 @@ final class DeploymentConfigSnapshot
      * @param  iterable<ProjectProcess>  $processes
      * @return array<string, string>
      */
-    private static function processes(iterable $processes): array
+    private static function processes(string $projectId, iterable $processes): array
     {
         $parts = [];
 
         foreach ($processes as $process) {
             $parts[$process->name] = DeploymentConfigFingerprint::forPart(
+                $projectId,
                 [$process->name, $process->command, $process->replicas, $process->memory_mb, $process->cpu_millis],
             );
         }

@@ -377,7 +377,7 @@ final class CreateDeploymentAction
                     // taken from the same locked row as the payload below.
                     'config_fingerprint' => $lockedProject->deploymentConfigFingerprint(),
                     // The same configuration part by part, so `pending_changes`
-                    // can name what differs later; signed, never a value.
+                    // can name what differs later; never a variable's value.
                     'config_snapshot' => DeploymentConfigSnapshot::forProject($lockedProject, $variables),
                     'build_fingerprint' => $buildFingerprint,
                     'build_mode' => $buildPlan->mode,

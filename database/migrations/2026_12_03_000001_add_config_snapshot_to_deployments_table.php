@@ -8,10 +8,11 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * `config_snapshot`: DeploymentConfigSnapshot::forProject() when the
- * deployment was created, the signed parts behind `config_fingerprint`, so
- * `pending_changes` can name what a redeploy would apply. Names, IDs, and
- * HMACs only, never a value. Null for existing rows: their projects show the
- * plain redeploy notice until the next deployment.
+ * deployment was created, the parts behind `config_fingerprint`, so
+ * `pending_changes` can name what a redeploy would apply. Variables and
+ * processes as project-bound HMACs, never a variable's value. Null for
+ * existing rows: their projects show the plain redeploy notice until the next
+ * deployment.
  *
  * Nullable without a default, so no backfill and no rewrite of a populated
  * table. Never queried, so not indexed.

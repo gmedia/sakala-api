@@ -217,9 +217,9 @@ final class ProjectResource extends JsonResource
              * What a redeploy would apply, by name and kind, never a value: the project's variables added, changed, and
              * removed, the settings that differ, worker processes (empty lists while workers are off), and attached
              * resources (`attached`, `detached`, `replaced`, or `updated` for a rotated password or key). Compared with
-             * the active deployment `deployment_sequence`. Null while `redeploy_required` is false, and when that
-             * deployment was created before Sakala recorded what it ran with: show the plain notice then. A change set
-             * back to its old value is not listed. See docs/API_CONVENTIONS.md#perubahan-yang-menunggu-deploy.
+             * the active deployment `deployment_sequence`. Null while `redeploy_required` is false, when that deployment
+             * was created before Sakala recorded what it ran with, and when no list would hold anything (a feature flag
+             * turned off since): show the plain notice then. A change set back to its old value is not listed. See docs/API_CONVENTIONS.md#perubahan-yang-menunggu-deploy.
              *
              * @var array{deployment_id: string, deployment_sequence: int, variables: array{added: list<string>, changed: list<string>, removed: list<string>}, settings: list<PendingSettingChange>, processes: array{added: list<string>, changed: list<string>, removed: list<string>}, resources: list<array{type: PendingResourceType, change: PendingResourceChange}>}|null
              */

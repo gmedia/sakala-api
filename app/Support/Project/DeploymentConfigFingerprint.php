@@ -41,7 +41,7 @@ use App\Support\Runtime\RuntimeFeatures;
  * the image a build produces, so a deployment whose build fingerprint and
  * commit match the live one may reuse its image.
  *
- * DeploymentConfigSnapshot signs the same parts one by one, so
+ * DeploymentConfigSnapshot records the same parts one by one, so
  * `pending_changes` can name the part that differs.
  */
 final class DeploymentConfigFingerprint
@@ -57,6 +57,9 @@ final class DeploymentConfigFingerprint
      * over the same values.
      */
     private const BUILD_ALL_VARIABLES_SCOPE = 'build:all-variables';
+
+    /** Leads a part's input (forPart()), so a part never equals a fingerprint over the same values. */
+    private const PART_SCOPE = 'part';
 
     /**
      * Pure: reads only the project's own attributes, so a list of projects
@@ -237,15 +240,21 @@ final class DeploymentConfigFingerprint
     }
 
     /**
-     * One part of the configuration, signed like the fingerprints, for
-     * DeploymentConfigSnapshot: equal parts give equal strings, and a short
-     * secret value cannot be guessed from it.
+     * One part of a project's configuration, signed like the fingerprints,
+     * for DeploymentConfigSnapshot: equal parts of the same project give equal
+     * strings, and a short secret value cannot be guessed from it.
+     *
+     * The project's ID leads the input, so the same key and value in two
+     * projects never give the same string: a database dump cannot show which
+     * projects share a secret, and one's own project cannot confirm a guess
+     * at another's. The input is enough; a key derived per project would bind
+     * the same way with more to get wrong.
      *
      * @param  list<mixed>  $canonical
      */
-    public static function forPart(array $canonical): string
+    public static function forPart(string $projectId, array $canonical): string
     {
-        return self::sign($canonical);
+        return self::sign([self::PART_SCOPE, $projectId, ...$canonical]);
     }
 
     private static function presentOrNull(?string $value): ?string

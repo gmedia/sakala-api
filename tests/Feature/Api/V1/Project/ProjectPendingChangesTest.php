@@ -122,6 +122,46 @@ test('a snapshot of another version is not compared', function (): void {
     pendingChanges($project)->assertJsonPath('data.pending_changes', null);
 });
 
+test('a snapshot of version 1, signed without the project, is read as none', function (): void {
+    ['project' => $project] = pendingServedProject();
+    $deployment = $project->activeDeployment;
+    $deployment->update(['config_snapshot' => [...$deployment->config_snapshot, 'version' => 1]]);
+
+    $this->patchJson("/api/v1/app/projects/{$project->id}", ['build_command' => 'npm run build'])->assertOk();
+
+    pendingChanges($project)
+        ->assertJsonPath('data.redeploy_required', true)
+        ->assertJsonPath('data.pending_changes', null);
+});
+
+test('nothing nameable keeps the plain notice after workers are turned off with a process deployed', function (): void {
+    config(['sakala.workers.enabled' => true]);
+    ['project' => $project] = pendingServedProject();
+    ProjectProcess::factory()->for($project)->create(['name' => 'queue', 'command' => 'php artisan queue:work']);
+    $project->refreshProcessesFingerprint();
+    $project->save();
+    pendingServe($project, 7);
+
+    config(['sakala.workers.enabled' => false]);
+
+    pendingChanges($project)
+        ->assertJsonPath('data.redeploy_required', true)
+        ->assertJsonPath('data.pending_changes', null);
+});
+
+test('nothing nameable keeps the plain notice after Valkey is turned off with a store deployed', function (): void {
+    enableValkey();
+    ['project' => $project, 'team' => $team] = pendingServedProject();
+    attachValkey(valkeyIn($team['workspace'], valkeyNode()), $project);
+    pendingServe($project, 7);
+
+    enableValkey(false);
+
+    pendingChanges($project)
+        ->assertJsonPath('data.redeploy_required', true)
+        ->assertJsonPath('data.pending_changes', null);
+});
+
 // ─── Variables ───────────────────────────────────────────────────────────────
 
 test('variables added, changed, and removed are named, sorted, with the deployment they differ from', function (): void {
@@ -179,7 +219,61 @@ test('values never appear in the snapshot or the response', function (): void {
         ->assertDontSee('config_snapshot');
 });
 
+test('the same variable and process in two projects never give the same part', function (): void {
+    config(['sakala.workers.enabled' => true]);
+    ['project' => $first] = pendingServedProject();
+    ['project' => $second] = pendingServedProject();
+
+    foreach ([$first, $second] as $project) {
+        ProjectProcess::factory()->for($project)->create(['name' => 'queue', 'command' => 'php artisan queue:work']);
+    }
+
+    $snapshot = static fn (Project $project): array => DeploymentConfigSnapshot::forProject(
+        $project->refresh(),
+        $project->environmentVariables()->get(),
+    );
+
+    $a = $snapshot($first);
+    $b = $snapshot($second);
+
+    expect(array_keys($a['variables']))->toBe(['API_URL', 'TOKEN'])
+        ->and(array_keys($b['variables']))->toBe(['API_URL', 'TOKEN'])
+        ->and($a['variables']['TOKEN'])->not->toBe($b['variables']['TOKEN'])
+        ->and($a['variables']['API_URL'])->not->toBe($b['variables']['API_URL'])
+        ->and($a['processes']['queue'])->not->toBe($b['processes']['queue'])
+        // Within one project the same configuration still gives the same parts.
+        ->and($snapshot($first))->toBe($a);
+});
+
+test('rotating APP_KEY names every variable once, and no setting or resource', function (): void {
+    ['project' => $project, 'team' => $team] = pendingServedProject(['build_command' => 'npm run build']);
+    attachDatabase(databaseIn($team['workspace'], databaseNode()), $project);
+    pendingServe($project, 7);
+
+    config(['app.key' => 'base64:'.base64_encode(str_repeat('k', 32))]);
+
+    pendingChanges($project)
+        ->assertJsonPath('data.redeploy_required', true)
+        ->assertJsonPath('data.pending_changes.variables', ['added' => [], 'changed' => ['API_URL', 'TOKEN'], 'removed' => []])
+        ->assertJsonPath('data.pending_changes.settings', [])
+        ->assertJsonPath('data.pending_changes.resources', []);
+});
+
 // ─── Settings ────────────────────────────────────────────────────────────────
+
+test('settings are kept as they are, not signed', function (): void {
+    ['project' => $project] = pendingServedProject(['build_command' => 'npm run build', 'replicas' => 2]);
+
+    expect($project->activeDeployment->config_snapshot['settings'])->toBe([
+        'branch' => 'main',
+        'port' => $project->effectivePort(),
+        'build_command' => 'npm run build',
+        'start_command' => $project->start_command,
+        'release_command' => null,
+        'root_directory' => $project->root_directory,
+        'replicas' => 2,
+    ]);
+});
 
 test('each deploy-relevant setting is named', function (array $changes, array $expected): void {
     ['project' => $project] = pendingServedProject(['build_command' => 'npm run build']);
