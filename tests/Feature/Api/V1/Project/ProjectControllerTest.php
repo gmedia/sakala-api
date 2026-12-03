@@ -238,3 +238,20 @@ test('user cannot delete another user project', function (): void {
         ->deleteJson("/api/v1/app/projects/{$project->id}")
         ->assertForbidden();
 });
+
+test('update refuses a branch Git would refuse, so it never reaches a GitHub URL path', function (string $branch): void {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['user_id' => $user->id, 'branch' => 'main']);
+
+    $this->actingAs($user)
+        ->putJson("/api/v1/app/projects/{$project->id}", ['branch' => $branch])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['branch']);
+
+    expect($project->fresh()->branch)->toBe('main');
+})->with([
+    'parent segment' => ['a/../b'],
+    'dot segment' => ['a/./b'],
+    'at brace' => ['main@{1}'],
+    'space' => ['my branch'],
+]);

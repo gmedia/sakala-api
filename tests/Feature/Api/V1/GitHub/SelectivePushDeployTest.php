@@ -314,6 +314,10 @@ test('a project whose running version may lack an earlier change deploys', funct
         Deployment::factory()->for($web)->create(['status' => DeploymentStatus::Cancelled, 'sequence' => 2, 'created_at' => now()->subHour()]);
     }],
     'latest of another branch' => [fn (Project $web) => Deployment::factory()->for($web)->create(['status' => DeploymentStatus::Succeeded, 'sequence' => 1, 'branch' => 'develop'])],
+    // A chosen commit (`commit_sha`) may be older than the branch: a push elsewhere must bring the app up to date.
+    'latest ran a chosen commit' => [fn (Project $web) => Deployment::factory()->for($web)->create(['status' => DeploymentStatus::Succeeded, 'sequence' => 1, 'trigger' => DeploymentTrigger::Manual, 'commit_pinned' => true])],
+    'latest is a rollback from before commit_pinned' => [fn (Project $web) => Deployment::factory()->for($web)->create(['status' => DeploymentStatus::Succeeded, 'sequence' => 1, 'trigger' => DeploymentTrigger::Rollback, 'commit_pinned' => false])],
+    'latest redeployed a chosen commit after a password rotation' => [fn (Project $web) => Deployment::factory()->for($web)->create(['status' => DeploymentStatus::Succeeded, 'sequence' => 1, 'trigger' => DeploymentTrigger::DatabasePasswordRotated, 'commit_pinned' => true])],
     'a push skipped for a limit since then' => [function (Project $web): void {
         Deployment::factory()->for($web)->create(['status' => DeploymentStatus::Succeeded, 'sequence' => 1, 'created_at' => now()->subHours(3)]);
         AuditEvent::create([

@@ -34,6 +34,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $branch
  * @property string|null $commit_sha
  * @property string|null $commit_message
+ * @property bool $commit_pinned Runs a commit someone chose instead of the branch head of that moment: a chosen `commit_sha`, a rollback, or a redeploy that kept such a deployment's commit. False for rows from before the column; use runsPinnedCommit().
  * @property string|null $image_reference
  * @property DeploymentBuildMode $build_mode `reused` when planned to start an earlier deployment's image (PlanDeploymentBuildAction), `built` otherwise and after the agent fell back to a build.
  * @property string|null $image_source_deployment_id The deployment that built the image this one asked to reuse; kept after a fallback. Null when reuse was never planned, or once that deployment is deleted.
@@ -101,6 +102,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'branch',
     'commit_sha',
     'commit_message',
+    'commit_pinned',
     'image_reference',
     'build_mode',
     'image_source_deployment_id',
@@ -206,6 +208,15 @@ class Deployment extends Model
     }
 
     /**
+     * Whether this deployment may lack changes already on its branch: it ran
+     * a commit someone chose, or it is a rollback (from before `commit_pinned`).
+     */
+    public function runsPinnedCommit(): bool
+    {
+        return $this->commit_pinned || $this->trigger === DeploymentTrigger::Rollback;
+    }
+
+    /**
      * The deployment that built the image this one runs: itself when it
      * built, its source when it reused (so chains resolve to the builder),
      * and null when it reused and that source is gone.
@@ -260,6 +271,7 @@ class Deployment extends Model
             'status' => DeploymentStatus::class,
             'realtime_sequence' => 'integer',
             'trigger' => DeploymentTrigger::class,
+            'commit_pinned' => 'boolean',
             'build_mode' => DeploymentBuildMode::class,
             'build_fallback_reason' => DeploymentBuildFallbackReason::class,
             'container_port' => 'integer',

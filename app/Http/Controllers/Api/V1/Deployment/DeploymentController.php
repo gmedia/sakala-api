@@ -46,6 +46,10 @@ final class DeploymentController extends Controller
     /**
      * Store a newly created resource in storage.
      *
+     * Deploys the branch head, or with `commit_sha` that commit once GitHub confirms it is in the branch's history
+     * (422 on `commit_sha` when it is unknown or not on the branch). The live or kept previous image of that commit
+     * is reused when nothing that affects the build changed, unless `force_build` is true.
+     *
      * @throws GithubUnavailableException
      * @throws GithubRateLimitedException
      * @throws BuildRateLimitExceededException
