@@ -670,6 +670,60 @@ Hanya deployment aktif yang dicatat (aturan yang sama dengan trafik), jadi selam
 
 Retensi: baris per menit disimpan `SAKALA_METRICS_MINUTE_RETENTION_HOURS` (default 24, paling kecil 2) dan rollup per jam `SAKALA_METRICS_HOURLY_RETENTION_DAYS` (default 30). Nilai yang lebih kecil dari panjang range membuat awal range kosong. Lihat [Database](DATABASE.md#metrik-project) untuk tabel dan perkiraan volumenya.
 
+### Uptime
+
+Fitur ini dikendalikan `SAKALA_UPTIME_ALERTS_ENABLED` (default mati). Saat mati, pemeriksaan di heartbeat divalidasi lalu diabaikan dan endpoint di bawah menjawab `404`. `pilot-limits.uptime` (`enabled`, `failures_before_alert`, `successes_before_recovery`) selalu ada.
+
+Node ber-capability `workload-probes` membuka `GET /` setiap aplikasi web dari dalam node (lewat container router, User-Agent `sakala-uptime`) dengan aturan readiness deploy: status di bawah 500 berarti menjawab. Hasilnya dikirim di heartbeat (lihat [Agent API](AGENT_API.md#heartbeat)). Pemeriksaan ini tidak dihitung sebagai trafik, jadi aplikasi tetap bisa tidur, dan aplikasi yang tidur tidak diperiksa.
+
+Aturan, per project:
+
+- Hanya pemeriksaan dari node yang melayani deployment aktif, untuk deployment itu, yang dihitung, dan hanya selama project `active`, `runtime_status` `running`, dan tidak ada deployment yang sedang berjalan. Selain itu status menjadi `not_monitored` dan insiden terbuka ditutup (`ended_reason` `not_monitored`) tanpa email.
+- Putaran dengan sedikitnya 4 pemeriksaan yang separuhnya atau lebih gagal diabaikan seluruhnya (penjaga platform), karena yang bermasalah kemungkinan node atau router-nya.
+- Setiap pemeriksaan gagal menambah `consecutive_failures` dan mengosongkan hitungan berhasil. Pada `SAKALA_UPTIME_FAILURES_BEFORE_ALERT` (default 3) kegagalan berturut-turut, status `up` atau `unknown` menjadi `down`, insiden dibuka sejak pemeriksaan gagal pertama, lonceng `project_uptime` dikirim ke owner dan member, dan email `app_unreachable` ke owner dan peminta deployment, kecuali email crash deployment itu sudah terkirim. Email ikut penggabungan 30 menit.
+- Setiap pemeriksaan berhasil mengosongkan hitungan gagal. Pada `SAKALA_UPTIME_SUCCESSES_BEFORE_RECOVERY` (default 2) keberhasilan berturut-turut, status `down` menjadi `up`, insiden ditutup `recovered`, lonceng dikirim, dan email `app_recovered` hanya bila email `app_unreachable` insiden itu terkirim. Pemeriksaan berhasil pertama setelah `unknown` atau `not_monitored` langsung menjadi `up` tanpa kabar.
+- Dalam keadaan tetap `last_checked_at` ditulis paling sering setiap 5 menit. `uptime:sweep` (setiap menit) membuat status yang tidak mendapat pemeriksaan selama `SAKALA_UPTIME_STALE_AFTER_SECONDS` (default 300; untuk `up` ditambah 5 menit karena waktunya ditulis jarang) menjadi `not_monitored` dan menutup insidennya tanpa email. Batas ini harus sedikitnya 2,5 kali interval pemeriksaan agent (`SAKALA_WORKLOAD_PROBE_INTERVAL_SECONDS`, paling besar 120 detik), jadi nilai di bawah 300 dinaikkan menjadi 300. `uptime:prune` (harian) menghapus insiden yang berakhir lebih dari `SAKALA_UPTIME_INCIDENT_RETENTION_DAYS` (default 30) hari lalu.
+
+`GET /api/v1/app/projects/{project}/uptime` (owner, member, dan viewer workspace, serta admin; selain itu `403`):
+
+```json
+{
+  "data": {
+    "status": "down",
+    "not_monitored_reason": null,
+    "status_since": "2026-12-05T07:02:00.000000Z",
+    "last_checked_at": "2026-12-05T07:11:00.000000Z",
+    "consecutive_failures": 10,
+    "last_failure": { "reason": "http_5xx", "status_code": 502, "checked_at": "2026-12-05T07:11:00.000000Z" },
+    "downtime_seconds_7d": 540,
+    "incidents": [
+      {
+        "id": "0193a9c2-5d1e-7a40-9c11-2f6a8b3e4d51",
+        "deployment_id": "0193a9c2-5d1e-7a40-9c11-2f6a8b3e4d52",
+        "started_at": "2026-12-05T07:02:00.000000Z",
+        "ended_at": null,
+        "reason": "http_5xx",
+        "status_code": 502,
+        "ended_reason": null,
+        "notified": true
+      }
+    ],
+    "policy": { "failures_before_alert": 3, "successes_before_recovery": 2 }
+  }
+}
+```
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `status` | `unknown`, `up`, `down`, `not_monitored` | `unknown` sampai ada pemeriksaan yang cukup. |
+| `not_monitored_reason` | `sleeping`, `stopped`, `deploying`, `suspended`, `node_unsupported`, `no_recent_checks`, atau `null` | Diturunkan saat dibaca, keadaan project lebih dulu: ditangguhkan, tidur, deployment berjalan, lalu tidak berjalan (`stopped`, juga untuk crash, gagal, dan belum pernah di-deploy), lalu node tanpa capability `workload-probes`, lalu `no_recent_checks`. `null` kecuali `status` `not_monitored`. |
+| `status_since`, `last_checked_at` | ISO 8601 atau `null` | `null` sebelum pemeriksaan pertama. |
+| `consecutive_failures` | integer | |
+| `last_failure` | objek atau `null` | Pemeriksaan gagal terakhir: `reason`, `status_code` (integer atau `null`), `checked_at`. |
+| `downtime_seconds_7d` | integer | Jumlah detik insiden dalam 7 hari terakhir, termasuk yang masih terbuka; insiden yang mulai sebelum jendela hanya dihitung bagian di dalamnya. |
+| `incidents` | array | Insiden 7 hari terakhir (masih terbuka, atau berakhir di dalam jendela), terbaru dulu, paling banyak 20. `notified` berarti email tidak menjawabnya terkirim. |
+| `policy` | objek | Ambang turun dan naik yang berlaku. |
+
 ### Inspeksi
 
 `POST /api/v1/app/projects/{project}/inspection` (owner atau member workspace; dibatasi `SAKALA_INSPECTION_RATE_LIMIT` per menit) menjawab `202` dengan `ProjectResource`. Hasilnya menyusul lewat `preview_status`. Inspeksi yang sedang berjalan atau sudah selesai untuk commit yang sama dipakai ulang; yang gagal, kedaluwarsa, atau dibatalkan dicoba lagi. Project yang ditangguhkan dijawab `409 PROJECT_SUSPENDED`.
@@ -1530,7 +1584,7 @@ Setiap jadwal menyimpan 100 run terbaru (`SAKALA_SCHEDULE_RUNS_KEPT`). Run `fail
 
 ## Notifikasi
 
-Notifikasi in-app memakai database notification Laravel; sebagian juga dikirim lewat email (lihat [Email notifikasi](#email-notifikasi)). Kategori: `deployment_success`, `deployment_failure`, `project_issue` (workload crash, auto-deploy dilewati, database yang diminta untuk deploy proyek gagal dibuat), `account_security` (kata sandi dan email), dan `workspace` (tim). `GET` dan `PATCH /notification-preferences` ikut punya `workspace`, default `true`.
+Notifikasi in-app memakai database notification Laravel; sebagian juga dikirim lewat email (lihat [Email notifikasi](#email-notifikasi)). Kategori: `deployment_success`, `deployment_failure`, `project_issue` (workload crash, auto-deploy dilewati, database yang diminta untuk deploy proyek gagal dibuat), `account_security` (kata sandi dan email), `workspace` (tim), dan `project_uptime` (aplikasi yang berjalan tidak menjawab pemeriksaan uptime, lalu menjawab lagi; lihat [Uptime](#uptime)). `GET` dan `PATCH /notification-preferences` ikut punya `workspace` dan `project_uptime`, default `true`.
 
 Kategori `workspace` dikirim untuk:
 
@@ -1572,10 +1626,12 @@ Preferensi ada di respons `GET` dan `PATCH /api/v1/app/notification-preferences`
     "project_issue": true,
     "account_security": true,
     "workspace": true,
+    "project_uptime": true,
     "email": {
       "deployment_success": false,
       "deployment_failure": true,
-      "project_issue": true
+      "project_issue": true,
+      "project_uptime": true
     }
   }
 }
@@ -1585,11 +1641,12 @@ Preferensi ada di respons `GET` dan `PATCH /api/v1/app/notification-preferences`
 | --- | --- | --- | --- |
 | `email.deployment_failure` | boolean, selalu ada | `true` | Deployment gagal. |
 | `email.project_issue` | boolean, selalu ada | `true` | Aplikasi yang sedang berjalan berhenti sendiri (crash), dan push yang tidak di-deploy auto-deploy (batas workspace, build per jam, akses repository, proyek ditangguhkan, dan sebab lain di `project.auto_deploy_skipped`). |
+| `email.project_uptime` | boolean, selalu ada | `true` | Aplikasi yang sedang berjalan tidak menjawab pemeriksaan uptime (`app_unreachable`), dan jawabannya lagi (`app_recovered`), hanya bila email tidak menjawabnya terkirim. |
 | `email.deployment_success` | boolean, selalu ada | `false` | Deployment berhasil. Mati secara default karena hanya kabar baik yang cukup dilihat di lonceng. |
 
 `account_security` dan `workspace` tidak punya preferensi email dan tidak muncul di `email`. Email yang penting untuk keduanya sudah dikirim tanpa melihat preferensi (ganti email ke alamat lama, undangan ke alamat yang diundang). Nilai `null` di database berarti default di atas.
 
-`PATCH` menerima flat boolean untuk lonceng dan `email` untuk email, boleh sebagian, boleh keduanya dalam satu request, misalnya `{ "email": { "deployment_success": true } }`. Respons selalu berisi semua field. `email` harus objek; kunci selain tiga di atas (misalnya `email.workspace`) dan nilai yang bukan boolean dijawab `422` dengan error di `email` atau `email.<kategori>`, tanpa mengubah apa pun.
+`PATCH` menerima flat boolean untuk lonceng dan `email` untuk email, boleh sebagian, boleh keduanya dalam satu request, misalnya `{ "email": { "deployment_success": true } }`. Respons selalu berisi semua field. `email` harus objek; kunci selain empat di atas (misalnya `email.workspace`) dan nilai yang bukan boolean dijawab `422` dengan error di `email` atau `email.<kategori>`, tanpa mengubah apa pun.
 
 Siapa yang dikirimi email:
 
@@ -1598,12 +1655,13 @@ Siapa yang dikirimi email:
 - push dilewati: akun yang dipakai push untuk deploy (pembuat proyek selama masih bisa deploy, atau owner tertua), dan semua owner.
 - worker berhenti sendiri (`worker_crashed`, ADR-022): orang yang meminta deployment yang sedang berjalan, dengan syarat yang sama, dan semua owner;
 - jadwal mulai gagal (`schedule_failing`) atau dijeda setelah gagal berturut-turut (`schedule_paused`): semua owner. Ketiganya berkategori `project_issue`, dan pulihnya worker atau jadwal hanya diberitahukan di lonceng.
+- aplikasi tidak menjawab (`app_unreachable`) dan menjawab lagi (`app_recovered`), kategori `project_uptime`: orang yang meminta deployment yang sedang berjalan, dengan syarat yang sama, dan semua owner. Email tidak menjawab tidak dikirim bila email crash deployment itu sudah terkirim (`crash_notified_at`), dan email menjawab lagi hanya dikirim bila email tidak menjawab insiden itu terkirim ke sedikitnya satu penerima.
 
 Viewer tidak pernah dikirimi email. Di workspace pribadi semuanya berarti pemiliknya. Penerima dengan email kategori itu mati, atau alamat yang belum terverifikasi, dilewati. Tidak ada email sama sekali bila `sakala.email_delivery_enabled` mati. Penerima lonceng tidak berubah: kabar deployment ke peminta (atau semua owner dan member bila ia sudah tidak bisa mengelola proyek), crash dan push dilewati ke semua owner dan member.
 
 Email tetap dikirim walaupun peminta sedang membuka halaman deployment itu. API tidak tahu siapa yang sedang menonton, deployment bisa gagal beberapa menit setelah tab ditutup, dan penggabungan di bawah sudah membatasi jumlahnya.
 
-Penggabungan: untuk setiap penerima, project, dan jenis kabar (`deployment_failed`, `deployment_succeeded`, `app_crashed`, `auto_deploy_skipped`), email dikirim paling banyak sekali dalam `SAKALA_NOTIFICATION_EMAIL_COALESCE_MINUTES` menit (default 30). Kabar di dalam jendela itu tidak diemail, tetapi dihitung, dan email berikutnya setelah jendela lewat menyebut jumlahnya ("Ada 2 kegagalan lagi di proyek ini sejak email terakhir."). Jenisnya dipisah supaya push yang dilewati tidak menahan email crash. Lonceng tetap mendapat setiap kabar. Kalau tidak ada kabar lagi setelah jendela lewat, jumlah yang ditahan tidak dikirim tersendiri.
+Penggabungan: untuk setiap penerima, project, dan jenis kabar (`deployment_failed`, `deployment_succeeded`, `app_crashed`, `auto_deploy_skipped`, `app_unreachable`, `app_recovered`, dan seterusnya), email dikirim paling banyak sekali dalam `SAKALA_NOTIFICATION_EMAIL_COALESCE_MINUTES` menit (default 30). Kabar di dalam jendela itu tidak diemail, tetapi dihitung, dan email berikutnya setelah jendela lewat menyebut jumlahnya ("Ada 2 kegagalan lagi di proyek ini sejak email terakhir."). Jenisnya dipisah supaya push yang dilewati tidak menahan email crash. Lonceng tetap mendapat setiap kabar. Kalau tidak ada kabar lagi setelah jendela lewat, jumlah yang ditahan tidak dikirim tersendiri.
 
 Email dikirim lewat queue setelah transaksi commit. Isinya nama proyek, nomor deployment, tahap yang gagal, ringkasan dan saran dari classifier kegagalan (`failure.summary`, `failure.recovery_hint`), atau alasan push dilewati. Log dan `failure.detail` tidak pernah masuk email. Tombolnya membuka halaman deployment di Console (`/projects/{id}/deployments/{deploymentId}`), atau halaman proyek untuk push yang dilewati.
 

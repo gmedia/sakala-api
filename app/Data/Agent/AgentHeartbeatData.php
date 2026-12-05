@@ -30,5 +30,7 @@ final readonly class AgentHeartbeatData
         public ?DatabaseSizesData $databaseSizes = null,
         public ?BucketSizesData $bucketSizes = null,
         public ?array $valkeyUsage = null,
+        /** Uptime checks; null when the heartbeat carries none or uptime alerts are off. */
+        public ?WorkloadProbesData $workloadProbes = null,
     ) {}
 }

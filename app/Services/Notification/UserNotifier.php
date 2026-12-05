@@ -10,6 +10,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Notifications\Project\ProjectAlertMailNotification;
 use App\Notifications\UserAlertNotification;
+use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -102,8 +103,13 @@ final class UserNotifier
      * gets it only with email on for its category and a verified address, and
      * at most once per coalescing window. Independent of the in-app
      * notification, which keeps its own recipients and preference.
+     *
+     * $afterSent runs after the commit when the email went to at least one
+     * recipient, that is, not every one was held back by the coalescer.
+     *
+     * @param  (Closure(): void)|null  $afterSent
      */
-    public function emailProject(Project $project, ProjectAlertMailData $alert, ?User $requester = null): void
+    public function emailProject(Project $project, ProjectAlertMailData $alert, ?User $requester = null, ?Closure $afterSent = null): void
     {
         if (! config('sakala.email_delivery_enabled')) {
             return;
@@ -118,14 +124,25 @@ final class UserNotifier
             return;
         }
 
-        DB::afterCommit(function () use ($recipients, $alert): void {
+        DB::afterCommit(function () use ($recipients, $alert, $afterSent): void {
+            $sent = false;
+
             foreach ($recipients as $user) {
                 try {
                     $heldBack = $this->coalescer->claim($user, $alert->projectId, $alert->alert);
 
                     if ($heldBack !== null) {
                         $user->notify(new ProjectAlertMailNotification($alert, $heldBack));
+                        $sent = true;
                     }
+                } catch (Throwable $exception) {
+                    report($exception);
+                }
+            }
+
+            if ($sent && $afterSent !== null) {
+                try {
+                    $afterSent();
                 } catch (Throwable $exception) {
                     report($exception);
                 }

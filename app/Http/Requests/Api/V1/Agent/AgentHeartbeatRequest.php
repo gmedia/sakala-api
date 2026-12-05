@@ -9,10 +9,13 @@ use App\Data\Agent\BucketSizesData;
 use App\Data\Agent\CrashedWorkloadsData;
 use App\Data\Agent\DatabaseSizesData;
 use App\Data\Agent\WorkloadMetricsData;
+use App\Data\Agent\WorkloadProbesData;
 use App\Data\Agent\WorkloadReplicasData;
 use App\Data\Agent\WorkloadTrafficData;
 use App\Data\Valkey\ValkeyUsageData;
 use App\Enums\AgentNodeStatus;
+use App\Enums\UptimeFailureReason;
+use App\Enums\UptimeProbeOutcome;
 use App\Enums\ValkeyMode;
 use App\Models\AgentNode;
 use App\Models\ManagedBucket;
@@ -24,9 +27,12 @@ use App\Rules\EdgeAddress;
 use App\Rules\NetworkHost;
 use App\Rules\ObjectStorageEndpoint;
 use App\Rules\RegionSlug;
+use App\Services\Uptime\UptimePolicy;
 use App\Support\Runtime\RuntimeFeatures;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 final class AgentHeartbeatRequest extends FormRequest
@@ -48,6 +54,12 @@ final class AgentHeartbeatRequest extends FormRequest
 
     /** Key of the metric samples under `metadata.workloads`. */
     public const METRICS_KEY = 'metrics';
+
+    /** Key of the uptime checks under `metadata.workloads`. */
+    public const PROBES_KEY = 'probes';
+
+    /** The fields of one uptime check, and no others. */
+    public const PROBE_ITEM_KEYS = ['project_id', 'deployment_id', 'checked_at', 'outcome', 'status_code', 'failure', 'duration_ms'];
 
     /**
      * `cpu_percent` is a percent of one core, so 100 per core: this allows
@@ -223,6 +235,8 @@ final class AgentHeartbeatRequest extends FormRequest
             // containers, whose samples are not project metrics.
             'metadata.workloads.'.self::METRICS_KEY.'.*.process' => ['sometimes', 'nullable', 'string', 'max:'.ProjectProcess::MAX_NAME_LENGTH, 'regex:'.ProjectProcess::NAME_PATTERN],
 
+            ...$this->probeRules(),
+
             // Optional and additive within protocol revision 4: where the node
             // is (SAKALA_AGENT_REGION) and where Sakala Edge reaches its
             // runtime router. An admin override on the node wins over both.
@@ -328,6 +342,7 @@ final class AgentHeartbeatRequest extends FormRequest
             databaseSizes: $this->databaseSizes(),
             bucketSizes: $this->bucketSizes(),
             valkeyUsage: $this->valkeyUsage(),
+            workloadProbes: $this->workloadProbes(),
         );
     }
 
@@ -339,7 +354,8 @@ final class AgentHeartbeatRequest extends FormRequest
      * MAX_METRIC_ITEMS of them in agent_nodes.metadata would rewrite them on
      * every heartbeat for no reader. The database sizes go to `databases`,
      * the bucket usage to `buckets`, and the Valkey readings to `valkeys` the
-     * same way.
+     * same way. The uptime checks go to project_uptime_states, whether or not
+     * uptime alerts are on.
      *
      * @return array<string, mixed>
      */
@@ -348,12 +364,112 @@ final class AgentHeartbeatRequest extends FormRequest
         $metadata = (array) $this->input('metadata', []);
 
         if (is_array($metadata['workloads'] ?? null)) {
-            unset($metadata['workloads'][self::METRICS_KEY]);
+            unset($metadata['workloads'][self::METRICS_KEY], $metadata['workloads'][self::PROBES_KEY]);
         }
 
         unset($metadata[self::DATABASES_KEY], $metadata[self::BUCKETS_KEY], $metadata[self::VALKEYS_KEY]);
 
         return $metadata;
+    }
+
+    /**
+     * Optional and additive within protocol revision 4, from nodes with the
+     * `workload-probes` capability: one uptime check per web deployment, in
+     * the first heartbeat after a round. Strict (exact keys, one item per
+     * deployment, integers as integers, `failure` null exactly when the outcome
+     * is `up`), also while uptime alerts are off; see prepareForValidation()
+     * for what happens to a list that fails.
+     *
+     * @return array<string, mixed>
+     */
+    private function probeRules(): array
+    {
+        $items = 'metadata.workloads.'.self::PROBES_KEY;
+
+        return [
+            $items => ['sometimes', 'array', 'max:'.UptimePolicy::MAX_PROBE_ITEMS],
+            $items.'.*' => ['required', 'array:'.implode(',', self::PROBE_ITEM_KEYS)],
+            // A project may repeat: while an old deployment's container still
+            // runs (finalization deferred), its old and new deployment are both
+            // checked. Only the active deployment's item counts.
+            $items.'.*.project_id' => ['required', 'uuid'],
+            $items.'.*.deployment_id' => ['required', 'uuid', 'distinct:ignore_case'],
+            $items.'.*.checked_at' => ['required', 'date'],
+            $items.'.*.outcome' => ['required', 'string', Rule::enum(UptimeProbeOutcome::class)],
+            $items.'.*.status_code' => ['present', 'nullable', 'integer:strict', 'between:'.UptimePolicy::MIN_STATUS_CODE.','.UptimePolicy::MAX_STATUS_CODE],
+            $items.'.*.failure' => [
+                'present',
+                'nullable',
+                'string',
+                Rule::enum(UptimeFailureReason::class),
+                'required_if:'.$items.'.*.outcome,'.UptimeProbeOutcome::Down->value,
+                'prohibited_if:'.$items.'.*.outcome,'.UptimeProbeOutcome::Up->value,
+            ],
+            $items.'.*.duration_ms' => ['required', 'integer:strict', 'min:0'],
+            // Sent with `probes`.
+            'metadata.detail_counts.'.self::PROBES_KEY => ['sometimes', 'integer:strict', 'min:0'],
+        ];
+    }
+
+    /**
+     * A malformed probe list must not cost the node its heartbeat: a 422
+     * would also drop the traffic, crash, and metric reports of every project
+     * on the node. So the list (and its count) is checked on its own first;
+     * when it fails it is removed from this heartbeat and logged, and the
+     * rest is validated as usual.
+     */
+    protected function prepareForValidation(): void
+    {
+        $metadata = $this->input('metadata');
+
+        if (! is_array($metadata)) {
+            return;
+        }
+
+        $workloads = is_array($metadata['workloads'] ?? null) ? $metadata['workloads'] : [];
+        $counts = is_array($metadata['detail_counts'] ?? null) ? $metadata['detail_counts'] : [];
+
+        if (! array_key_exists(self::PROBES_KEY, $workloads) && ! array_key_exists(self::PROBES_KEY, $counts)) {
+            return;
+        }
+
+        $validator = Validator::make(['metadata' => $metadata], $this->probeRules());
+
+        if ($validator->passes()) {
+            return;
+        }
+
+        unset($workloads[self::PROBES_KEY], $counts[self::PROBES_KEY]);
+
+        if (is_array($metadata['workloads'] ?? null)) {
+            $metadata['workloads'] = $workloads;
+        }
+
+        if (is_array($metadata['detail_counts'] ?? null)) {
+            $metadata['detail_counts'] = $counts;
+        }
+
+        $this->merge(['metadata' => $metadata]);
+
+        $agent = $this->input('agent');
+
+        Log::warning('uptime.probes_dropped', [
+            'agent_node_id' => $agent instanceof AgentNode ? $agent->id : null,
+            'errors' => $validator->errors()->count(),
+        ]);
+    }
+
+    /** The uptime checks, only while uptime alerts are on. */
+    private function workloadProbes(): ?WorkloadProbesData
+    {
+        if (! UptimePolicy::enabled()) {
+            return null;
+        }
+
+        /** @var list<array{project_id: string, deployment_id: string, checked_at: string, outcome: string, status_code: int|null, failure: string|null, duration_ms: int}>|null $items */
+        $items = $this->validated('metadata.workloads.'.self::PROBES_KEY);
+
+        return $items === null ? null : WorkloadProbesData::fromReport($items);
     }
 
     private function databaseSizes(): ?DatabaseSizesData

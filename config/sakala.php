@@ -7,6 +7,7 @@ use App\Services\Bucket\BucketQuotaPolicy;
 use App\Services\CustomDomain\CustomDomainPolicy;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Schedule\SchedulePolicy;
+use App\Services\Uptime\UptimePolicy;
 use App\Support\Domains\ProjectDomainGenerator;
 
 $emailDeliveryOverride = env('SAKALA_EMAIL_DELIVERY_ENABLED');
@@ -376,6 +377,29 @@ return [
         // install unchanged; hosted uses `learn-checks` with a worker on
         // `--queue=default,learn-checks`, so email always goes first.
         'check_queue' => env('SAKALA_LEARN_CHECK_QUEUE', 'default'),
+    ],
+
+    // Uptime alerts: the agent probes each running app (GET / through the
+    // router container, the readiness rule) and reports the results in its
+    // heartbeat; the API tells owners when an app stops answering and when
+    // it answers again. Off by default, so an installation changes nothing
+    // until an operator turns it on: probes in the heartbeat are validated
+    // and ignored, and the uptime endpoint answers 404. Production stays off
+    // until the privacy notice that covers it is in force.
+    'uptime' => [
+        'enabled' => (bool) env('SAKALA_UPTIME_ALERTS_ENABLED', false),
+        // Failed checks in a row before an app counts as down, and answered
+        // checks in a row before it counts as up again. Empty means the default.
+        'failures_before_alert' => env('SAKALA_UPTIME_FAILURES_BEFORE_ALERT', UptimePolicy::DEFAULT_FAILURES_BEFORE_ALERT),
+        'successes_before_recovery' => env('SAKALA_UPTIME_SUCCESSES_BEFORE_RECOVERY', UptimePolicy::DEFAULT_SUCCESSES_BEFORE_RECOVERY),
+        // Ended incidents are kept this many days (uptime:prune).
+        'incident_retention_days' => env('SAKALA_UPTIME_INCIDENT_RETENTION_DAYS', UptimePolicy::DEFAULT_INCIDENT_RETENTION_DAYS),
+        // A project without a check for this long is no longer monitored
+        // (uptime:sweep), and its open incident ends without an email. Keep
+        // it at least 2.5 times the agents' probe interval; values below
+        // UptimePolicy::MIN_STALE_AFTER_SECONDS (300, 2.5 x the agent's
+        // 120-second maximum) are raised to it.
+        'stale_after_seconds' => env('SAKALA_UPTIME_STALE_AFTER_SECONDS', UptimePolicy::DEFAULT_STALE_AFTER_SECONDS),
     ],
 
     'workspaces' => [
