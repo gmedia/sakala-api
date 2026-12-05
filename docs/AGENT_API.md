@@ -229,7 +229,7 @@ gagal, tool atau router tidak ada, lock project dipegang, atau container mulai
 kurang dari 30 detik lalu). Batasnya 200 item, dan
 validasinya ketat, juga selama `SAKALA_UPTIME_ALERTS_ENABLED` mati. Berbeda dari
 daftar lain, daftar yang salah bentuk tidak membuat heartbeat ditolak: daftar itu
-(item dengan kunci lain, `project_id` ganda, integer yang dikirim sebagai string,
+(item dengan kunci lain, `deployment_id` ganda, integer yang dikirim sebagai string,
 lebih dari 200 item) beserta `detail_counts.probes`, juga `detail_counts.probes`
 yang salah, dibuang dari heartbeat itu saja dan dicatat `uptime.probes_dropped`
 dengan ID node dan jumlah error. Bagian heartbeat lainnya tetap diterima, supaya
@@ -238,8 +238,8 @@ punya tepat kunci berikut:
 
 | Field | Tipe | Keterangan |
 | --- | --- | --- |
-| `project_id` | UUID, wajib, unik dalam daftar | Project pemilik workload. |
-| `deployment_id` | UUID, wajib | Deployment yang diperiksa. |
+| `project_id` | UUID, wajib | Project pemilik workload. Boleh muncul dua kali: selama container deployment lama masih berjalan (finalisasi tertunda), deployment lama dan baru project itu sama-sama diperiksa. Hanya item deployment aktif yang dihitung. |
+| `deployment_id` | UUID, wajib, unik dalam daftar | Deployment yang diperiksa. |
 | `checked_at` | RFC 3339, wajib | Kapan pemeriksaan selesai. |
 | `outcome` | `up` atau `down`, wajib | |
 | `status_code` | integer JSON 100 sampai 599 atau `null`, wajib ada | Status yang dijawab aplikasi; `null` bila tidak ada jawaban. |

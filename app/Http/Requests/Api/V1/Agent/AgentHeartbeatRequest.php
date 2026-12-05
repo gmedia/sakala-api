@@ -376,7 +376,7 @@ final class AgentHeartbeatRequest extends FormRequest
      * Optional and additive within protocol revision 4, from nodes with the
      * `workload-probes` capability: one uptime check per web deployment, in
      * the first heartbeat after a round. Strict (exact keys, one item per
-     * project, integers as integers, `failure` null exactly when the outcome
+     * deployment, integers as integers, `failure` null exactly when the outcome
      * is `up`), also while uptime alerts are off; see prepareForValidation()
      * for what happens to a list that fails.
      *
@@ -389,8 +389,11 @@ final class AgentHeartbeatRequest extends FormRequest
         return [
             $items => ['sometimes', 'array', 'max:'.UptimePolicy::MAX_PROBE_ITEMS],
             $items.'.*' => ['required', 'array:'.implode(',', self::PROBE_ITEM_KEYS)],
-            $items.'.*.project_id' => ['required', 'uuid', 'distinct:ignore_case'],
-            $items.'.*.deployment_id' => ['required', 'uuid'],
+            // A project may repeat: while an old deployment's container still
+            // runs (finalization deferred), its old and new deployment are both
+            // checked. Only the active deployment's item counts.
+            $items.'.*.project_id' => ['required', 'uuid'],
+            $items.'.*.deployment_id' => ['required', 'uuid', 'distinct:ignore_case'],
             $items.'.*.checked_at' => ['required', 'date'],
             $items.'.*.outcome' => ['required', 'string', Rule::enum(UptimeProbeOutcome::class)],
             $items.'.*.status_code' => ['present', 'nullable', 'integer:strict', 'between:'.UptimePolicy::MIN_STATUS_CODE.','.UptimePolicy::MAX_STATUS_CODE],

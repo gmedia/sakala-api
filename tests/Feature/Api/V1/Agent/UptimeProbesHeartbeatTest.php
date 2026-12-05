@@ -181,12 +181,43 @@ test('a malformed probe list is dropped and logged, and the rest of the heartbea
     'negative count' => [[], ['probes' => -1]],
 ]);
 
-test('two checks of one project in a round drop the list', function (): void {
+test('an old and a new deployment of one project are both accepted, and only the active one counts', function (): void {
+    Log::spy();
+    $node = idleSleepNode();
+    [$project, $active] = idleSleepProject($node, deploymentOverrides: ['sequence' => 2]);
+    // The previous deployment's container still runs while finalization is deferred.
+    $previous = Deployment::factory()->for($project)->create([
+        'agent_node_id' => $node->id,
+        'status' => DeploymentStatus::Succeeded,
+        'sequence' => 1,
+        'finalization_deferred' => true,
+    ]);
+
+    foreach (range(1, 3) as $round) {
+        sendUptimeProbes($node, [
+            uptimeProbe($project, $previous, 'down'),
+            uptimeProbe($project, $active, 'up'),
+        ])->assertOk();
+        $this->travel(1)->minutes();
+    }
+
+    expect(uptimeState($project))
+        ->status->toBe(UptimeStatus::Up)
+        ->deployment_id->toBe($active->id)
+        ->consecutive_failures->toBe(0)
+        ->and(ProjectUptimeIncident::query()->count())->toBe(0);
+    Log::shouldNotHaveReceived('warning', ['uptime.probes_dropped', Mockery::any()]);
+});
+
+test('two checks of one deployment in a round drop the list', function (): void {
     Log::spy();
     $node = idleSleepNode();
     [$project, $deployment] = idleSleepProject($node);
 
-    sendUptimeProbes($node, [uptimeProbe($project, $deployment, 'down'), uptimeProbe($project, $deployment, 'down', ['project_id' => strtoupper($project->id)])])->assertOk();
+    sendUptimeProbes($node, [
+        uptimeProbe($project, $deployment, 'down'),
+        uptimeProbe($project, $deployment, 'down', ['deployment_id' => strtoupper($deployment->id)]),
+    ])->assertOk();
 
     expect(ProjectUptimeState::query()->count())->toBe(0);
     Log::shouldHaveReceived('warning')->with('uptime.probes_dropped', Mockery::any())->once();
