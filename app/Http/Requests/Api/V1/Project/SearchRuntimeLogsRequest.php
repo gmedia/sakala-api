@@ -11,6 +11,7 @@ use App\Models\ProjectProcess;
 use App\Services\Deployment\RuntimeLogPolicy;
 use Carbon\CarbonImmutable;
 use Closure;
+use DateTimeImmutable;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Pagination\Cursor;
 use Illuminate\Validation\Rule;
@@ -26,6 +27,14 @@ final class SearchRuntimeLogsRequest extends FormRequest
     private const CURSOR_TIME_KEY = 'recorded_at';
 
     private const CURSOR_ID_KEY = 'id';
+
+    /**
+     * How the cursor carries `recorded_at`: Carbon's string form, which
+     * Laravel's cursor paginator writes. Only this exact form is accepted;
+     * relative times such as `+1 day` or `@1700000000` would reach
+     * PostgreSQL and fail there.
+     */
+    private const CURSOR_TIME_FORMAT = 'Y-m-d H:i:s';
 
     /** The direction flag Laravel's cursor carries next to the keyset. */
     private const CURSOR_DIRECTION_KEY = '_pointsToNextItems';
@@ -61,7 +70,7 @@ final class SearchRuntimeLogsRequest extends FormRequest
             // `meta.next_cursor` of the previous page, with the same filters.
             'cursor' => ['sometimes', 'string', function (string $attribute, mixed $value, Closure $fail): void {
                 if (! self::isSearchCursor($value)) {
-                    $fail('Cursor tidak valid. Mulai lagi dari halaman pertama.');
+                    $fail(RuntimeLogPolicy::INVALID_CURSOR_MESSAGE);
                 }
             }],
         ];
@@ -105,8 +114,16 @@ final class SearchRuntimeLogsRequest extends FormRequest
 
         return array_keys($parameters) === [self::CURSOR_TIME_KEY, self::CURSOR_ID_KEY]
             && is_string($recordedAt)
-            && date_create_immutable($recordedAt) !== false
+            && self::isCursorTime($recordedAt)
             && is_int($parameters[self::CURSOR_ID_KEY]);
+    }
+
+    /** Whether `$value` is a real time written exactly in CURSOR_TIME_FORMAT. */
+    private static function isCursorTime(string $value): bool
+    {
+        $time = DateTimeImmutable::createFromFormat('!'.self::CURSOR_TIME_FORMAT, $value);
+
+        return $time !== false && $time->format(self::CURSOR_TIME_FORMAT) === $value;
     }
 
     public function toData(): SearchRuntimeLogsData

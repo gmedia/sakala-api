@@ -296,6 +296,12 @@ test('a cursor that is not one the endpoint handed out answers 422 on cursor', f
     'no id' => [['recorded_at' => '2026-12-05 08:00:00', '_pointsToNextItems' => true]],
     'no time' => [['id' => 5, '_pointsToNextItems' => true]],
     'time not a date' => [['recorded_at' => 'kemarin sore', 'id' => 5, '_pointsToNextItems' => true]],
+    // PHP reads these as times, PostgreSQL does not: only the exact cursor format passes.
+    'relative time' => [['recorded_at' => '+1 day', 'id' => 5, '_pointsToNextItems' => true]],
+    'unix timestamp' => [['recorded_at' => '@1700000000', 'id' => 5, '_pointsToNextItems' => true]],
+    'time of day only' => [['recorded_at' => 'noon', 'id' => 5, '_pointsToNextItems' => true]],
+    'ISO 8601 with a zone' => [['recorded_at' => '2026-12-05T08:00:00Z', 'id' => 5, '_pointsToNextItems' => true]],
+    'impossible date' => [['recorded_at' => '2026-02-30 08:00:00', 'id' => 5, '_pointsToNextItems' => true]],
     'id not an integer' => [['recorded_at' => '2026-12-05 08:00:00', 'id' => '5 OR 1=1', '_pointsToNextItems' => true]],
     'another column' => [['recorded_at' => '2026-12-05 08:00:00', 'id' => 5, 'message' => 'x', '_pointsToNextItems' => true]],
     'no direction' => [['recorded_at' => '2026-12-05 08:00:00', 'id' => 5]],
@@ -333,6 +339,28 @@ test('a cancelled search query answers LOG_SEARCH_TOO_BROAD', function (): void 
             'suggested_window_hours' => 24,
         ]);
 });
+
+test('a date-time the database cannot read answers 422 on cursor, not 500', function (string $sqlstate): void {
+    ['owner' => $owner, 'project' => $project] = runtimeSearchProject();
+    // What PostgreSQL raises for an unreadable date-time, on any driver.
+    DB::connection()->beforeExecuting(function (string $sql, array $bindings) use ($sqlstate): void {
+        if (str_contains($sql, 'from "deployment_logs"') && str_contains($sql, '"runtime"')) {
+            throw new QueryException(DB::getName(), $sql, $bindings, new class($sqlstate) extends PDOException
+            {
+                public function __construct(string $sqlstate)
+                {
+                    parent::__construct('invalid input syntax for type timestamp with time zone');
+                    $this->code = $sqlstate;
+                }
+            });
+        }
+    });
+
+    $this->actingAs($owner)
+        ->getJson(runtimeSearchUrl($project))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['cursor']);
+})->with(['invalid_datetime_format' => '22007', 'datetime_field_overflow' => '22008']);
 
 test('PostgreSQL cancels a search past the statement timeout and the API answers LOG_SEARCH_TOO_BROAD', function (): void {
     if (DB::getDriverName() !== 'pgsql') {

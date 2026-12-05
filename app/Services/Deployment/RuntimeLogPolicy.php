@@ -53,6 +53,9 @@ final class RuntimeLogPolicy
     /** The longest search term, in characters. */
     public const MAX_QUERY_LENGTH = 200;
 
+    /** The answer to a search cursor the endpoint did not hand out. */
+    public const INVALID_CURSOR_MESSAGE = 'Cursor tidak valid. Mulai lagi dari halaman pertama.';
+
     /** Daily usage rows are kept one day longer than the lines they count. */
     public const USAGE_DAYS_KEPT_AFTER_RETENTION = 1;
 

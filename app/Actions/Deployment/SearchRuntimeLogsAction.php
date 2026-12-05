@@ -16,6 +16,7 @@ use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Searches one project's runtime lines in a time window, newest first, with
@@ -26,6 +27,13 @@ use Illuminate\Support\Facades\DB;
  */
 final class SearchRuntimeLogsAction
 {
+    /**
+     * SQLSTATEs of a date-time PostgreSQL cannot read (`invalid_datetime_format`,
+     * `datetime_field_overflow`). The request already checks the cursor's
+     * time; this only keeps a value that slips past from becoming a 500.
+     */
+    private const INVALID_DATETIME_SQLSTATES = ['22007', '22008'];
+
     /** LIKE escape character; `%`, `_`, and itself are escaped with it. */
     private const LIKE_ESCAPE = '\\';
 
@@ -58,6 +66,12 @@ final class SearchRuntimeLogsAction
         } catch (QueryException $exception) {
             if ($exception->getCode() === LogSearchTooBroadException::QUERY_CANCELED_SQLSTATE) {
                 throw new LogSearchTooBroadException($exception);
+            }
+
+            if (in_array($exception->getCode(), self::INVALID_DATETIME_SQLSTATES, true)) {
+                throw ValidationException::withMessages([
+                    'cursor' => [RuntimeLogPolicy::INVALID_CURSOR_MESSAGE],
+                ]);
             }
 
             throw $exception;
