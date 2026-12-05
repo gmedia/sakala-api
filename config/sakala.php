@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Actions\Edge\EvaluateEdgeHealthAction;
 use App\Services\Bucket\BucketQuotaPolicy;
 use App\Services\CustomDomain\CustomDomainPolicy;
+use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Schedule\SchedulePolicy;
 use App\Support\Domains\ProjectDomainGenerator;
@@ -73,6 +74,9 @@ return [
         // GET to a participant's application, so they stay rare.
         'assignment_recheck' => (int) env('SAKALA_ASSIGNMENT_RECHECK_RATE_LIMIT', 1),
         'assignment_recheck_round' => (int) env('SAKALA_ASSIGNMENT_RECHECK_ROUND_RATE_LIMIT', 1),
+        // Per minute per user: searching a project's runtime logs. Each search
+        // scans up to 7 days of one project's lines.
+        'log_search' => (int) env('SAKALA_LOG_SEARCH_RATE_LIMIT', 30),
     ],
 
     // Current versions of the published documents, stored per user on acceptance.
@@ -376,6 +380,21 @@ return [
         // install unchanged; hosted uses `learn-checks` with a worker on
         // `--queue=default,learn-checks`, so email always goes first.
         'check_queue' => env('SAKALA_LEARN_CHECK_QUEUE', 'default'),
+    ],
+
+    // Runtime log search: what a project's running containers printed in the
+    // last days, searchable per project. Off by default, so an installation
+    // changes nothing until an operator turns it on: the endpoint answers 404,
+    // retention and log budgets stay as before, and DeployProject carries no
+    // `log_bounds.runtime_max_bytes_per_day`. Production stays off until the
+    // privacy notice that covers it is in force.
+    'runtime_log_search' => [
+        'enabled' => (bool) env('SAKALA_RUNTIME_LOG_SEARCH_ENABLED', false),
+        // Runtime bytes one project may store per UTC day. Lines over it are
+        // acknowledged and dropped; build logs keep their own budget.
+        'daily_bytes' => env('SAKALA_RUNTIME_LOG_DAILY_BYTES', RuntimeLogPolicy::DEFAULT_DAILY_BYTES),
+        // How long one search may run before it answers LOG_SEARCH_TOO_BROAD.
+        'timeout_ms' => env('SAKALA_LOG_SEARCH_TIMEOUT_MS', RuntimeLogPolicy::DEFAULT_SEARCH_TIMEOUT_MS),
     ],
 
     'workspaces' => [

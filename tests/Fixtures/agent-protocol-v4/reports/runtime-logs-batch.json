@@ -1,0 +1,25 @@
+{
+  "logs": [
+    {
+      "stream": "stdout",
+      "message": "[runtime] Listening on http://0.0.0.0:3000",
+      "recorded_at": "2026-12-05T08:00:01Z"
+    },
+    {
+      "stream": "stderr",
+      "message": "[runtime] Error: connect ECONNREFUSED 10.0.0.5:5432",
+      "recorded_at": "2026-12-05T08:00:02Z"
+    },
+    {
+      "stream": "stdout",
+      "message": "[runtime] 172.18.0.2 - - \"GET / HTTP/1.1\" 200 512 \"-\" \"sakala-uptime\"",
+      "recorded_at": "2026-12-05T08:00:03Z"
+    },
+    {
+      "stream": "stdout",
+      "message": "[runtime] processed job 42",
+      "recorded_at": "2026-12-05T08:00:04Z",
+      "process": "queue"
+    }
+  ]
+}

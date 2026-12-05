@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Schedule;
 
+use App\Data\Runtime\LogBoundsData;
 use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
 use App\Enums\ProjectStatus;
@@ -20,6 +21,7 @@ use App\Models\Workspace;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Runtime\ProjectWorkloadService;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Arr;
 
 /**
  * Decides what a due run becomes and creates its RunJob command (ADR-022).
@@ -213,7 +215,8 @@ final class ScheduleRunLauncher
                 'container_port' => $deployment->container_port ?? $deployPayload['container_port'] ?? Project::DEFAULT_CONTAINER_PORT,
                 'environment' => $deployPayload['environment'] ?? [],
                 'resources' => $deployPayload['resources'] ?? [],
-                'log_bounds' => $deployPayload['log_bounds'] ?? [],
+                // A job's lines are not runtime lines: the runtime window stays on DeployProject.
+                'log_bounds' => Arr::except($deployPayload['log_bounds'] ?? [], LogBoundsData::RUNTIME_MAX_BYTES_PER_DAY),
                 ...(is_array($deployPayload['valkey'] ?? null) ? ['valkey' => $deployPayload['valkey']] : []),
             ],
             'request_context' => [

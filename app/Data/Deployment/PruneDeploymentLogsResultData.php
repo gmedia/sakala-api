@@ -15,5 +15,11 @@ final readonly class PruneDeploymentLogsResultData
         public bool $isDryRun,
         public int $retentionDays,
         public CarbonInterface $cutoffDate,
+        /** Whether runtime lines followed the rolling rule (runtime log search on). */
+        public bool $runtimeRolling = false,
+        /** Runtime lines older than the retention, deleted or eligible. */
+        public int $prunedRuntimeLogsCount = 0,
+        /** Daily runtime usage rows deleted or eligible. */
+        public int $prunedRuntimeUsageDaysCount = 0,
     ) {}
 }

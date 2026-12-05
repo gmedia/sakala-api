@@ -419,7 +419,9 @@ final class CreateDeploymentAction
                     ],
                     'resources' => $effectiveLimits->toResourcesArray(),
                     'timeouts' => $effectiveLimits->timeouts->toArray(),
-                    'log_bounds' => $effectiveLimits->log_bounds->toArray(),
+                    // `runtime_max_bytes_per_day` is an optional addition to
+                    // protocol revision 4, only while runtime log search is on.
+                    'log_bounds' => $effectiveLimits->log_bounds->toPayload(),
                     // Optional additions to protocol revision 4; absent unless
                     // set. `release_command` only goes to a node with the
                     // `release-command` capability (selected above).
