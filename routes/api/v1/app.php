@@ -34,6 +34,7 @@ use App\Http\Controllers\Api\V1\Runtime\PilotLimitsController;
 use App\Http\Controllers\Api\V1\Runtime\RegionController;
 use App\Http\Controllers\Api\V1\Schedule\ProjectScheduleController;
 use App\Http\Controllers\Api\V1\Schedule\ScheduleRunController;
+use App\Http\Controllers\Api\V1\Uptime\ProjectUptimeController;
 use App\Http\Controllers\Api\V1\Valkey\ValkeyAttachmentController;
 use App\Http\Controllers\Api\V1\Valkey\ValkeyController;
 use App\Http\Controllers\Api\V1\Workspace\WorkspaceController;
@@ -84,6 +85,10 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
         ->name('api.v1.app.projects.metrics');
     Route::get('projects/{project}/skipped-pushes', SkippedPushController::class)
         ->name('api.v1.app.projects.skipped-pushes.index');
+    // Uptime of a project's app; 404 while SAKALA_UPTIME_ALERTS_ENABLED is off.
+    Route::get('projects/{project}/uptime', ProjectUptimeController::class)
+        ->middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::UPTIME)
+        ->name('api.v1.app.projects.uptime.show');
 
     // Environment variable routes
     Route::scopeBindings()->group(function (): void {

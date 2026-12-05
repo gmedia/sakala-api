@@ -218,6 +218,43 @@ tidak ikut disimpan di `agent_nodes.metadata`, tetapi `detail_counts.metrics`
 tetap tersimpan. Hasilnya dibaca Console lewat
 [Metrik](API_CONVENTIONS.md#metrik).
 
+`metadata.workloads.probes` juga tambahan opsional di dalam revision 4, dikirim
+node ber-capability `workload-probes`: hasil satu putaran pemeriksaan uptime, satu
+item per deployment web yang dilayani node, hanya di heartbeat pertama setelah
+putaran itu. Agent membuka `GET /` aplikasi lewat container router dengan aturan
+yang sama seperti readiness deploy (status di bawah 500 berarti `up` bila salah
+satu replika menjawab begitu), User-Agent `sakala-uptime`, `Host: container:port`,
+timeout baca 5 detik. Putaran yang tidak meyakinkan tidak dikirim (`docker exec`
+gagal, tool atau router tidak ada, lock project dipegang, atau container mulai
+kurang dari 30 detik lalu). Batasnya 200 item, dan seluruh heartbeat ditolak `422`
+bila ada item yang bentuknya tidak sesuai, juga selama
+`SAKALA_UPTIME_ALERTS_ENABLED` mati:
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `project_id` | UUID, wajib | Project pemilik workload. |
+| `deployment_id` | UUID, wajib | Deployment yang diperiksa. |
+| `checked_at` | RFC 3339, wajib | Kapan pemeriksaan selesai. |
+| `outcome` | `up` atau `down`, wajib | |
+| `status_code` | integer 100 sampai 599 atau `null`, wajib ada | Status yang dijawab aplikasi; `null` bila tidak ada jawaban. |
+| `failure` | `http_5xx`, `no_connection`, `timeout`, `unresolved`, atau `null`, wajib ada | `null` tepat ketika `outcome` `up`. |
+| `duration_ms` | integer ≥ 0, wajib | Lama pemeriksaan. |
+
+`metadata.detail_counts.probes` (integer ≥ 0, opsional) menyimpan jumlah sebelum
+dipotong. Daftar ini tidak pernah disimpan di `agent_nodes.metadata`. Selama
+`SAKALA_UPTIME_ALERTS_ENABLED` mati, daftar divalidasi lalu diabaikan. Saat
+menyala, API hanya menghitung pemeriksaan untuk deployment yang menjadi
+`active_deployment_id` project-nya dan berjalan di node pelapor (aturan yang sama
+dengan `traffic` dan `metrics`), hanya selama project `active`, `runtime_status`
+`running`, dan tidak ada deployment yang sedang berjalan; project lain menjadi
+`not_monitored` dan insiden terbukanya ditutup tanpa email. Pemeriksaan yang lebih
+tua dari `SAKALA_UPTIME_STALE_AFTER_SECONDS` dari jam API diabaikan, waktu di
+depan jam API dibaca sebagai sekarang, dan pemeriksaan yang tidak lebih baru dari
+yang sudah dihitung dilewati. Putaran dengan sedikitnya 4 item yang separuhnya
+atau lebih `down` dianggap masalah node atau router, bukan aplikasi: seluruh
+putaran diabaikan dan API mencatat `uptime.platform_guard`. Aturan naik dan
+turunnya status ada di [Uptime](API_CONVENTIONS.md#uptime).
+
 `metadata.runtime` juga tambahan opsional di dalam revision 4, untuk Sakala Edge
 dan region (ADR-019). Kedua kuncinya opsional dan boleh `null`; nilai yang tidak
 sesuai menolak seluruh heartbeat `422`, seperti daftar di atas:
@@ -1295,6 +1332,10 @@ sebelum ada tag rilis; periksa ulang terhadap tag rilis. Test membandingkan key 
 tipe payload keenam command Valkey serta field `valkey` `DeployProject` dan `RunJob`
 dengan contoh agent, mereplay heartbeat Valkey, dan memetakan setiap body di
 `valkey-failures.json` ke penanganan API.
+`heartbeat/workload-probes.json` ditulis dari skema wire desain uptime
+(5 Desember 2026) sebelum sisi agent ada; ganti dengan `examples/` rilis agent
+pertama yang mengiklankan `workload-probes`. Test mereplay daftar itu dalam
+heartbeat lengkap, dengan fitur menyala maupun mati.
 
 ## Belum tersedia pada API
 
@@ -1395,3 +1436,14 @@ tidak mengirim apa pun, dan tanpa node `managed-valkey` pembuatan store dijawab
     setelah pembacaan baru, keenam command di [Perintah Valkey](#perintah-valkey-adr-023),
     dan field `valkey` di `DeployProject` dan `RunJob`. Agent tidak boleh diturunkan
     ke versi tanpa peran Valkey selama ada store di node.
+
+Tambahan untuk notifikasi uptime (opsional; selama `SAKALA_UPTIME_ALERTS_ENABLED`
+mati API memvalidasi lalu mengabaikan daftar ini):
+
+15. Iklankan capability `workload-probes` bila
+    `SAKALA_WORKLOAD_PROBE_INTERVAL_SECONDS` lebih dari 0, jalankan satu putaran
+    pemeriksaan per interval (paling banyak 4 sekaligus, selesai dalam satu
+    interval), dan kirim `metadata.workloads.probes` beserta
+    `metadata.detail_counts.probes` hanya di heartbeat pertama setelah putaran
+    baru, dengan aturan di bagian Heartbeat. Pemeriksaan tidak dihitung sebagai
+    trafik untuk tidur otomatis.

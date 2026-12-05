@@ -27,5 +27,7 @@ final readonly class ProjectAlertMailData
         public bool $previousVersionServing = false,
         /** Extra fixed text of the alert, such as when a failing custom domain is disabled (ADR-024). */
         public ?string $detail = null,
+        /** The incident of an uptime alert. */
+        public ?UptimeAlertMailData $uptime = null,
     ) {}
 }

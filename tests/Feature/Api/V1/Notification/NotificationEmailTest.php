@@ -111,10 +111,12 @@ test('email preferences default to on for failures and problems, off for success
             'project_issue' => true,
             'account_security' => true,
             'workspace' => true,
+            'project_uptime' => true,
             'email' => [
                 'deployment_success' => false,
                 'deployment_failure' => true,
                 'project_issue' => true,
+                'project_uptime' => true,
             ],
         ]]);
 
@@ -140,6 +142,7 @@ test('email preferences default to on for failures and problems, off for success
         'deployment_success' => true,
         'deployment_failure' => true,
         'project_issue' => false,
+        'project_uptime' => true,
     ]);
 });
 
@@ -467,7 +470,7 @@ test('the signed unsubscribe link turns that category email off without a sessio
         ->assertExactJson(['data' => ['category' => 'deployment_failure', 'email' => false]]);
 
     $preferences = $user->fresh()->notificationPreferences();
-    expect($preferences->email)->toBe(['deployment_success' => false, 'deployment_failure' => false, 'project_issue' => true])
+    expect($preferences->email)->toBe(['deployment_success' => false, 'deployment_failure' => false, 'project_issue' => true, 'project_uptime' => true])
         ->and($preferences->preferences['deployment_failure'])->toBeTrue();
 
     // Again: still off, still fine.
@@ -516,4 +519,18 @@ test('the unsubscribe link is rate limited per address', function (): void {
     $this->postJson($url)->assertOk();
     $this->postJson($url)->assertOk();
     $this->postJson($url)->assertTooManyRequests();
+});
+
+test('the signed unsubscribe link also turns off the uptime email, and only that one', function (): void {
+    $user = User::factory()->create();
+    $url = app(NotificationUnsubscribeLinks::class)->oneClick($user->id, NotificationCategory::ProjectUptime);
+
+    $this->postJson($url)
+        ->assertOk()
+        ->assertExactJson(['data' => ['category' => 'project_uptime', 'email' => false]]);
+
+    $preferences = $user->fresh()->notificationPreferences();
+    expect($preferences->email[NotificationCategory::ProjectUptime->value])->toBeFalse()
+        ->and($preferences->email[NotificationCategory::ProjectIssue->value])->toBeTrue()
+        ->and($preferences->preferences[NotificationCategory::ProjectUptime->value])->toBeTrue();
 });

@@ -20,7 +20,7 @@ final class NotificationUnsubscribeResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            /** @var 'deployment_success'|'deployment_failure'|'project_issue' */
+            /** @var 'deployment_success'|'deployment_failure'|'project_issue'|'project_uptime' */
             'category' => $this->resource->value,
             /** Always false: email for this category is now off. */
             'email' => false,

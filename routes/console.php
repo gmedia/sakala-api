@@ -15,6 +15,7 @@ use App\Console\Commands\MarkOfflineAgentNodesCommand;
 use App\Console\Commands\PruneClassroomInvitationsCommand;
 use App\Console\Commands\PruneDeploymentLogsCommand;
 use App\Console\Commands\PruneNotificationsCommand;
+use App\Console\Commands\PruneUptimeIncidentsCommand;
 use App\Console\Commands\PruneUsageSignalsCommand;
 use App\Console\Commands\PruneWorkspaceInvitationsCommand;
 use App\Console\Commands\PurgeDeletedProjectsCommand;
@@ -22,6 +23,7 @@ use App\Console\Commands\RollUpProjectMetricsCommand;
 use App\Console\Commands\SettleInspectionHoldsCommand;
 use App\Console\Commands\SleepIdleProjectsCommand;
 use App\Console\Commands\SweepInstitutionVerificationsCommand;
+use App\Console\Commands\UptimeSweepCommand;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -146,6 +148,21 @@ Schedule::command(PruneWorkspaceInvitationsCommand::class)
 // SAKALA_LEARN_ENABLED is on: it only deletes personal data past retention.
 Schedule::command(PruneClassroomInvitationsCommand::class)
     ->hourly()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// Projects whose node stopped sending uptime checks are no longer
+// monitored, and their open incident ends without an email. Nothing while
+// SAKALA_UPTIME_ALERTS_ENABLED is off.
+Schedule::command(UptimeSweepCommand::class)
+    ->everyMinute()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// Uptime incidents that ended past SAKALA_UPTIME_INCIDENT_RETENTION_DAYS.
+// Runs whether or not uptime alerts are on.
+Schedule::command(PruneUptimeIncidentsCommand::class)
+    ->daily()
     ->withoutOverlapping()
     ->onOneServer();
 

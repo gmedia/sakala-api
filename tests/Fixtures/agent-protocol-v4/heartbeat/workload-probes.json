@@ -1,0 +1,43 @@
+{
+  "capabilities": [
+    "docker-runtime",
+    "caddy-file-routing",
+    "workload-probes"
+  ],
+  "metadata": {
+    "detail_counts": {
+      "probes": 3
+    },
+    "workloads": {
+      "probes": [
+        {
+          "project_id": "ff66ed4a-6303-4be6-8ef4-63c28b112680",
+          "deployment_id": "4f1f21ef-730d-42d5-a46d-d965353cb993",
+          "checked_at": "2026-12-05T08:00:01Z",
+          "outcome": "up",
+          "status_code": 200,
+          "failure": null,
+          "duration_ms": 12
+        },
+        {
+          "project_id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+          "deployment_id": "0c2d6e1a-7b8f-4d3c-9a10-5e6f7a8b9c0d",
+          "checked_at": "2026-12-05T08:00:01Z",
+          "outcome": "down",
+          "status_code": 502,
+          "failure": "http_5xx",
+          "duration_ms": 37
+        },
+        {
+          "project_id": "5d0f3a92-8c41-4e7b-b2d6-91f0a3c7e815",
+          "deployment_id": "a7c1e9b3-2f64-4d58-9e0a-6b3d8f1c2e47",
+          "checked_at": "2026-12-05T08:00:02Z",
+          "outcome": "down",
+          "status_code": null,
+          "failure": "timeout",
+          "duration_ms": 5003
+        }
+      ]
+    }
+  }
+}

@@ -319,10 +319,12 @@ test('preferences default to on and update per category', function (): void {
             'project_issue' => true,
             'account_security' => true,
             'workspace' => true,
+            'project_uptime' => true,
             'email' => [
                 'deployment_success' => false,
                 'deployment_failure' => true,
                 'project_issue' => true,
+                'project_uptime' => true,
             ],
         ]]);
 

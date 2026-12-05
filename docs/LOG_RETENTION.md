@@ -432,7 +432,13 @@ Signal `rejected_limits` dan `manual_intervention` secara otomatis membuat `Audi
 
 ---
 
-## 11. Referensi Terkait
+## 11. Retensi Hasil Pemeriksaan Uptime
+
+Saat `SAKALA_UPTIME_ALERTS_ENABLED` menyala, API tidak menyimpan setiap hasil pemeriksaan uptime. Yang disimpan hanya keadaan terakhir per project (`project_uptime_states`: status, hitungan berturut-turut, alasan dan status HTTP pemeriksaan gagal terakhir) dan insidennya (`project_uptime_incidents`: kapan mulai dan berakhir, alasan, status HTTP, dan apakah email terkirim). Isi jawaban aplikasi tidak pernah disimpan atau dikirim lewat email. Insiden yang sudah berakhir dihapus `uptime:prune` setelah `SAKALA_UPTIME_INCIDENT_RETENTION_DAYS` (default 30 hari); keadaan dan insiden ikut terhapus bersama project-nya. Permintaan probe ke aplikasi memakai User-Agent `sakala-uptime`, jadi bisa muncul di log runtime aplikasi itu sendiri.
+
+---
+
+## 12. Referensi Terkait
 
 - [Arsitektur Sistem (ARCHITECTURE.md)](../ARCHITECTURE.md)
 - [Desain Database & Index Strategy (docs/DATABASE.md)](DATABASE.md)

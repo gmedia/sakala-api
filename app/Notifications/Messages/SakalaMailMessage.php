@@ -78,6 +78,12 @@ final class SakalaMailMessage extends MailMessage
         });
     }
 
+    /** For example "14.05 WIB", for a time the reader saw today. */
+    public static function wibClock(DateTimeInterface $time): string
+    {
+        return Carbon::instance($time)->setTimezone(self::TIMEZONE)->format('H.i').' WIB';
+    }
+
     /** For example "12 November 2026 pukul 14.05 WIB". */
     public static function wib(DateTimeInterface $time): string
     {

@@ -65,3 +65,13 @@ replace them from the new tag and adjust the API.
   the event; the enum test reads its `command`. The Edge table is the
   `sakala-edge` example (`docs/EDGE.md`, "Custom domain"); tests compare the
   API's table with its shape and field types.
+
+- `heartbeat/workload-probes.json` — uptime checks (design
+  `DESIGN_LOG_UPTIME_2026-12-05`, section 3.4 c), **written from the design's
+  wire schema before the agent side exists**; replace it byte for byte from
+  `examples/` of the first sakala-agent release with the `workload-probes`
+  capability. It carries only the capability, `metadata.workloads.probes`, and
+  `metadata.detail_counts.probes`; tests merge them into a full heartbeat. One
+  item per web deployment: `up` with its status, `down` with `http_5xx` and its
+  status, and `down` with `timeout` and no status (`failure` is null exactly
+  when `outcome` is `up`).

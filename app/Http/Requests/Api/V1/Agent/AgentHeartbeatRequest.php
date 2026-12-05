@@ -9,10 +9,13 @@ use App\Data\Agent\BucketSizesData;
 use App\Data\Agent\CrashedWorkloadsData;
 use App\Data\Agent\DatabaseSizesData;
 use App\Data\Agent\WorkloadMetricsData;
+use App\Data\Agent\WorkloadProbesData;
 use App\Data\Agent\WorkloadReplicasData;
 use App\Data\Agent\WorkloadTrafficData;
 use App\Data\Valkey\ValkeyUsageData;
 use App\Enums\AgentNodeStatus;
+use App\Enums\UptimeFailureReason;
+use App\Enums\UptimeProbeOutcome;
 use App\Enums\ValkeyMode;
 use App\Models\AgentNode;
 use App\Models\ManagedBucket;
@@ -24,6 +27,7 @@ use App\Rules\EdgeAddress;
 use App\Rules\NetworkHost;
 use App\Rules\ObjectStorageEndpoint;
 use App\Rules\RegionSlug;
+use App\Services\Uptime\UptimePolicy;
 use App\Support\Runtime\RuntimeFeatures;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
@@ -48,6 +52,9 @@ final class AgentHeartbeatRequest extends FormRequest
 
     /** Key of the metric samples under `metadata.workloads`. */
     public const METRICS_KEY = 'metrics';
+
+    /** Key of the uptime checks under `metadata.workloads`. */
+    public const PROBES_KEY = 'probes';
 
     /**
      * `cpu_percent` is a percent of one core, so 100 per core: this allows
@@ -144,6 +151,8 @@ final class AgentHeartbeatRequest extends FormRequest
             'metadata.detail_counts.replicas' => ['sometimes', 'integer', 'min:0'],
             // Additive within protocol revision 4, sent with `metrics`.
             'metadata.detail_counts.'.self::METRICS_KEY => ['sometimes', 'integer', 'min:0'],
+            // Additive within protocol revision 4, sent with `probes`.
+            'metadata.detail_counts.'.self::PROBES_KEY => ['sometimes', 'integer', 'min:0'],
             // Additive within protocol revision 4, sent with `databases`.
             'metadata.detail_counts.'.self::DATABASES_KEY => ['sometimes', 'integer', 'min:0'],
             // Additive within protocol revision 4, sent with `buckets`.
@@ -222,6 +231,8 @@ final class AgentHeartbeatRequest extends FormRequest
             // Additive within protocol revision 4 (ADR-022): only on worker
             // containers, whose samples are not project metrics.
             'metadata.workloads.'.self::METRICS_KEY.'.*.process' => ['sometimes', 'nullable', 'string', 'max:'.ProjectProcess::MAX_NAME_LENGTH, 'regex:'.ProjectProcess::NAME_PATTERN],
+
+            ...$this->probeRules(),
 
             // Optional and additive within protocol revision 4: where the node
             // is (SAKALA_AGENT_REGION) and where Sakala Edge reaches its
@@ -328,6 +339,7 @@ final class AgentHeartbeatRequest extends FormRequest
             databaseSizes: $this->databaseSizes(),
             bucketSizes: $this->bucketSizes(),
             valkeyUsage: $this->valkeyUsage(),
+            workloadProbes: $this->workloadProbes(),
         );
     }
 
@@ -339,7 +351,8 @@ final class AgentHeartbeatRequest extends FormRequest
      * MAX_METRIC_ITEMS of them in agent_nodes.metadata would rewrite them on
      * every heartbeat for no reader. The database sizes go to `databases`,
      * the bucket usage to `buckets`, and the Valkey readings to `valkeys` the
-     * same way.
+     * same way. The uptime checks go to project_uptime_states, whether or not
+     * uptime alerts are on.
      *
      * @return array<string, mixed>
      */
@@ -348,12 +361,58 @@ final class AgentHeartbeatRequest extends FormRequest
         $metadata = (array) $this->input('metadata', []);
 
         if (is_array($metadata['workloads'] ?? null)) {
-            unset($metadata['workloads'][self::METRICS_KEY]);
+            unset($metadata['workloads'][self::METRICS_KEY], $metadata['workloads'][self::PROBES_KEY]);
         }
 
         unset($metadata[self::DATABASES_KEY], $metadata[self::BUCKETS_KEY], $metadata[self::VALKEYS_KEY]);
 
         return $metadata;
+    }
+
+    /**
+     * Optional and additive within protocol revision 4, from nodes with the
+     * `workload-probes` capability: one uptime check per web deployment, in
+     * the first heartbeat after a round. Strict like the metric samples, and
+     * validated also while uptime alerts are off; `failure` is null exactly
+     * when the outcome is `up`.
+     *
+     * @return array<string, mixed>
+     */
+    private function probeRules(): array
+    {
+        $items = 'metadata.workloads.'.self::PROBES_KEY;
+
+        return [
+            $items => ['sometimes', 'array', 'max:'.UptimePolicy::MAX_PROBE_ITEMS],
+            $items.'.*' => ['required', 'array'],
+            $items.'.*.project_id' => ['required', 'uuid'],
+            $items.'.*.deployment_id' => ['required', 'uuid'],
+            $items.'.*.checked_at' => ['required', 'date'],
+            $items.'.*.outcome' => ['required', 'string', Rule::enum(UptimeProbeOutcome::class)],
+            $items.'.*.status_code' => ['present', 'nullable', 'integer', 'between:'.UptimePolicy::MIN_STATUS_CODE.','.UptimePolicy::MAX_STATUS_CODE],
+            $items.'.*.failure' => [
+                'present',
+                'nullable',
+                'string',
+                Rule::enum(UptimeFailureReason::class),
+                'required_if:'.$items.'.*.outcome,'.UptimeProbeOutcome::Down->value,
+                'prohibited_if:'.$items.'.*.outcome,'.UptimeProbeOutcome::Up->value,
+            ],
+            $items.'.*.duration_ms' => ['required', 'integer', 'min:0'],
+        ];
+    }
+
+    /** The uptime checks, only while uptime alerts are on. */
+    private function workloadProbes(): ?WorkloadProbesData
+    {
+        if (! UptimePolicy::enabled()) {
+            return null;
+        }
+
+        /** @var list<array{project_id: string, deployment_id: string, checked_at: string, outcome: string, status_code: int|null, failure: string|null, duration_ms: int}>|null $items */
+        $items = $this->validated('metadata.workloads.'.self::PROBES_KEY);
+
+        return $items === null ? null : WorkloadProbesData::fromReport($items);
     }
 
     private function databaseSizes(): ?DatabaseSizesData

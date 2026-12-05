@@ -37,7 +37,7 @@ final class NotificationUnsubscribeController extends Controller
      *
      * @scramble-return NotificationUnsubscribeResource
      */
-    #[QueryParameter('category', 'The category whose email to turn off.', required: true, type: "'deployment_success'|'deployment_failure'|'project_issue'")]
+    #[QueryParameter('category', 'The category whose email to turn off.', required: true, type: "'deployment_success'|'deployment_failure'|'project_issue'|'project_uptime'")]
     #[QueryParameter('user', 'The account the link was sent to.', required: true, type: 'int')]
     #[QueryParameter('signature', 'HMAC of the link. Forward the query string unchanged: order and encoding are signed.', required: true, type: 'string')]
     #[OpenApiResponse(403, 'The signature does not match the link.', type: 'array{message: string}')]
