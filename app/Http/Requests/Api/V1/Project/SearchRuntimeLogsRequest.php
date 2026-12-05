@@ -10,7 +10,9 @@ use App\Enums\LogStream;
 use App\Models\ProjectProcess;
 use App\Services\Deployment\RuntimeLogPolicy;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Pagination\Cursor;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
@@ -20,6 +22,14 @@ use Illuminate\Validation\Validator;
  */
 final class SearchRuntimeLogsRequest extends FormRequest
 {
+    /** Keyset columns of the cursor, in the order SearchRuntimeLogsAction sorts by. */
+    private const CURSOR_TIME_KEY = 'recorded_at';
+
+    private const CURSOR_ID_KEY = 'id';
+
+    /** The direction flag Laravel's cursor carries next to the keyset. */
+    private const CURSOR_DIRECTION_KEY = '_pointsToNextItems';
+
     public function authorize(): bool
     {
         return $this->user()->can('view', $this->route('project'));
@@ -49,7 +59,11 @@ final class SearchRuntimeLogsRequest extends FormRequest
             // Defaults to 100.
             'per_page' => ['sometimes', 'integer', 'between:1,'.RuntimeLogPolicy::MAX_PER_PAGE],
             // `meta.next_cursor` of the previous page, with the same filters.
-            'cursor' => ['sometimes', 'string'],
+            'cursor' => ['sometimes', 'string', function (string $attribute, mixed $value, Closure $fail): void {
+                if (! self::isSearchCursor($value)) {
+                    $fail('Cursor tidak valid. Mulai lagi dari halaman pertama.');
+                }
+            }],
         ];
     }
 
@@ -70,6 +84,29 @@ final class SearchRuntimeLogsRequest extends FormRequest
                 }
             },
         ];
+    }
+
+    /**
+     * Whether a cursor is one this endpoint hands out: the keyset of the last
+     * line (`recorded_at` as a date-time string, `id` as an integer). Anything
+     * else would fail inside the query, so it is refused here.
+     */
+    private static function isSearchCursor(mixed $value): bool
+    {
+        $cursor = is_string($value) ? Cursor::fromEncoded($value) : null;
+
+        if ($cursor === null) {
+            return false;
+        }
+
+        $parameters = $cursor->toArray();
+        unset($parameters[self::CURSOR_DIRECTION_KEY]);
+        $recordedAt = $parameters[self::CURSOR_TIME_KEY] ?? null;
+
+        return array_keys($parameters) === [self::CURSOR_TIME_KEY, self::CURSOR_ID_KEY]
+            && is_string($recordedAt)
+            && date_create_immutable($recordedAt) !== false
+            && is_int($parameters[self::CURSOR_ID_KEY]);
     }
 
     public function toData(): SearchRuntimeLogsData

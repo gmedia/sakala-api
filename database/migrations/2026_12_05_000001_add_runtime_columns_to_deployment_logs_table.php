@@ -20,6 +20,10 @@ use Illuminate\Support\Facades\Schema;
  * up after 5 seconds of waiting for the lock. The two partial indexes are
  * built CONCURRENTLY on PostgreSQL so ingest keeps writing meanwhile, which
  * cannot happen inside a transaction: hence `$withinTransaction = false`.
+ *
+ * Safe to run again after an interrupted run: the column step commits on its
+ * own, so a rerun skips columns that exist, and an index that a killed or
+ * cancelled CONCURRENTLY build left INVALID is dropped and built again.
  */
 return new class extends Migration
 {
@@ -37,17 +41,18 @@ return new class extends Migration
             $this->limitLockWaits();
 
             Schema::table('deployment_logs', function (Blueprint $table): void {
-                $table->uuid('project_id')->nullable();
-                $table->boolean('runtime')->default(false);
+                if (! Schema::hasColumn('deployment_logs', 'project_id')) {
+                    $table->uuid('project_id')->nullable();
+                }
+
+                if (! Schema::hasColumn('deployment_logs', 'runtime')) {
+                    $table->boolean('runtime')->default(false);
+                }
             });
         });
 
-        $concurrently = $this->concurrently();
-
-        DB::statement("CREATE INDEX {$concurrently} IF NOT EXISTS ".self::SEARCH_INDEX
-            .' ON deployment_logs (project_id, recorded_at DESC, id DESC) WHERE runtime');
-        DB::statement("CREATE INDEX {$concurrently} IF NOT EXISTS ".self::RECORDED_INDEX
-            .' ON deployment_logs (recorded_at) WHERE runtime');
+        $this->createIndex(self::SEARCH_INDEX, '(project_id, recorded_at DESC, id DESC) WHERE runtime');
+        $this->createIndex(self::RECORDED_INDEX, '(recorded_at) WHERE runtime');
     }
 
     public function down(): void
@@ -64,6 +69,36 @@ return new class extends Migration
                 $table->dropColumn(['project_id', 'runtime']);
             });
         });
+    }
+
+    /**
+     * Build a partial index on deployment_logs once. On PostgreSQL a valid
+     * index is kept, an INVALID one (left by an interrupted CONCURRENTLY
+     * build) is dropped first, and the build does not block writes.
+     */
+    private function createIndex(string $name, string $definition): void
+    {
+        if (DB::getDriverName() !== 'pgsql') {
+            DB::statement("CREATE INDEX IF NOT EXISTS {$name} ON deployment_logs {$definition}");
+
+            return;
+        }
+
+        $valid = DB::scalar(
+            'SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+             WHERE c.relname = ? AND c.relnamespace = current_schema()::regnamespace',
+            [$name],
+        );
+
+        if ($valid === true) {
+            return;
+        }
+
+        if ($valid === false) {
+            DB::statement("DROP INDEX CONCURRENTLY IF EXISTS {$name}");
+        }
+
+        DB::statement("CREATE INDEX CONCURRENTLY {$name} ON deployment_logs {$definition}");
     }
 
     /** Only PostgreSQL builds an index without blocking writes; SQLite (tests) has no such keyword. */

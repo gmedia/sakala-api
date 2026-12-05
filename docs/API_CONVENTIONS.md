@@ -495,7 +495,7 @@ Response:
 }
 ```
 
-Baris diurutkan dari yang terbaru. `deployment_sequence` adalah nomor deployment di riwayat project, dan `sequence` posisi baris di log deployment itu (untuk tautan `#L{sequence}`). `meta.today` menunjukkan budget hari UTC ini: `dropped_lines` adalah baris yang diterima tetapi dibuang.
+Baris diurutkan dari yang terbaru. `deployment_sequence` adalah nomor deployment di riwayat project, dan `sequence` posisi baris di log deployment itu (untuk tautan `#L{sequence}`). `meta.today` menunjukkan budget hari UTC ini: `dropped_lines` adalah baris yang diterima tetapi dibuang. Angka ini perkiraan, karena retry batch yang barisnya dibuang menghitungnya lagi (baris yang dibuang tidak disimpan, jadi tidak dikenali sebagai duplikat).
 
 Query berjalan di dalam transaksi dengan `SET LOCAL statement_timeout` (`SAKALA_LOG_SEARCH_TIMEOUT_MS`, default 5000) dan dibatasi project serta rentang waktu (index `deployment_logs_runtime_search_idx`). Bila timeout tercapai (SQLSTATE `57014`), API menjawab `422 LOG_SEARCH_TOO_BROAD` dengan `suggested_window_hours: 24`; error ini tidak dilaporkan sebagai kegagalan.
 

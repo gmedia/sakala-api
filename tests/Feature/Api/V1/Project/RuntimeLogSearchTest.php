@@ -283,6 +283,33 @@ test('the cursor walks older pages on recorded_at desc, id desc, also within one
     expect($seen)->toBe($expected);
 });
 
+test('a cursor that is not one the endpoint handed out answers 422 on cursor', function (array $payload): void {
+    ['owner' => $owner, 'project' => $project, 'deployment' => $deployment] = runtimeSearchProject();
+    runtimeSearchLine($deployment, 'line');
+    $cursor = rtrim(strtr(base64_encode(json_encode($payload, JSON_THROW_ON_ERROR)), '+/', '-_'), '=');
+
+    $this->actingAs($owner)
+        ->getJson(runtimeSearchUrl($project, ['cursor' => $cursor]))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['cursor']);
+})->with([
+    'no id' => [['recorded_at' => '2026-12-05 08:00:00', '_pointsToNextItems' => true]],
+    'no time' => [['id' => 5, '_pointsToNextItems' => true]],
+    'time not a date' => [['recorded_at' => 'kemarin sore', 'id' => 5, '_pointsToNextItems' => true]],
+    'id not an integer' => [['recorded_at' => '2026-12-05 08:00:00', 'id' => '5 OR 1=1', '_pointsToNextItems' => true]],
+    'another column' => [['recorded_at' => '2026-12-05 08:00:00', 'id' => 5, 'message' => 'x', '_pointsToNextItems' => true]],
+    'no direction' => [['recorded_at' => '2026-12-05 08:00:00', 'id' => 5]],
+]);
+
+test('a cursor that is not base64 JSON answers 422 on cursor', function (): void {
+    ['owner' => $owner, 'project' => $project] = runtimeSearchProject();
+
+    $this->actingAs($owner)
+        ->getJson(runtimeSearchUrl($project, ['cursor' => '!!not-a-cursor!!']))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['cursor']);
+});
+
 // ─── Errors ──────────────────────────────────────────────────────────────────
 
 test('a cancelled search query answers LOG_SEARCH_TOO_BROAD', function (): void {
