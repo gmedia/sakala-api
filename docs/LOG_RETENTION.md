@@ -43,6 +43,17 @@ Selama fase Pilot MVP, durasi retensi log diatur sebagai berikut:
   - `cancelled`
 - **Proteksi Deployment Aktif**: Deployment yang masih berstatus aktif (`queued`, `cloning`, `analyzing`, `building`, `deploying`, `routing`, `health_checking`) **tidak akan dipangkas**, terlepas dari usianya, guna menjamin integritas observabilitas runtime yang sedang berjalan.
 
+### 3.1. Log runtime saat pencarian log runtime menyala
+
+Deployment yang sedang live juga berstatus `succeeded` sejak deploy selesai, jadi aturan terminal di atas menghapus seluruh log-nya, termasuk log runtime yang baru ditulis kemarin, tepat 7 hari setelah deploy. Saat `SAKALA_RUNTIME_LOG_SEARCH_ENABLED=true`, baris runtime mengikuti aturannya sendiri:
+
+- Baris runtime adalah baris dari `DeployProject` yang pesannya diawali `[runtime] ` dan `process`-nya bukan `job` (output container yang sedang berjalan, dikirim follower agent). Kolom `deployment_logs.runtime` dan `project_id` diisi saat ingest, baik flag menyala maupun mati.
+- **Retensi bergulir per baris**: setiap baris runtime dihapus begitu `recorded_at`-nya lebih tua dari retensi (`SAKALA_LOG_RETENTION_DAYS`, default 7 hari), apa pun status deployment-nya.
+- Aturan terminal mendapat syarat `AND NOT runtime`: log build, release, dan job tetap ikut aturan terminal, baris runtime tidak.
+- Baris pemakaian harian `project_runtime_log_days` yang lebih tua dari retensi ditambah satu hari ikut dihapus.
+
+Saat flag mati, retensi persis seperti sebelumnya: aturan terminal menghapus semua baris, runtime atau bukan, dan tidak ada aturan bergulir.
+
 ---
 
 ## 4. Batasan Akses (Access Boundaries)
@@ -78,6 +89,7 @@ Batasan hak akses terhadap log dan event ditegakkan secara ketat pada layer Poli
 
 1. **Anggota Workspace (Pengguna Console)**: owner, member, dan viewer workspace pemilik project. Akses hilang begitu keanggotaannya berakhir.
    - Mengakses log melalui endpoint `GET /api/v1/app/projects/{project}/deployments/{deployment}/logs` dan `GET /api/v1/app/projects/{project}/deployments/{deployment}/events`.
+   - Saat pencarian log runtime menyala, juga mencari log runtime seluruh deployment project lewat `GET /api/v1/app/projects/{project}/runtime-logs` (viewer termasuk). Baris permintaan probe uptime (`sakala-uptime`) disembunyikan kecuali `include_probes=1`.
    - Menggunakan autentikasi session cookie Sanctum SPA.
    - Hak akses divalidasi oleh `ProjectPolicy@view`. Akses terhadap project milik pengguna lain ditolak dengan respons `403 Forbidden`.
    - Dapat menerima stream log real-time melalui private channel Reverb `deployment.{deployment_id}`.
@@ -109,6 +121,7 @@ Untuk menjaga stabilitas performa control plane, payload log dibatasi oleh konfi
 2. **Batas Ukuran Batch (`max_batch_lines`)**: Maksimum **500 baris** per HTTP request report.
 3. **Batas Request Body (`max_request_bytes`)**: Maksimum **1 MB** (1.048.576 byte) per payload HTTP request, ditegakkan oleh middleware `LimitAgentReportPayload`. Request yang melampaui batas ini ditolak dengan `413 Payload Too Large`.
 4. **Batas Anggaran Kumulatif (`max_total_bytes`)**: Budget akumulasi log maksimum sebesar **10 MB** (10.485.760 byte) per command (`AgentCommand`), bukan per deployment. Penghitungan dilakukan secara atomic pada counter `reported_log_bytes` di tabel `agent_commands`; beberapa command dalam deployment yang sama memiliki budget masing-masing. Jika budget command habis, pelaporan log baru ditolak dengan `422 Unprocessable Entity`.
+5. **Budget harian log runtime (`SAKALA_RUNTIME_LOG_DAILY_BYTES`)**: hanya saat pencarian log runtime menyala. Baris runtime tidak lagi memakai budget command di atas, melainkan budget per project per hari UTC, default **4 MB** (4.194.304 byte), dicatat di `project_runtime_log_days`. Baris yang melewati budget **diterima lalu dibuang**: response tetap `200` dengan `accepted_count` sama dengan jumlah item, tanpa field baru di acknowledgement, dan baris runtime tidak pernah mendapat `422` karena budget (agent mengunci reporter-nya untuk selamanya setelah `422`). Sekali per project per hari, API menyimpan satu baris `system` runtime: "[sakala] Log runtime proyek ini mencapai batas 4 MB hari ini. Baris berikutnya tidak disimpan sampai 07.00 WIB." Setelah satu baris tidak muat, semua baris runtime berikutnya pada hari itu dibuang. Log build tetap memakai budget command dan `422`-nya.
 
 ---
 
@@ -256,6 +269,7 @@ php artisan pilot:prune-logs --days=7 --batch=500
 - Melakukan penghapusan secara bertahap (*chunked batches*) untuk mencegah *table lock escalation* pada PostgreSQL.
 - Scheduler menjalankan command sekali sehari dengan `withoutOverlapping()` dan `onOneServer()`.
 - Cleanup aman untuk diulang. Jika proses terhenti setelah sebagian batch terhapus, proses berikutnya hanya menghapus record eligible yang tersisa.
+- Saat pencarian log runtime menyala: baris terminal yang dihapus hanya yang `NOT runtime`; baris runtime yang `recorded_at`-nya sebelum cutoff dihapus bertahap lewat index `deployment_logs_runtime_recorded_idx`; baris `project_runtime_log_days` yang lebih tua dari cutoff dikurangi satu hari dihapus. Tabel output mendapat dua baris tambahan (`Runtime Logs`, `Runtime Usage Days`) hanya saat flag menyala.
 - Mengembalikan ringkasan data DTO `PruneDeploymentLogsResultData`.
 
 ### 8.2. Prosedur SQL Manual untuk Infrastructure / DB Operator

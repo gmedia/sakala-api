@@ -7,6 +7,7 @@ namespace App\Http\Resources\Api\V1\Runtime;
 use App\Data\Runtime\PilotQuotaLimitsData;
 use App\Models\ManagedValkey;
 use App\Services\CustomDomain\CustomDomainPolicy;
+use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Schedule\SchedulePolicy;
 use App\Support\Runtime\RuntimeFeatures;
 use Illuminate\Http\Request;
@@ -75,6 +76,7 @@ final class PilotLimitsResource extends JsonResource
     public function toArray(Request $request): array
     {
         $limits = $this->resource->limits;
+        $runtimeLogs = app(RuntimeLogPolicy::class);
 
         return [
             /** The workspace these quotas and maximums belong to. */
@@ -296,6 +298,20 @@ final class PilotLimitsResource extends JsonResource
                 'enabled' => RuntimeFeatures::learnEnabled(),
                 'max_classrooms' => $this->maxClassrooms,
                 'current_classrooms_count' => $this->currentClassroomsCount,
+            ],
+            /**
+             * Runtime log search on this installation. `enabled` follows `SAKALA_RUNTIME_LOG_SEARCH_ENABLED`; while it
+             * is false `projects/{project}/runtime-logs` answers 404 and the Console hides the Log tab.
+             * `retention_days` is how long runtime lines are kept, `daily_bytes` how many runtime bytes one project may
+             * store per UTC day (lines over it are dropped), and `max_window_days` the widest window one search covers.
+             *
+             * @var array{enabled: bool, retention_days: int, daily_bytes: int, max_window_days: int}
+             */
+            'runtime_log_search' => [
+                'enabled' => RuntimeFeatures::runtimeLogSearchEnabled(),
+                'retention_days' => $runtimeLogs->retentionDays(),
+                'daily_bytes' => $runtimeLogs->dailyBytes(),
+                'max_window_days' => RuntimeLogPolicy::MAX_WINDOW_DAYS,
             ],
         ];
     }

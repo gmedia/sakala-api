@@ -6,6 +6,7 @@ use App\Support\Scramble\BuildRateLimitExceptionToResponseExtension;
 use App\Support\Scramble\DeploymentEventPropertyTypeExtension;
 use App\Support\Scramble\DeploymentPropertyTypeExtension;
 use App\Support\Scramble\GithubUnavailableExceptionToResponseExtension;
+use App\Support\Scramble\LogSearchTooBroadExceptionToResponseExtension;
 use App\Support\Scramble\ManagedResourceRuleExceptionToResponseExtension;
 use App\Support\Scramble\MergeSameStatusResponsesExtension;
 use App\Support\Scramble\ProjectWakeConflictExceptionToResponseExtension;
@@ -170,6 +171,7 @@ return [
         ManagedResourceRuleExceptionToResponseExtension::class,
         RollbackAndRestartConflictExceptionToResponseExtension::class,
         ScheduleExceptionToResponseExtension::class,
+        LogSearchTooBroadExceptionToResponseExtension::class,
         MergeSameStatusResponsesExtension::class,
     ],
 

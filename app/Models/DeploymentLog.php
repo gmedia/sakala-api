@@ -16,9 +16,12 @@ use Illuminate\Support\Carbon;
  * @property LogStream $stream
  * @property string|null $process The worker name or `job` the line came from (ADR-022); null for build, release, and web lines.
  * @property Carbon $recorded_at
+ * @property string|null $project_id The deployment's project, for runtime log search; null on lines stored before it.
+ * @property bool $runtime Whether the line is what a running container printed (RuntimeLogPolicy::isRuntimeLine()).
  */
 #[Fillable([
     'deployment_id',
+    'project_id',
     'agent_command_id',
     'sequence',
     'stream',
@@ -27,6 +30,7 @@ use Illuminate\Support\Carbon;
     'recorded_at',
     'idempotency_key',
     'payload_hash',
+    'runtime',
 ])]
 
 class DeploymentLog extends Model
@@ -55,6 +59,7 @@ class DeploymentLog extends Model
             'sequence' => 'integer',
             'stream' => LogStream::class,
             'recorded_at' => 'datetime',
+            'runtime' => 'boolean',
         ];
     }
 }

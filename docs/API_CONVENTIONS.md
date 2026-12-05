@@ -29,7 +29,7 @@ Endpoint machine agent berada di `/api/agent/v1` dan memakai `Authorization: Bea
 - `POST /commands/{command}/events` menerima payload event tunggal yang kompatibel dengan agent saat ini, atau batch `{ "events": [...] }`.
 - `POST /commands/{command}/logs` menerima payload log tunggal yang kompatibel dengan agent saat ini, atau batch `{ "logs": [...] }`.
 
-Batch dibatasi oleh `pilot_limits.log_bounds`. `max_request_bytes` membatasi ukuran body setiap request dan ditolak dengan `413`; `max_line_length` dihitung dalam byte; `max_total_bytes` adalah budget kumulatif log untuk satu command. Field protocol yang tidak valid atau budget command yang habis ditolak dengan `422`. Server menetapkan `sequence` secara monotonik per deployment dan tidak menyediakan endpoint update/delete untuk record append-only ini.
+Batch dibatasi oleh `pilot_limits.log_bounds`. `max_request_bytes` membatasi ukuran body setiap request dan ditolak dengan `413`; `max_line_length` dihitung dalam byte; `max_total_bytes` adalah budget kumulatif log untuk satu command. Field protocol yang tidak valid atau budget command yang habis ditolak dengan `422`. Saat pencarian log runtime menyala, baris runtime memakai budget harian project, bukan budget command, dan baris di atas budget itu diterima lalu dibuang tanpa `422`; lihat [Log Runtime](#log-runtime). Server menetapkan `sequence` secara monotonik per deployment dan tidak menyediakan endpoint update/delete untuk record append-only ini.
 
 Header `Idempotency-Key` bersifat opsional. Tanpa header, setiap request dianggap report baru dan append-only. Bila dikirim, key berlaku untuk command, jenis report, dan index item dalam batch. Retry dengan key dan payload logical yang sama mengembalikan range sequence yang sama dan menandai item sebagai duplicate; penggunaan key yang sama untuk payload logical berbeda menghasilkan `409`. Payload logical untuk idempotency dihitung sebelum redaction, sedangkan payload yang disimpan selalu diredaksi. Replay identik dengan key tetap dapat mengembalikan acknowledgement setelah command terminal; report baru pada command terminal tetap menghasilkan `409`.
 
@@ -97,6 +97,7 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `AVATAR_STORAGE_UNAVAILABLE` | `503` | Foto profil tidak bisa disimpan karena penyimpanan tidak tersedia. | - |
 | `EMAIL_DELIVERY_UNAVAILABLE` | `503` | Endpoint yang tugasnya mengirim email dipanggil saat pengiriman email mati. Lihat [Autentikasi](AUTHENTICATION.md#pengiriman-email). | - |
 | `REPOSITORY_ACCESS_REVOKED` | `409` | Deploy project GitHub App saat orang yang menjadi sandaran aksesnya tidak lagi punya akses ke repository atau sudah keluar dari tim. Lihat [Akses GitHub untuk project tim](#akses-github-untuk-project-tim). | - |
+| `LOG_SEARCH_TOO_BROAD` | `422` | Pencarian log runtime berjalan lebih lama dari `SAKALA_LOG_SEARCH_TIMEOUT_MS` dan dihentikan. Persempit rentang waktu atau pakai `q` yang lebih khas. Lihat [Log Runtime](#log-runtime). | `suggested_window_hours` (integer, 24) |
 | `invalid_reset_token` | `422` | Token reset kata sandi salah atau kedaluwarsa, atau emailnya tidak dikenal. | - |
 | `email_not_verified` | `403` | Login dengan kata sandi benar, tetapi email belum diverifikasi. Lihat [Autentikasi](AUTHENTICATION.md). | - |
 | `LEGAL_ACCEPTANCE_REQUIRED` | `403` | Membuat proyek, membuat bucket atau Valkey, inspeksi ulang, deploy, rollback, atau restart sebelum menyetujui versi terbaru. Lihat [Persetujuan Dokumen](AUTHENTICATION.md#persetujuan-dokumen). | - |
@@ -434,6 +435,73 @@ Klien yang tidak mengirim `order` tetap menerima urutan lama. Endpoint ini memak
 Broadcast `deployment.log.created` membawa `sequence` untuk urutan semua event realtime deployment, dan `log_sequence` yang sama dengan `sequence` di endpoint ini. Pakai `log_sequence` untuk membuang baris yang sudah diambil.
 
 Setiap baris, di endpoint maupun broadcast, membawa `process`: nama worker untuk output container worker, `job` untuk output run jadwal (yang disimpan di log deployment live), dan `null` untuk baris deployment sendiri.
+
+## Log Runtime
+
+Log runtime adalah output container yang sedang berjalan: baris yang dikirim follower log agent di bawah command `DeployProject`, dengan pesan berawalan `[runtime] ` dan `process` selain `job` (awalan itu kontrak wire, lihat [Agent API](AGENT_API.md)). Setiap baris log menyimpan `project_id` dan `runtime` sejak migrasi ini, baik fitur menyala maupun mati; baris lama tidak diisi ulang, jadi tidak pernah muncul di pencarian.
+
+Fitur ini dikendalikan `SAKALA_RUNTIME_LOG_SEARCH_ENABLED` (default mati). Saat mati, endpoint di bawah menjawab `404`, budget dan retensi log persis seperti sebelumnya, dan `DeployProject` tidak membawa `log_bounds.runtime_max_bytes_per_day`. `pilot-limits.runtime_log_search` (`enabled`, `retention_days`, `daily_bytes`, `max_window_days`) selalu ada.
+
+### Budget harian
+
+Saat menyala, baris runtime dihitung terhadap budget project per hari UTC (`SAKALA_RUNTIME_LOG_DAILY_BYTES`, default 4 MB), bukan `reported_log_bytes` atau `process_log_bytes` command:
+
+- Baris yang melewati budget diterima tetapi tidak disimpan. Response tetap `200` dengan `accepted_count` sama dengan jumlah item; `first_sequence` dan `last_sequence` diambil dari baris yang disimpan, atau dari `sequence` terakhir deployment itu bila tidak ada yang disimpan. Acknowledgement tidak mendapat field baru, dan baris runtime tidak pernah ditolak `422` karena budget.
+- Begitu satu baris tidak muat, semua baris runtime project itu sampai akhir hari UTC (07.00 WIB) dibuang, dan sekali saja API menyimpan baris `system` runtime: "[sakala] Log runtime proyek ini mencapai batas 4 MB hari ini. Baris berikutnya tidak disimpan sampai 07.00 WIB."
+- Log build, perintah rilis, dan job tetap memakai budget command dan `422`-nya.
+- Pemakaian dicatat di `project_runtime_log_days` (lihat [Database](DATABASE.md)).
+
+`DeployProject.log_bounds.runtime_max_bytes_per_day` membawa budget yang sama ke agent, supaya agent dengan capability `runtime-log-window` memberi follower-nya reporter sendiri tanpa batas seumur command. `RunJob` tidak membawanya.
+
+### Pencarian
+
+`GET /api/v1/app/projects/{project}/runtime-logs` (owner, member, dan viewer workspace, serta admin; selain itu `403`). Limiter `log-search`: `SAKALA_LOG_SEARCH_RATE_LIMIT` (default 30) per menit per user; lewat dari itu `429` dengan `Retry-After`.
+
+| Query | Nilai | Default | Keterangan |
+| --- | --- | --- | --- |
+| `q` | string, di-trim, sampai 200 karakter | - | Substring tanpa membedakan huruf besar kecil. `%`, `_`, dan `\` dibaca apa adanya. Kosong sama dengan tidak dikirim: semua baris. |
+| `since` | ISO 8601 | `until` dikurangi 24 jam | Dimajukan ke batas retensi (sekarang dikurangi `retention_days`) bila lebih tua. Nilai efektifnya kembali di `meta.window.since`. |
+| `until` | ISO 8601, setelah `since` | sekarang | Rentang setelah `since` dimajukan paling lama `max_window_days` (7); lebih dari itu `422` pada `since`. |
+| `process` | `web` atau nama worker | semua | `web` berarti baris tanpa `process`. Nilai yang tidak sesuai pola nama proses `422`. |
+| `stream` | `stdout`, `stderr`, `system` | semua | |
+| `deployment_id` | uuid | semua | Deployment project lain menghasilkan daftar kosong. |
+| `include_probes` | boolean | `false` | Saat `false`, baris yang memuat `sakala-uptime` (User-Agent probe uptime) tidak ikut. |
+| `per_page` | 1 sampai 200 | 100 | |
+| `cursor` | string | - | Dari `meta.next_cursor`, dengan filter yang sama. Keyset pada `recorded_at desc, id desc`. |
+
+Response:
+
+```json
+{
+  "data": [
+    {
+      "id": 812345,
+      "deployment_id": "0193a9c2-5d1e-7a40-9c11-2f6a8b3e4d51",
+      "deployment_sequence": 12,
+      "sequence": 4410,
+      "stream": "stderr",
+      "process": null,
+      "message": "[runtime] Error: connect ECONNREFUSED 10.0.0.5:5432",
+      "recorded_at": "2026-12-05T08:00:02.000000Z"
+    }
+  ],
+  "meta": {
+    "per_page": 100,
+    "next_cursor": null,
+    "window": { "since": "2026-12-04T08:10:00.000000Z", "until": "2026-12-05T08:10:00.000000Z" },
+    "retention_days": 7,
+    "today": { "day": "2026-12-05", "limit_bytes": 4194304, "used_bytes": 120394, "dropped_lines": 0 }
+  }
+}
+```
+
+Baris diurutkan dari yang terbaru. `deployment_sequence` adalah nomor deployment di riwayat project, dan `sequence` posisi baris di log deployment itu (untuk tautan `#L{sequence}`). `meta.today` menunjukkan budget hari UTC ini: `dropped_lines` adalah baris yang diterima tetapi dibuang.
+
+Query berjalan di dalam transaksi dengan `SET LOCAL statement_timeout` (`SAKALA_LOG_SEARCH_TIMEOUT_MS`, default 5000) dan dibatasi project serta rentang waktu (index `deployment_logs_runtime_search_idx`). Bila timeout tercapai (SQLSTATE `57014`), API menjawab `422 LOG_SEARCH_TOO_BROAD` dengan `suggested_window_hours: 24`; error ini tidak dilaporkan sebagai kegagalan.
+
+### Retensi log runtime
+
+Saat menyala, baris runtime disimpan bergulir selama retensi log (`SAKALA_LOG_RETENTION_DAYS`, default 7 hari) dihitung dari `recorded_at`, juga untuk deployment yang masih live, dan aturan deployment terminal tidak lagi menghapusnya. Lihat [Pilot Log Retention Policy](LOG_RETENTION.md#31-log-runtime-saat-pencarian-log-runtime-menyala).
 
 ## Membatalkan Deployment
 
