@@ -86,6 +86,16 @@ final class RecordWorkloadProbesAction
             ->get()
             ->keyBy('id');
 
+        // Only projects whose active deployment this node serves; their
+        // state rows are the only ones this heartbeat may lock.
+        $projects = $projects
+            ->filter(fn (Project $project): bool => $deployments->has((string) $project->active_deployment_id))
+            ->values();
+
+        if ($projects->isEmpty()) {
+            return;
+        }
+
         $deploying = Deployment::query()
             ->whereIn('project_id', $projects->pluck('id')->all())
             ->active()
@@ -101,11 +111,8 @@ final class RecordWorkloadProbesAction
             ->keyBy('project_id');
 
         foreach ($projects as $project) {
+            /** @var Deployment $deployment */
             $deployment = $deployments->get((string) $project->active_deployment_id);
-
-            if ($deployment === null) {
-                continue;
-            }
 
             $probes = array_values(array_filter(
                 $byProject[mb_strtolower($project->id)] ?? [],

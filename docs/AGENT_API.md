@@ -226,19 +226,25 @@ yang sama seperti readiness deploy (status di bawah 500 berarti `up` bila salah
 satu replika menjawab begitu), User-Agent `sakala-uptime`, `Host: container:port`,
 timeout baca 5 detik. Putaran yang tidak meyakinkan tidak dikirim (`docker exec`
 gagal, tool atau router tidak ada, lock project dipegang, atau container mulai
-kurang dari 30 detik lalu). Batasnya 200 item, dan seluruh heartbeat ditolak `422`
-bila ada item yang bentuknya tidak sesuai, juga selama
-`SAKALA_UPTIME_ALERTS_ENABLED` mati:
+kurang dari 30 detik lalu). Batasnya 200 item, dan
+validasinya ketat, juga selama `SAKALA_UPTIME_ALERTS_ENABLED` mati. Berbeda dari
+daftar lain, daftar yang salah bentuk tidak membuat heartbeat ditolak: daftar itu
+(item dengan kunci lain, `project_id` ganda, integer yang dikirim sebagai string,
+lebih dari 200 item) beserta `detail_counts.probes`, juga `detail_counts.probes`
+yang salah, dibuang dari heartbeat itu saja dan dicatat `uptime.probes_dropped`
+dengan ID node dan jumlah error. Bagian heartbeat lainnya tetap diterima, supaya
+trafik, crash, dan metrik semua project di node itu tidak ikut hilang. Setiap item
+punya tepat kunci berikut:
 
 | Field | Tipe | Keterangan |
 | --- | --- | --- |
-| `project_id` | UUID, wajib | Project pemilik workload. |
+| `project_id` | UUID, wajib, unik dalam daftar | Project pemilik workload. |
 | `deployment_id` | UUID, wajib | Deployment yang diperiksa. |
 | `checked_at` | RFC 3339, wajib | Kapan pemeriksaan selesai. |
 | `outcome` | `up` atau `down`, wajib | |
-| `status_code` | integer 100 sampai 599 atau `null`, wajib ada | Status yang dijawab aplikasi; `null` bila tidak ada jawaban. |
+| `status_code` | integer JSON 100 sampai 599 atau `null`, wajib ada | Status yang dijawab aplikasi; `null` bila tidak ada jawaban. |
 | `failure` | `http_5xx`, `no_connection`, `timeout`, `unresolved`, atau `null`, wajib ada | `null` tepat ketika `outcome` `up`. |
-| `duration_ms` | integer ≥ 0, wajib | Lama pemeriksaan. |
+| `duration_ms` | integer JSON ≥ 0, wajib | Lama pemeriksaan. |
 
 `metadata.detail_counts.probes` (integer ≥ 0, opsional) menyimpan jumlah sebelum
 dipotong. Daftar ini tidak pernah disimpan di `agent_nodes.metadata`. Selama
@@ -248,7 +254,8 @@ menyala, API hanya menghitung pemeriksaan untuk deployment yang menjadi
 dengan `traffic` dan `metrics`), hanya selama project `active`, `runtime_status`
 `running`, dan tidak ada deployment yang sedang berjalan; project lain menjadi
 `not_monitored` dan insiden terbukanya ditutup tanpa email. Pemeriksaan yang lebih
-tua dari `SAKALA_UPTIME_STALE_AFTER_SECONDS` dari jam API diabaikan, waktu di
+tua dari `SAKALA_UPTIME_STALE_AFTER_SECONDS` dari jam API diabaikan (batas itu
+paling sedikit 300 detik, 2,5 kali interval agent terbesar, 120 detik), waktu di
 depan jam API dibaca sebagai sekarang, dan pemeriksaan yang tidak lebih baru dari
 yang sudah dihitung dilewati. Putaran dengan sedikitnya 4 item yang separuhnya
 atau lebih `down` dianggap masalah node atau router, bukan aplikasi: seluruh
@@ -1332,10 +1339,12 @@ sebelum ada tag rilis; periksa ulang terhadap tag rilis. Test membandingkan key 
 tipe payload keenam command Valkey serta field `valkey` `DeployProject` dan `RunJob`
 dengan contoh agent, mereplay heartbeat Valkey, dan memetakan setiap body di
 `valkey-failures.json` ke penanganan API.
-`heartbeat/workload-probes.json` ditulis dari skema wire desain uptime
-(5 Desember 2026) sebelum sisi agent ada; ganti dengan `examples/` rilis agent
-pertama yang mengiklankan `workload-probes`. Test mereplay daftar itu dalam
-heartbeat lengkap, dengan fitur menyala maupun mati.
+`heartbeat/workload-probes.json` adalah heartbeat `docker-ready.json` dengan
+probe dari `examples/heartbeat/workload-probes.json` sakala-agent branch
+`feat/workload-probes` (`d536a0d`), sebelum ada tag rilis; periksa ulang terhadap
+tag rilis. Tiga dari empat probe-nya `down`, jadi putaran itu kena penjaga
+platform: test memakainya untuk bentuk wire dan penjaga, bukan untuk transisi
+status.
 
 ## Belum tersedia pada API
 

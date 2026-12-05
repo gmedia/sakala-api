@@ -66,12 +66,10 @@ replace them from the new tag and adjust the API.
   `sakala-edge` example (`docs/EDGE.md`, "Custom domain"); tests compare the
   API's table with its shape and field types.
 
-- `heartbeat/workload-probes.json` — uptime checks (design
-  `DESIGN_LOG_UPTIME_2026-12-05`, section 3.4 c), **written from the design's
-  wire schema before the agent side exists**; replace it byte for byte from
-  `examples/` of the first sakala-agent release with the `workload-probes`
-  capability. It carries only the capability, `metadata.workloads.probes`, and
-  `metadata.detail_counts.probes`; tests merge them into a full heartbeat. One
-  item per web deployment: `up` with its status, `down` with `http_5xx` and its
-  status, and `down` with `timeout` and no status (`failure` is null exactly
-  when `outcome` is `up`).
+- `heartbeat/workload-probes.json` — uptime checks: the full `docker-ready.json`
+  heartbeat with the `capabilities`, `metadata.workloads.probes`, and
+  `metadata.detail_counts.probes` of `examples/heartbeat/workload-probes.json`
+  from **sakala-agent branch `feat/workload-probes` at `d536a0d`**, before a
+  tagged release; **re-check them against the release tag**. Three of its four
+  checks are down, so the round trips the platform guard: tests use it for the
+  wire shape and the guard, never as a positive state-machine fixture.

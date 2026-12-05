@@ -18,6 +18,7 @@ use App\Models\ProjectUptimeState;
 use App\Notifications\Messages\SakalaMailMessage;
 use App\Services\Notification\UserNotifier;
 use Carbon\CarbonImmutable;
+use Closure;
 
 /**
  * The three moves of the uptime state machine that open or close an
@@ -84,12 +85,7 @@ final class UptimeTransitions
                 ),
             ),
             $deployment->requester,
-            static function () use ($incident): void {
-                ProjectUptimeIncident::query()
-                    ->whereKey($incident->id)
-                    ->whereNull('notified_at')
-                    ->update(['notified_at' => CarbonImmutable::now()]);
-            },
+            $this->markSent($incident, 'notified_at'),
         );
     }
 
@@ -126,8 +122,6 @@ final class UptimeTransitions
         );
 
         if ($incident->notified_at !== null) {
-            $incident->recovery_notified_at = CarbonImmutable::now();
-
             $this->notifier->emailProject($project, new ProjectAlertMailData(
                 alert: ProjectAlert::AppRecovered,
                 projectId: $project->id,
@@ -141,7 +135,7 @@ final class UptimeTransitions
                     statusCode: $incident->status_code,
                     recoveredAt: $at,
                 ),
-            ), $deployment->requester);
+            ), $deployment->requester, $this->markSent($incident, 'recovery_notified_at'));
         }
 
         $incident->save();
@@ -169,6 +163,23 @@ final class UptimeTransitions
             'failing_since' => null,
             'open_incident_id' => null,
         ]);
+    }
+
+    /**
+     * After the commit, when the email went to at least one recipient:
+     * record when, once.
+     *
+     * @param  'notified_at'|'recovery_notified_at'  $column
+     * @return Closure(): void
+     */
+    private function markSent(ProjectUptimeIncident $incident, string $column): Closure
+    {
+        return static function () use ($incident, $column): void {
+            ProjectUptimeIncident::query()
+                ->whereKey($incident->id)
+                ->whereNull($column)
+                ->update([$column => CarbonImmutable::now()]);
+        };
     }
 
     private function openIncident(ProjectUptimeState $state): ?ProjectUptimeIncident

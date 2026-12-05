@@ -14,15 +14,20 @@ use App\Enums\WorkspaceRole;
 use App\Models\AgentNode;
 use App\Models\Deployment;
 use App\Models\Project;
+use App\Models\ProjectAlertMailWindow;
 use App\Models\ProjectUptimeIncident;
 use App\Models\ProjectUptimeState;
 use App\Models\User;
 use App\Notifications\Project\ProjectAlertMailNotification;
 use App\Notifications\UserAlertNotification;
+use App\Services\Uptime\UptimePolicy;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -113,47 +118,93 @@ function uptimeBells(Project $project, string $title): int
 
 // ─── Validation ──────────────────────────────────────────────────────────────
 
-test('the probe fixture is accepted and never stored in the node metadata', function (bool $enabled): void {
+test('the agent example heartbeat is accepted as sent, never stored in node metadata, and its 3-of-4-down round trips the guard', function (bool $enabled): void {
     config(['sakala.uptime.enabled' => $enabled]);
-    $node = idleSleepNode();
+    Log::spy();
     $fixture = agentHeartbeatFixture('workload-probes');
-    $payload = heartbeatPayload(['capabilities' => $fixture['capabilities']]);
-    $payload['metadata']['workloads']['probes'] = $fixture['metadata']['workloads']['probes'];
-    $payload['metadata']['detail_counts']['probes'] = $fixture['metadata']['detail_counts']['probes'];
+    $this->travelTo(CarbonImmutable::parse($fixture['sent_at']));
+    $node = idleSleepNode();
+
+    test()->withHeaders(idleSleepHeaders($node))->postJson('/api/agent/v1/heartbeat', $fixture)->assertOk();
+
+    // The list is never stored; its count is, like `detail_counts.metrics`.
+    expect($node->fresh()->metadata['workloads'])->not->toHaveKey('probes')
+        ->and($node->fresh()->metadata['detail_counts']['probes'])->toBe(4)
+        ->and($node->fresh()->capabilities)->toContain('workload-probes')
+        ->and(ProjectUptimeState::query()->count())->toBe(0);
+    Log::shouldNotHaveReceived('warning', ['uptime.probes_dropped', Mockery::any()]);
+
+    if ($enabled) {
+        Log::shouldHaveReceived('warning')->with('uptime.platform_guard', Mockery::on(fn (array $context): bool => $context['probes'] === 4 && $context['down'] === 3))->once();
+    } else {
+        Log::shouldNotHaveReceived('warning', ['uptime.platform_guard', Mockery::any()]);
+    }
+})->with(['on' => true, 'off' => false]);
+
+test('a malformed probe list is dropped and logged, and the rest of the heartbeat is accepted', function (array $probeOverride, array $countOverride): void {
+    Log::spy();
+    $node = idleSleepNode();
+    [$project, $deployment] = idleSleepProject($node);
+    $payload = uptimePayload([uptimeProbe($project, $deployment, 'down', $probeOverride)]);
+    $payload['metadata']['detail_counts'] = [...$payload['metadata']['detail_counts'], ...$countOverride];
+    // The rest of the heartbeat still counts: the traffic report moves the project's last request.
+    $payload['metadata']['workloads']['traffic'] = [[
+        'project_id' => $project->id,
+        'deployment_id' => $deployment->id,
+        'last_request_at' => now()->subSeconds(5)->toIso8601ZuluString(),
+    ]];
+    $payload['metadata']['detail_counts']['traffic'] = 1;
 
     test()->withHeaders(idleSleepHeaders($node))->postJson('/api/agent/v1/heartbeat', $payload)->assertOk();
 
-    expect($node->fresh()->metadata['workloads'])->not->toHaveKey('probes')
-        ->and($node->fresh()->capabilities)->toContain('workload-probes');
-})->with(['on' => true, 'off' => false]);
-
-test('malformed probes reject the heartbeat, also while uptime alerts are off', function (array $override, string $field): void {
-    config(['sakala.uptime.enabled' => false]);
-    $node = idleSleepNode();
-    [$project, $deployment] = idleSleepProject($node);
-
-    sendUptimeProbes($node, [uptimeProbe($project, $deployment, 'up', $override)])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors(["metadata.workloads.probes.0.{$field}"]);
+    expect(ProjectUptimeState::query()->count())->toBe(0)
+        ->and($node->fresh()->metadata['workloads'])->not->toHaveKey('probes')
+        ->and($node->fresh()->metadata['detail_counts'])->not->toHaveKey('probes')
+        ->and($project->fresh()->last_request_at?->toIso8601ZuluString())->toBe(now()->subSeconds(5)->toIso8601ZuluString());
+    Log::shouldHaveReceived('warning')->with('uptime.probes_dropped', Mockery::on(
+        fn (array $context): bool => $context['agent_node_id'] === $node->id && $context['errors'] >= 1,
+    ))->once();
 })->with([
-    'unknown outcome' => [['outcome' => 'flaky'], 'outcome'],
-    'up with a failure' => [['failure' => 'timeout'], 'failure'],
-    'down without a failure' => [['outcome' => 'down', 'failure' => null], 'failure'],
-    'unknown failure' => [['outcome' => 'down', 'failure' => 'dns'], 'failure'],
-    'status over 599' => [['status_code' => 600], 'status_code'],
-    'status under 100' => [['status_code' => 99], 'status_code'],
-    'negative duration' => [['duration_ms' => -1], 'duration_ms'],
-    'not a uuid' => [['project_id' => 'abc'], 'project_id'],
-    'not a time' => [['checked_at' => 'yesterday-ish'], 'checked_at'],
+    'unknown outcome' => [['outcome' => 'flaky'], []],
+    'up with a failure' => [['outcome' => 'up', 'status_code' => 200, 'failure' => 'timeout'], []],
+    'down without a failure' => [['failure' => null], []],
+    'unknown failure' => [['failure' => 'dns'], []],
+    'status over 599' => [['status_code' => 600], []],
+    'status under 100' => [['status_code' => 99], []],
+    'status as a string' => [['status_code' => '502'], []],
+    'duration as a string' => [['duration_ms' => '15'], []],
+    'negative duration' => [['duration_ms' => -1], []],
+    'not a uuid' => [['project_id' => 'abc'], []],
+    'not a time' => [['checked_at' => 'yesterday-ish'], []],
+    'an extra key' => [['replica' => 0], []],
+    'count as a string' => [[], ['probes' => '1']],
+    'negative count' => [[], ['probes' => -1]],
 ]);
 
-test('more than 200 probes reject the heartbeat', function (): void {
+test('two checks of one project in a round drop the list', function (): void {
+    Log::spy();
     $node = idleSleepNode();
     [$project, $deployment] = idleSleepProject($node);
 
-    sendUptimeProbes($node, array_fill(0, 201, uptimeProbe($project, $deployment)))
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors(['metadata.workloads.probes']);
+    sendUptimeProbes($node, [uptimeProbe($project, $deployment, 'down'), uptimeProbe($project, $deployment, 'down', ['project_id' => strtoupper($project->id)])])->assertOk();
+
+    expect(ProjectUptimeState::query()->count())->toBe(0);
+    Log::shouldHaveReceived('warning')->with('uptime.probes_dropped', Mockery::any())->once();
+});
+
+test('more than 200 probes drop the list, not the heartbeat', function (): void {
+    Log::spy();
+    $node = idleSleepNode();
+    [$project, $deployment] = idleSleepProject($node);
+    $probes = [];
+    foreach (range(1, 201) as $index) {
+        $probes[] = uptimeProbe($project, $deployment, 'up', ['project_id' => (string) Str::uuid()]);
+    }
+
+    sendUptimeProbes($node, $probes)->assertOk();
+
+    Log::shouldHaveReceived('warning')->with('uptime.probes_dropped', Mockery::any())->once();
+    expect($node->fresh()->metadata['workloads'])->not->toHaveKey('probes');
 });
 
 test('while uptime alerts are off, valid probes change nothing', function (): void {
@@ -425,4 +476,59 @@ test('in the steady state last_checked_at is written at most every 5 minutes', f
 
     uptimeRounds($node, $project, $deployment, ['up']);
     expect(uptimeState($project)->last_checked_at->diffInSeconds($written, true))->toBeGreaterThanOrEqual(300);
+});
+
+test('only state rows of projects this node serves are locked', function (): void {
+    $node = idleSleepNode();
+    $other = idleSleepNode(['agent_id' => 'other-node', 'token_hash' => hash_hmac('sha256', 'other-token', (string) config('app.key'))]);
+    [$served, $servedDeployment] = idleSleepProject($node);
+    [$elsewhere, $elsewhereDeployment] = idleSleepProject($other);
+    ProjectUptimeState::factory()->for($elsewhere)->create();
+    $locked = [];
+    DB::listen(function (QueryExecuted $query) use (&$locked): void {
+        if (str_contains($query->sql, 'project_uptime_states') && str_contains(strtolower($query->sql), 'for update')) {
+            $locked = [...$locked, ...$query->bindings];
+        }
+    });
+
+    sendUptimeProbes($node, [
+        uptimeProbe($served, $servedDeployment, 'up'),
+        uptimeProbe($elsewhere, $elsewhereDeployment, 'up'),
+    ])->assertOk();
+
+    expect($locked)->not->toContain($elsewhere->id);
+    if (DB::getDriverName() === 'pgsql') {
+        expect($locked)->toContain($served->id);
+    }
+});
+
+test('the recovery is only recorded as emailed when the coalescer let the email go', function (): void {
+    $node = idleSleepNode();
+    [$project, $deployment] = idleSleepProject($node);
+    // A recovery email of this project went out a minute ago: the next one is held back.
+    ProjectAlertMailWindow::query()->create([
+        'user_id' => $project->user_id,
+        'project_id' => $project->id,
+        'alert' => ProjectAlert::AppRecovered->value,
+        'suppressed_count' => 0,
+        'last_sent_at' => now()->subMinute(),
+    ]);
+
+    uptimeRounds($node, $project, $deployment, ['down', 'down', 'down', 'up', 'up']);
+
+    expect(ProjectUptimeIncident::query()->sole())
+        ->notified_at->not->toBeNull()
+        ->recovery_notified_at->toBeNull()
+        ->ended_reason->toBe(UptimeIncidentEndReason::Recovered)
+        ->and(uptimeMails($project, ProjectAlert::AppRecovered))->toBe([]);
+});
+
+test('a stale limit below 2.5 probe intervals of the slowest agent is raised to it', function (): void {
+    expect(UptimePolicy::MIN_STALE_AFTER_SECONDS)->toBe((int) (UptimePolicy::STALE_INTERVALS * UptimePolicy::AGENT_MAX_PROBE_INTERVAL_SECONDS));
+
+    config(['sakala.uptime.stale_after_seconds' => 60]);
+    expect(app(UptimePolicy::class)->staleAfterSeconds())->toBe(300);
+
+    config(['sakala.uptime.stale_after_seconds' => 900]);
+    expect(app(UptimePolicy::class)->staleAfterSeconds())->toBe(900);
 });

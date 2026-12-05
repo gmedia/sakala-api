@@ -395,7 +395,10 @@ return [
         // Ended incidents are kept this many days (uptime:prune).
         'incident_retention_days' => env('SAKALA_UPTIME_INCIDENT_RETENTION_DAYS', UptimePolicy::DEFAULT_INCIDENT_RETENTION_DAYS),
         // A project without a check for this long is no longer monitored
-        // (uptime:sweep), and its open incident ends without an email.
+        // (uptime:sweep), and its open incident ends without an email. Keep
+        // it at least 2.5 times the agents' probe interval; values below
+        // UptimePolicy::MIN_STALE_AFTER_SECONDS (300, 2.5 x the agent's
+        // 120-second maximum) are raised to it.
         'stale_after_seconds' => env('SAKALA_UPTIME_STALE_AFTER_SECONDS', UptimePolicy::DEFAULT_STALE_AFTER_SECONDS),
     ],
 

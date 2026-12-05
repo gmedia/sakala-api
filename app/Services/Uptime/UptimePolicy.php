@@ -25,6 +25,21 @@ final class UptimePolicy
     /** Seconds without a check before a project is no longer monitored. */
     public const DEFAULT_STALE_AFTER_SECONDS = 300;
 
+    /** The longest probe interval the agent accepts (`SAKALA_WORKLOAD_PROBE_INTERVAL_SECONDS`). */
+    public const AGENT_MAX_PROBE_INTERVAL_SECONDS = 120;
+
+    /**
+     * The stale limit must cover at least this many probe intervals, so one
+     * late or skipped round does not stop monitoring.
+     */
+    public const STALE_INTERVALS = 2.5;
+
+    /**
+     * The lowest stale limit honoured: STALE_INTERVALS × AGENT_MAX_PROBE_INTERVAL_SECONDS.
+     * A smaller SAKALA_UPTIME_STALE_AFTER_SECONDS is raised to this.
+     */
+    public const MIN_STALE_AFTER_SECONDS = 300;
+
     /** The capability a node advertises when it sends `metadata.workloads.probes`. */
     public const CAPABILITY = 'workload-probes';
 
@@ -98,9 +113,10 @@ final class UptimePolicy
         return self::positiveOr('sakala.uptime.incident_retention_days', self::DEFAULT_INCIDENT_RETENTION_DAYS);
     }
 
+    /** At least MIN_STALE_AFTER_SECONDS, whatever is configured. */
     public function staleAfterSeconds(): int
     {
-        return self::positiveOr('sakala.uptime.stale_after_seconds', self::DEFAULT_STALE_AFTER_SECONDS);
+        return max(self::MIN_STALE_AFTER_SECONDS, self::positiveOr('sakala.uptime.stale_after_seconds', self::DEFAULT_STALE_AFTER_SECONDS));
     }
 
     /**

@@ -31,6 +31,8 @@ use App\Services\Uptime\UptimePolicy;
 use App\Support\Runtime\RuntimeFeatures;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 final class AgentHeartbeatRequest extends FormRequest
@@ -55,6 +57,9 @@ final class AgentHeartbeatRequest extends FormRequest
 
     /** Key of the uptime checks under `metadata.workloads`. */
     public const PROBES_KEY = 'probes';
+
+    /** The fields of one uptime check, and no others. */
+    public const PROBE_ITEM_KEYS = ['project_id', 'deployment_id', 'checked_at', 'outcome', 'status_code', 'failure', 'duration_ms'];
 
     /**
      * `cpu_percent` is a percent of one core, so 100 per core: this allows
@@ -151,8 +156,6 @@ final class AgentHeartbeatRequest extends FormRequest
             'metadata.detail_counts.replicas' => ['sometimes', 'integer', 'min:0'],
             // Additive within protocol revision 4, sent with `metrics`.
             'metadata.detail_counts.'.self::METRICS_KEY => ['sometimes', 'integer', 'min:0'],
-            // Additive within protocol revision 4, sent with `probes`.
-            'metadata.detail_counts.'.self::PROBES_KEY => ['sometimes', 'integer', 'min:0'],
             // Additive within protocol revision 4, sent with `databases`.
             'metadata.detail_counts.'.self::DATABASES_KEY => ['sometimes', 'integer', 'min:0'],
             // Additive within protocol revision 4, sent with `buckets`.
@@ -372,9 +375,10 @@ final class AgentHeartbeatRequest extends FormRequest
     /**
      * Optional and additive within protocol revision 4, from nodes with the
      * `workload-probes` capability: one uptime check per web deployment, in
-     * the first heartbeat after a round. Strict like the metric samples, and
-     * validated also while uptime alerts are off; `failure` is null exactly
-     * when the outcome is `up`.
+     * the first heartbeat after a round. Strict (exact keys, one item per
+     * project, integers as integers, `failure` null exactly when the outcome
+     * is `up`), also while uptime alerts are off; see prepareForValidation()
+     * for what happens to a list that fails.
      *
      * @return array<string, mixed>
      */
@@ -384,12 +388,12 @@ final class AgentHeartbeatRequest extends FormRequest
 
         return [
             $items => ['sometimes', 'array', 'max:'.UptimePolicy::MAX_PROBE_ITEMS],
-            $items.'.*' => ['required', 'array'],
-            $items.'.*.project_id' => ['required', 'uuid'],
+            $items.'.*' => ['required', 'array:'.implode(',', self::PROBE_ITEM_KEYS)],
+            $items.'.*.project_id' => ['required', 'uuid', 'distinct:ignore_case'],
             $items.'.*.deployment_id' => ['required', 'uuid'],
             $items.'.*.checked_at' => ['required', 'date'],
             $items.'.*.outcome' => ['required', 'string', Rule::enum(UptimeProbeOutcome::class)],
-            $items.'.*.status_code' => ['present', 'nullable', 'integer', 'between:'.UptimePolicy::MIN_STATUS_CODE.','.UptimePolicy::MAX_STATUS_CODE],
+            $items.'.*.status_code' => ['present', 'nullable', 'integer:strict', 'between:'.UptimePolicy::MIN_STATUS_CODE.','.UptimePolicy::MAX_STATUS_CODE],
             $items.'.*.failure' => [
                 'present',
                 'nullable',
@@ -398,8 +402,58 @@ final class AgentHeartbeatRequest extends FormRequest
                 'required_if:'.$items.'.*.outcome,'.UptimeProbeOutcome::Down->value,
                 'prohibited_if:'.$items.'.*.outcome,'.UptimeProbeOutcome::Up->value,
             ],
-            $items.'.*.duration_ms' => ['required', 'integer', 'min:0'],
+            $items.'.*.duration_ms' => ['required', 'integer:strict', 'min:0'],
+            // Sent with `probes`.
+            'metadata.detail_counts.'.self::PROBES_KEY => ['sometimes', 'integer:strict', 'min:0'],
         ];
+    }
+
+    /**
+     * A malformed probe list must not cost the node its heartbeat: a 422
+     * would also drop the traffic, crash, and metric reports of every project
+     * on the node. So the list (and its count) is checked on its own first;
+     * when it fails it is removed from this heartbeat and logged, and the
+     * rest is validated as usual.
+     */
+    protected function prepareForValidation(): void
+    {
+        $metadata = $this->input('metadata');
+
+        if (! is_array($metadata)) {
+            return;
+        }
+
+        $workloads = is_array($metadata['workloads'] ?? null) ? $metadata['workloads'] : [];
+        $counts = is_array($metadata['detail_counts'] ?? null) ? $metadata['detail_counts'] : [];
+
+        if (! array_key_exists(self::PROBES_KEY, $workloads) && ! array_key_exists(self::PROBES_KEY, $counts)) {
+            return;
+        }
+
+        $validator = Validator::make(['metadata' => $metadata], $this->probeRules());
+
+        if ($validator->passes()) {
+            return;
+        }
+
+        unset($workloads[self::PROBES_KEY], $counts[self::PROBES_KEY]);
+
+        if (is_array($metadata['workloads'] ?? null)) {
+            $metadata['workloads'] = $workloads;
+        }
+
+        if (is_array($metadata['detail_counts'] ?? null)) {
+            $metadata['detail_counts'] = $counts;
+        }
+
+        $this->merge(['metadata' => $metadata]);
+
+        $agent = $this->input('agent');
+
+        Log::warning('uptime.probes_dropped', [
+            'agent_node_id' => $agent instanceof AgentNode ? $agent->id : null,
+            'errors' => $validator->errors()->count(),
+        ]);
     }
 
     /** The uptime checks, only while uptime alerts are on. */
