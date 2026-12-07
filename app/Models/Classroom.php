@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\ClassroomEnrollmentStatus;
+use App\Enums\ClassroomParticipantState;
 use App\Enums\ClassroomStaffRole;
 use App\Enums\ClassroomStatus;
 use Carbon\CarbonImmutable;
+use Closure;
 use Database\Factories\ClassroomFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -43,6 +45,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable|null $updated_at
  * @property int|null $participants_count Present after withParticipantsCount().
  * @property int|null $invitations_count Live invitations; present after withParticipantsCount().
+ * @property int|null $expired_invitations_count Invitations past their expiry, not swept yet; present after withParticipantsCount().
  */
 #[Fillable(['host_workspace_id', 'name', 'status', 'ends_at', 'archive_days', 'purge_at', 'asks_student_number', 'join_token_hash', 'join_token_encrypted', 'join_expires_at', 'created_by'])]
 #[Hidden(['join_token_hash', 'join_token_encrypted'])]
@@ -81,15 +84,41 @@ class Classroom extends Model
     }
 
     /**
+     * The roster counts ClassroomResource shows, in one subquery each, so a
+     * list of classes costs one query however long it is.
+     *
      * @param  Builder<self>  $query
      * @return Builder<self>
      */
     public function scopeWithParticipantsCount(Builder $query): Builder
     {
-        return $query->withCount([
-            'enrollments as participants_count' => fn (Builder $enrollments) => $enrollments->whereIn('status', ClassroomEnrollmentStatus::heldValues()),
-            'enrollments as invitations_count' => fn (Builder $enrollments) => $enrollments->where('status', ClassroomEnrollmentStatus::Invited)->where('invite_expires_at', '>', now()),
-        ]);
+        return $query->withCount(self::rosterCounts());
+    }
+
+    /** The same counts for a class already loaded. */
+    public function loadRosterCounts(): self
+    {
+        return $this->loadCount(self::rosterCounts());
+    }
+
+    /**
+     * Active participants, live invitations, and expired invitations. Expiry
+     * is not stored (design section 20, A2 item 3), so it is decided against
+     * now() in the query, like the roster's `status` filter.
+     *
+     * @return array<string, Closure(Builder<ClassroomEnrollment>): Builder<ClassroomEnrollment>>
+     */
+    private static function rosterCounts(): array
+    {
+        // ClassroomEnrollment::scopeInState(), the roster's `status` filter, by name: the relation builder here
+        // carries no model type for static analysis.
+        $inState = static fn (ClassroomParticipantState $state): Closure => static fn (Builder $enrollments): Builder => $enrollments->scopes(['inState' => [$state]]);
+
+        return [
+            'enrollments as participants_count' => static fn (Builder $enrollments): Builder => $enrollments->whereIn('status', ClassroomEnrollmentStatus::heldValues()),
+            'enrollments as invitations_count' => $inState(ClassroomParticipantState::Invited),
+            'enrollments as expired_invitations_count' => $inState(ClassroomParticipantState::Expired),
+        ];
     }
 
     /** @return BelongsTo<Workspace, $this> */
@@ -108,6 +137,16 @@ class Classroom extends Model
     public function enrollments(): HasMany
     {
         return $this->hasMany(ClassroomEnrollment::class);
+    }
+
+    /**
+     * The class's assignments in their order (ADR-026, slice A3).
+     *
+     * @return HasMany<Assignment, $this>
+     */
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(Assignment::class)->orderBy('position')->orderBy('created_at')->orderBy('id');
     }
 
     /**

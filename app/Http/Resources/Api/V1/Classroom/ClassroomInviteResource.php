@@ -10,8 +10,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * A class as anyone holding its link or an invitation sees it, without a
- * session: no ID, no participant, no invited name or address, nothing about
- * the reader.
+ * session: no ID, no participant, no invited name, address, or student
+ * number, nothing about the reader.
  *
  * @mixin ClassroomInviteData
  *
@@ -41,6 +41,12 @@ final class ClassroomInviteResource extends JsonResource
             'kind' => $this->resource->kind,
             /** When this link or invitation stops working. */
             'expires_at' => $this->resource->expiresAt->toAtomString(),
+            /**
+             * For an invitation: whether the CSV already gave its student number, which joining keeps instead of a
+             * typed one. Ask for a student number only when `asks_student_number` is true and this is not true.
+             * Always null for a class link, which cannot tell. Never the number itself.
+             */
+            'student_number_provided' => $this->resource->studentNumberProvided,
         ];
     }
 }

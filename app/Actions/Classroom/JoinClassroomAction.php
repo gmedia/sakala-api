@@ -103,11 +103,8 @@ final class JoinClassroomAction
                     throw $exception;
                 }
             } catch (UniqueConstraintViolationException $exception) {
-                if (str_contains($exception->getMessage(), self::ENROLLMENT_UNIQUE_INDEX)) {
-                    throw new ClassroomAlreadyJoinedException(null);
-                }
-
-                // A generated seat slug taken meanwhile: try the next one.
+                // A generated seat slug taken meanwhile: try the next one. A
+                // second active enrollment is answered inside join().
                 if ($attempt + 1 >= self::MAX_ATTEMPTS) {
                     throw $exception;
                 }
@@ -205,17 +202,28 @@ final class JoinClassroomAction
             'joined_at' => now(),
         ];
 
-        if ($invitation === null) {
-            $enrollment = ClassroomEnrollment::query()->create([
-                'classroom_id' => $classroom->id,
-                'source' => ClassroomEnrollmentSource::Link,
-                ...$joined,
-            ]);
-        } else {
-            // The row keeps the CSV name and address, so the teacher sees
-            // which account accepted it; the token is single use.
-            $invitation->update([...$joined, 'invite_token_hash' => null]);
-            $enrollment = $invitation;
+        try {
+            if ($invitation === null) {
+                $enrollment = ClassroomEnrollment::query()->create([
+                    'classroom_id' => $classroom->id,
+                    'source' => ClassroomEnrollmentSource::Link,
+                    ...$joined,
+                ]);
+            } else {
+                // The row keeps the CSV name and address, so the teacher sees
+                // which account accepted it; the token is single use.
+                $invitation->update([...$joined, 'invite_token_hash' => null]);
+                $enrollment = $invitation;
+            }
+        } catch (UniqueConstraintViolationException $exception) {
+            // The partial unique index behind the class row lock: another
+            // join of this account won. Answered here, where the class is
+            // known; the transaction rolls back the seat made above.
+            if (str_contains($exception->getMessage(), self::ENROLLMENT_UNIQUE_INDEX)) {
+                throw new ClassroomAlreadyJoinedException($classroom->id, null);
+            }
+
+            throw $exception;
         }
 
         WorkspaceAudit::record($user, 'workspace.created', $seat, [
@@ -256,8 +264,14 @@ final class JoinClassroomAction
     /**
      * The student number to keep: required when the class asks for one,
      * dropped when it does not. An invitation's number from the CSV wins over
-     * the one typed on joining. Read under the lock, so a teacher switching
-     * the setting meanwhile is honoured.
+     * the one typed on joining, and a different typed number is ignored, not
+     * refused: the teacher's roster is the record, joining through the class
+     * link with an invited address cannot tell the client an invitation
+     * exists (so it must ignore one there anyway), and refusing only on a
+     * mismatch would let a token holder test numbers until one passes. The
+     * response carries the number kept, and the public invitation says
+     * `student_number_provided`, so the Console does not ask. Read under the
+     * lock, so a teacher switching the setting meanwhile is honoured.
      */
     private function studentNumberFor(Classroom $classroom, ?string $studentNumber): ?string
     {

@@ -4,7 +4,7 @@ Sakala menerima dukungan organisasi dan individu untuk infrastruktur, dokumentas
 
 ## Founding Sponsor
 
-### GMEDIA / PT Media Sarana Data
+### GMEDIA - PT Media Sarana Data
 
 GMEDIA adalah founding sponsor dan initial infrastructure supporter Sakala. Dukungan awal mencakup domain, infrastruktur eksperimen, lingkungan pengembangan, dan dukungan teknis menuju MVP dan pilot awal.
 

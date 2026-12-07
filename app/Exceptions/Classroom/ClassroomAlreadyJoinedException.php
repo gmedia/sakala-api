@@ -11,19 +11,20 @@ final class ClassroomAlreadyJoinedException extends ClassroomRuleException
 
     public const STATUS = 409;
 
-    public const CONTEXT = ['seat_workspace_id' => 'nullable-string'];
+    public const CONTEXT = ['classroom_id' => 'string', 'seat_workspace_id' => 'nullable-string'];
 
-    public const DESCRIPTION = 'The account already takes part in this class. `seat_workspace_id` is its class seat, to open instead.';
+    public const DESCRIPTION = 'The account already takes part in this class. `classroom_id` is the class, and `seat_workspace_id` its class seat, to open instead.';
 
     public function __construct(
+        public readonly string $classroomId,
         public readonly ?string $seatWorkspaceId,
     ) {
         parent::__construct('Kamu sudah bergabung di kelas ini.');
     }
 
-    /** @return array{seat_workspace_id: string|null} */
+    /** @return array{classroom_id: string, seat_workspace_id: string|null} */
     public function context(): array
     {
-        return ['seat_workspace_id' => $this->seatWorkspaceId];
+        return ['classroom_id' => $this->classroomId, 'seat_workspace_id' => $this->seatWorkspaceId];
     }
 }

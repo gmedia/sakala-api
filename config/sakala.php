@@ -68,6 +68,11 @@ return [
         // Per minute per user: checking or importing a CSV roster and
         // resending an invitation (ADR-026).
         'classroom_roster' => (int) env('SAKALA_CLASSROOM_ROSTER_RATE_LIMIT', 10),
+        // "Periksa ulang" on an assignment (ADR-026): checks of one project per
+        // minute, and rounds over a whole class per 10 minutes. Each check is a
+        // GET to a participant's application, so they stay rare.
+        'assignment_recheck' => (int) env('SAKALA_ASSIGNMENT_RECHECK_RATE_LIMIT', 1),
+        'assignment_recheck_round' => (int) env('SAKALA_ASSIGNMENT_RECHECK_ROUND_RATE_LIMIT', 1),
     ],
 
     // Current versions of the published documents, stored per user on acceptance.
@@ -81,13 +86,15 @@ return [
         'versions' => [
             'terms' => env('SAKALA_LEGAL_TERMS_VERSION', 'syarat-v1'),
             'acceptable_use' => env('SAKALA_LEGAL_ACCEPTABLE_USE_VERSION', 'penggunaan-wajar-v1'),
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_VERSION', 'privasi-v3'),
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_VERSION', 'privasi-v4'),
         ],
         'effective_at' => [
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_EFFECTIVE_AT', '2026-12-07T00:00:00+07:00'),
+            // privasi-v4 is announced on 7 December 2026 and in force from
+            // 14 December 2026 00:00 WIB; privasi-v3 applies until then.
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_EFFECTIVE_AT', '2026-12-14T00:00:00+07:00'),
         ],
         'previous_versions' => [
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_PREVIOUS_VERSION', 'privasi-v2'),
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_PREVIOUS_VERSION', 'privasi-v3'),
         ],
     ],
 
@@ -366,6 +373,11 @@ return [
         'invitation_emails_per_day' => env('SAKALA_CLASSROOM_INVITE_EMAILS_PER_DAY'),
         'invitation_emails_per_class_per_day' => env('SAKALA_CLASSROOM_INVITE_EMAILS_PER_CLASS_PER_DAY'),
         'invitation_emails_per_address_per_day' => env('SAKALA_CLASSROOM_INVITE_EMAILS_PER_ADDRESS_PER_DAY'),
+        // The queue assignment checks (RunAssignmentCheckJob) go to. Each check
+        // may hold a worker for up to 10 seconds. `default` keeps a self-hosted
+        // install unchanged; hosted uses `learn-checks` with a worker on
+        // `--queue=default,learn-checks`, so email always goes first.
+        'check_queue' => env('SAKALA_LEARN_CHECK_QUEUE', 'default'),
     ],
 
     'workspaces' => [

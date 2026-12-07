@@ -6,6 +6,8 @@ use App\Exceptions\GitHub\GithubRateLimitedException;
 use App\Http\Middleware\EnsureFirstPartyOrigin;
 use App\Http\Middleware\PreventRequestForgery;
 use App\Services\Auth\ConsoleAuthenticationRedirect;
+use App\Support\Http\MissingModel;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -58,6 +60,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*', 'broadcasting/auth'),
         );
+
+        // A missing record answers 404 without naming the model class or
+        // echoing the ID, which Laravel's message does even in production.
+        $exceptions->map(ModelNotFoundException::class, MissingModel::toHttpException(...));
 
         // Calls that use ->throw() still answer honestly when GitHub limits us.
         $exceptions->map(

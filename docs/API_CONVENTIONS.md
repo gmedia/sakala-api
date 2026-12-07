@@ -54,6 +54,16 @@ Untuk ketentuan lengkap durasi retensi, batasan akses (owner, admin, machine age
 
 Gunakan method dan status code sesuai semantik HTTP. Validation error memakai `422`, unauthenticated `401`, forbidden `403`, missing resource `404`, dan conflict `409` bila state tidak memungkinkan operasi.
 
+### Resource tidak ditemukan
+
+ID yang tidak ada, atau tidak bisa dicapai lewat route itu (scoped binding, misalnya deployment milik project lain atau undangan kelas yang sudah diterima), dijawab `404` tanpa `code` dengan body yang sama untuk semua resource:
+
+```json
+{ "message": "Data tidak ditemukan." }
+```
+
+Sebelum 1 Desember 2026 pesannya pesan bawaan Laravel, `No query results for model [App\Models\<Model>] <id>`, yang terkirim juga saat `APP_DEBUG=false`: nama class internal dan ID yang diminta ikut keluar. Sekarang `ModelNotFoundException` dipetakan sekali di `bootstrap/app.php` (`App\Support\Http\MissingModel`), jadi route baru otomatis mengikuti. Path yang tidak cocok dengan route mana pun dan fitur yang dimatikan flag tetap memakai `404` bawaan framework. Console tidak menampilkan `message` dari `404` tanpa `code`.
+
 ## Error Bisnis
 
 Error aturan bisnis yang dilihat console selalu memuat `code` yang stabil untuk dibaca mesin dan `message` berbahasa Indonesia untuk ditampilkan ke pengguna. Console memilih perilaku dari `code`, bukan dari isi `message`, karena teksnya boleh berubah. Pesan menyapa pengguna dengan `kamu` dan menyebut `proyek`, sedangkan istilah teknis seperti `deployment`, `repository`, dan `branch` tetap bahasa Inggris.
@@ -179,6 +189,22 @@ Webhook `push` membuat deployment untuk project yang `auto_deploy`-nya aktif bil
 Webhook juga membaca project yang auto-deploy-nya dijeda setelah rollback (`auto_deploy_pause` tidak `null`, `auto_deploy` `false`). Push yang akan men-deploy project itu tidak di-deploy, tetapi dicatat sebagai push yang dilewati dengan `reason` `auto_deploy_paused` (lihat [Push di Monorepo](#push-di-monorepo) untuk bentuk catatannya), tanpa notifikasi dan tanpa email. Push yang memang tidak menyangkut project itu (aturan monorepo) tetap dicatat dengan `no_changes_in_root_directory`. Lihat [Rollback dan jeda auto-deploy](#rollback-dan-jeda-auto-deploy).
 
 Deployment dari push mencatat siapa yang push di `deployments.triggered_by_name`: `pusher.name` dari payload, lalu `sender.login` bila kosong, dipangkas spasinya dan paling panjang 255 karakter; `null` bila keduanya tidak ada. Nama ini yang tampil di `triggered_by` deployment, bukan anggota workspace yang menjadi sandaran deployment-nya.
+
+### URL Repository Publik
+
+`repository.url` (atau `repository_url`) di `POST /api/v1/app/projects`, serta `repository_url` di `POST /api/v1/app/github/repositories/validate` dan `GET /api/v1/app/github/repositories/branches`, menerima bentuk yang sama dengan Console. Semuanya disimpan dan dijawab sebagai satu alamat kanonik `https://github.com/<owner>/<repo>`, dengan huruf besar-kecil seperti yang diketik:
+
+| Bentuk | Contoh |
+| --- | --- |
+| Alamat repository, dengan atau tanpa `www.`, `/` di akhir, atau `.git` | `https://github.com/owner/repo.git` |
+| Tanpa skema, atau dengan `http://` | `github.com/owner/repo` |
+| Halaman di dalam repository (branch, file, issue), dengan query atau hash | `https://github.com/owner/repo/tree/main`, `.../blob/main/README.md?plain=1#L3` |
+| SSH dari tombol Code | `git@github.com:owner/repo.git`, `ssh://git@github.com/owner/repo.git` |
+| Singkatan | `owner/repo` |
+
+Owner mengikuti aturan GitHub (huruf, angka, dan `-`, tidak diawali `-`, paling panjang 39 karakter), dan nama repository huruf, angka, `.`, `_`, dan `-` (paling panjang 100, tidak boleh hanya titik). Host selain `github.com`, port selain bawaan, skema selain `http`/`https`, dan username, password, atau token di dalam URL ditolak dengan `422` di field itu. Aturan ini dikunci oleh fixture `tests/Fixtures/contracts/github-repository-urls.json`, yang juga dipakai test Console.
+
+Alamat halaman branch (`.../tree/<branch>`) mengisi `branch` bila request tidak mengirim `branch` atau mengirimnya kosong. Branch dibaca dari semua segmen setelah `tree` (`.../tree/feat/login` menjadi `feat/login`), jadi untuk alamat folder di dalam branch, kirim `branch` sendiri. `branch` yang dikirim selalu menang. Nama yang tidak mungkin jadi nama branch git (misalnya berisi `..`) diabaikan.
 
 ### Push di Monorepo
 
@@ -884,7 +910,7 @@ Ruang peserta (`type = class_seat`, ADR-026) dibuat saat seseorang bergabung ke 
 | `POST /api/v1/app/workspace-invitations/{invitation}/accept` | Penerima | `WorkspaceResource` dengan peran barunya. Body `token` opsional. |
 | `POST /api/v1/app/workspace-invitations/{invitation}/decline` | Penerima | `204`. Body `token` opsional. |
 
-`WorkspaceResource` berisi `id`, `name`, `slug`, `type`, `role` (peran pemanggil), `limit_profile` (`id`, `name`, atau `null` untuk default tipenya), `default_region` (region yang dipakai proyek dan database workspace ini bila tidak memilih sendiri, dari profil batas; `null` berarti region mana pun, termasuk untuk workspace tanpa profil), `projects_count`, `active_deployments_count`, dan `created_at`. Semua anggota, termasuk viewer, menerimanya.
+`WorkspaceResource` berisi `id`, `name`, `slug`, `type`, `role` (peran pemanggil), `limit_profile` (`id`, `name`, atau `null` untuk default tipenya), `default_region` (region yang dipakai proyek dan database workspace ini bila tidak memilih sendiri, dari profil batas; `null` berarti region mana pun, termasuk untuk workspace tanpa profil), `projects_count`, `active_deployments_count`, `classroom` (selalu ada: untuk ruang peserta `class_seat` kelasnya, `id`, `name`, `status`, `ends_at`; `null` untuk tipe lain, lihat [Menemukan kelas dari ruang peserta](LEARN.md#menemukan-kelas-dari-ruang-peserta)), dan `created_at`. Semua anggota, termasuk viewer, menerimanya.
 
 ### Membuat Tim
 

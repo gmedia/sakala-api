@@ -43,7 +43,7 @@ final class ClassroomJoinRules
         $existing = $this->activeEnrollmentOf($user, $classroom);
 
         if ($existing !== null) {
-            return new ClassroomAlreadyJoinedException($existing->seat_workspace_id);
+            return new ClassroomAlreadyJoinedException($classroom->id, $existing->seat_workspace_id);
         }
 
         if ($holdsPlace) {
@@ -55,7 +55,7 @@ final class ClassroomJoinRules
         $limit = $this->rules->maxParticipantsFor($classroom->host()->firstOrFail());
 
         if ($this->rules->heldPlacesIn($classroom) >= $limit) {
-            return new ClassroomFullException($limit);
+            return ClassroomFullException::forJoin($limit);
         }
 
         return null;

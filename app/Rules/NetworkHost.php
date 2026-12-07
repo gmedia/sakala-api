@@ -17,9 +17,6 @@ final class NetworkHost implements ValidationRule
     /** Longest DNS name. */
     public const MAX_LENGTH = 253;
 
-    /** Labels of letters, digits, and inner hyphens, 1 to 63 characters, joined by dots. */
-    private const HOSTNAME_PATTERN = '/^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/';
-
     public static function isValid(mixed $value): bool
     {
         if (! is_string($value) || $value === '' || strlen($value) > self::MAX_LENGTH) {
@@ -35,7 +32,19 @@ final class NetworkHost implements ValidationRule
             return false;
         }
 
-        return preg_match(self::HOSTNAME_PATTERN, $value) === 1;
+        return self::isHostname($value);
+    }
+
+    /**
+     * A DNS name: labels of letters, digits, and inner hyphens, 1 to 63
+     * characters, joined by dots, at most 253 in all. PHP's hostname filter
+     * checks exactly that, but also takes one trailing dot (the root), which
+     * no field here means.
+     */
+    public static function isHostname(string $value): bool
+    {
+        return ! str_ends_with($value, '.')
+            && filter_var($value, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
     }
 
     public function validate(string $attribute, mixed $value, Closure $fail): void

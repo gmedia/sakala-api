@@ -230,7 +230,7 @@ test('a workspace whose databases fill its storage cannot create another', funct
         ->postJson(databasesUrl($team['workspace']->id), ['name' => 'baru'])
         ->assertUnprocessable()
         ->assertExactJson([
-            'message' => 'Penyimpanan database workspace ini sudah penuh (10,0 MB dari 10 MB), jadi database baru belum bisa dibuat. Hapus database yang tidak dipakai, atau minta admin menaikkan kuota.',
+            'message' => 'Penyimpanan database workspace ini sudah penuh (10 MB dari 10 MB), jadi database baru belum bisa dibuat. Hapus database yang tidak dipakai, atau minta admin menaikkan kuota.',
             'code' => 'DATABASE_STORAGE_LIMIT_EXCEEDED',
             'limit_mb' => 10,
             'current_bytes' => 10 * 1024 * 1024,

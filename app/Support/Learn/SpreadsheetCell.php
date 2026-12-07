@@ -7,14 +7,15 @@ namespace App\Support\Learn;
 use League\Csv\EscapeFormula;
 
 /**
- * Values from a CSV roster echoed back to the teacher (ADR-026, design
- * section 5), and later exported. A value starting with `=`, `+`, `-`, `@`,
- * a tab, or a carriage return becomes a formula when pasted or exported into
- * a spreadsheet (CSV injection, OWASP), so league/csv's EscapeFormula gives
- * it a leading `'`, which spreadsheets read as "this is text". A value that
+ * A value from a CSV roster written into a file a spreadsheet opens (ADR-026,
+ * design section 5), such as the roster export of slice A5. A value starting
+ * with `=`, `+`, `-`, `@`, a tab, or a carriage return becomes a formula
+ * there (CSV injection, OWASP), so league/csv's EscapeFormula gives it a
+ * leading `'`, which spreadsheets read as "this is text". A value that
  * already starts with `'` gets one more, so the marker cannot be smuggled
- * in. The stored value is never changed; only output is. A thin wrapper, so
- * a CSV export (slice A5) escapes exactly like the preview.
+ * in. JSON responses never use this: they carry the value as written and
+ * the Console renders it as text (design section 20, Console #188 item 6).
+ * The stored value is never changed; only file output is.
  */
 final class SpreadsheetCell
 {

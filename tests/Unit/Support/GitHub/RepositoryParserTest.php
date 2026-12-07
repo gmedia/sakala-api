@@ -2,68 +2,72 @@
 
 declare(strict_types=1);
 
+use App\Enums\RepositoryUrlError;
+use App\Exceptions\GitHub\InvalidRepositoryUrlException;
 use App\Support\GitHub\RepositoryParser;
 
-$parser = new RepositoryParser;
+/*
+ * The forms the API accepts are the Console's: both run this fixture
+ * (src/lib/features/projects/validation/github-repository-urls.fixture.json there).
+ */
 
-it('menerima URL repository standar', function () use ($parser) {
-    $parsed = $parser->parse('https://github.com/pemilik/nama-repo');
+/** @return array{accepted: list<array{input: string, url: string, full_name: string, branch: string|null}>, rejected: list<array{input: string, reason: string}>} */
+function repositoryUrlFixture(): array
+{
+    return json_decode((string) file_get_contents(base_path('tests/Fixtures/contracts/github-repository-urls.json')), true, flags: JSON_THROW_ON_ERROR);
+}
 
-    expect($parsed->repository_provider)->toBe('github')
-        ->and($parsed->repository_full_name)->toBe('pemilik/nama-repo')
-        ->and($parsed->repository_url)->toBe('https://github.com/pemilik/nama-repo');
+it('accepts every form in the shared fixture and stores the canonical address', function (): void {
+    $parser = new RepositoryParser;
+
+    foreach (repositoryUrlFixture()['accepted'] as $case) {
+        $parsed = $parser->parse($case['input']);
+
+        expect([
+            'url' => $parsed->repository_url,
+            'full_name' => $parsed->repository_full_name,
+            'branch' => $parsed->branch,
+            'provider' => $parsed->repository_provider,
+        ])->toBe([
+            'url' => $case['url'],
+            'full_name' => $case['full_name'],
+            'branch' => $case['branch'],
+            'provider' => 'github',
+        ], "input: {$case['input']}");
+    }
 });
 
-it('menerima URL dengan www.', function () use ($parser) {
-    $parsed = $parser->parse('https://www.github.com/pemilik/nama-repo');
+it('refuses every rejected input in the shared fixture with its reason', function (): void {
+    $parser = new RepositoryParser;
 
-    expect($parsed->repository_full_name)->toBe('pemilik/nama-repo');
+    foreach (repositoryUrlFixture()['rejected'] as $case) {
+        try {
+            $parser->parse($case['input']);
+            $reason = null;
+        } catch (InvalidRepositoryUrlException $exception) {
+            $reason = $exception->reason->value;
+            expect($exception->getMessage())->toBe($exception->reason->message());
+        }
+
+        expect($reason)->toBe($case['reason'], "input: {$case['input']}");
+    }
 });
 
-it('menerima URL dengan akhiran .git', function () use ($parser) {
-    $parsed = $parser->parse('https://github.com/pemilik/nama-repo.git');
+it('covers every reason in the fixture', function (): void {
+    $reasons = array_unique(array_column(repositoryUrlFixture()['rejected'], 'reason'));
 
-    expect($parsed->repository_full_name)->toBe('pemilik/nama-repo');
+    expect(array_values(array_diff(array_column(RepositoryUrlError::cases(), 'value'), $reasons)))->toBe([]);
 });
 
-it('menerima URL dengan garis miring di akhir', function () use ($parser) {
-    $parsed = $parser->parse('https://github.com/pemilik/nama-repo/');
-
-    expect($parsed->repository_full_name)->toBe('pemilik/nama-repo');
+it('shows the example address in every message but the GitHub-only one', function (): void {
+    foreach (RepositoryUrlError::cases() as $reason) {
+        if ($reason !== RepositoryUrlError::NotGithub) {
+            expect($reason->message())->toContain(RepositoryParser::EXAMPLE);
+        }
+    }
 });
 
-it('menolak host selain github.com', function () use ($parser) {
-    $parser->parse('https://gitlab.com/pemilik/nama-repo');
-})->throws(InvalidArgumentException::class, 'Saat ini Sakala hanya mendukung repository dari GitHub.');
-
-it('menolak host github.www.com', function () use ($parser) {
-    $parser->parse('https://github.www.com/pemilik/nama-repo');
-})->throws(InvalidArgumentException::class, 'Saat ini Sakala hanya mendukung repository dari GitHub.');
-
-it('menolak URL berisi username atau password', function () use ($parser) {
-    $parser->parse('https://user:secret@github.com/pemilik/nama-repo');
-})->throws(InvalidArgumentException::class, 'tidak boleh berisi username atau password');
-
-it('menolak URL berisi query', function () use ($parser) {
-    $parser->parse('https://github.com/pemilik/nama-repo?tab=readme');
-})->throws(InvalidArgumentException::class, 'tidak boleh berisi query atau fragment');
-
-it('menolak URL berisi fragment', function () use ($parser) {
-    $parser->parse('https://github.com/pemilik/nama-repo#readme');
-})->throws(InvalidArgumentException::class, 'tidak boleh berisi query atau fragment');
-
-it('menolak URL non-HTTPS', function () use ($parser) {
-    $parser->parse('http://github.com/pemilik/nama-repo');
-})->throws(InvalidArgumentException::class, 'harus memakai HTTPS');
-
-it('menolak path satu segmen', function () use ($parser) {
-    $parser->parse('https://github.com/pemilik');
-})->throws(InvalidArgumentException::class, 'harus berbentuk https://github.com/pemilik/nama-repo.');
-
-it('menolak path tiga segmen', function () use ($parser) {
-    $parser->parse('https://github.com/pemilik/nama-repo/extra');
-})->throws(InvalidArgumentException::class, 'harus berbentuk https://github.com/pemilik/nama-repo.');
-
-it('menolak nama repo kosong setelah .git dibuang', function () use ($parser) {
-    $parser->parse('https://github.com/pemilik/.git');
-})->throws(InvalidArgumentException::class, 'harus berbentuk https://github.com/pemilik/nama-repo.');
+it('is still an InvalidArgumentException for older callers', function (): void {
+    expect(fn () => (new RepositoryParser)->parse('https://gitlab.com/owner/repo'))
+        ->toThrow(InvalidArgumentException::class, 'Saat ini Sakala hanya mendukung repository dari GitHub.');
+});

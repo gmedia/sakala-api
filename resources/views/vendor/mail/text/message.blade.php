@@ -25,7 +25,7 @@ Atur notifikasi email: {{ $preferences['settings_url'] }}
 Berhenti menerima email {{ $preferences['category'] }}: {{ $preferences['unsubscribe_url'] }}
 
 @endif
-Sakala dikelola oleh Sakala Maintainers, pengelola proyek open-source Sakala. Infrastrukturnya didukung PT Media Sarana Data (GMEDIA) sebagai founding sponsor. Email ini dikirim otomatis, jadi tidak perlu dibalas.
+Sakala dikelola oleh Sakala Maintainers, pengelola proyek open-source Sakala. Infrastrukturnya didukung GMEDIA - PT Media Sarana Data sebagai founding sponsor. Email ini dikirim otomatis, jadi tidak perlu dibalas.
 
 Pemberitahuan Privasi: {{ $site }}/privasi
 Syarat Layanan: {{ $site }}/syarat
