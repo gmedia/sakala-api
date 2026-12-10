@@ -19,6 +19,10 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 - **A wake that was accepted but not finished now holds its container slot, in every workspace.** The project stays `sleeping` until the node completes the `WakeProject`, so it was not counted: a second wake, or a deployment, could take the same last slot and pass `max_active_containers`, `max_worker_containers`, or the class limit. Projects with a `Pending`, `Claimed`, or `Running` `WakeProject` now count the replicas and worker containers of the deployment it starts; a failed, expired, or cancelled wake gives the slot back, and a successful one is counted once through the running project. `GET app/pilot-limits` counts them too. Found in the independent review of #237.
 
+### Security
+
+- Updated nesbot/carbon to 3.15.2 for the two Carbon advisories published on 10 December 2026: quadratic time in `isoFormat()` and `translatedFormat()` with a long format string (GHSA-2v85-79j8-g549), and in `CarbonInterval::fromString()` with a long duration string (GHSA-5m4p-gmwq-gpww).
+
 ## [0.14.0] - 2026-12-07
 
 ### Added
