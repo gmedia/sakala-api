@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\AgentCommandStatus;
+use App\Enums\AgentCommandType;
 use App\Enums\ProjectControlAction;
 use App\Enums\ProjectInspectionStatus;
 use App\Enums\ProjectStatus;
@@ -137,6 +139,15 @@ class Project extends Model
 
     public const DEPLOYING_WORKERS_ATTRIBUTE = 'deploying_worker_containers';
 
+    /**
+     * Attributes that scopeHoldingContainers() adds for a wake that was
+     * accepted but has not finished: the containers, and of those the worker
+     * containers, of the deployment its open WakeProject starts.
+     */
+    public const WAKING_CONTAINERS_ATTRIBUTE = 'waking_containers';
+
+    public const WAKING_WORKERS_ATTRIBUTE = 'waking_worker_containers';
+
     /** SQL of one deployment's containers: its web replicas and its worker containers (ADR-022). */
     private const DEPLOYMENT_CONTAINERS_SQL = 'deployments.replicas + deployments.worker_containers';
 
@@ -225,25 +236,37 @@ class Project extends Model
      * containers of its serving deployment, or of a deployment in progress
      * when that one runs more, since that is what the project runs once it
      * succeeds. A rolling deployment briefly runs both sets on the node; the
-     * workspace limit counts the steady state.
+     * workspace limit counts the steady state. A sleeping project whose wake
+     * is queued or running holds the containers that wake starts, so a
+     * second wake or a deployment cannot take the same slot before the node
+     * answers.
      */
     public function heldContainers(): int
     {
         $serving = $this->isServing() ? (int) $this->getAttribute(self::SERVING_CONTAINERS_ATTRIBUTE) : 0;
 
-        return max($serving, (int) $this->getAttribute(self::DEPLOYING_CONTAINERS_ATTRIBUTE));
+        return max(
+            $serving,
+            (int) $this->getAttribute(self::DEPLOYING_CONTAINERS_ATTRIBUTE),
+            (int) $this->getAttribute(self::WAKING_CONTAINERS_ATTRIBUTE),
+        );
     }
 
     /**
      * Of heldContainers(), the worker containers (ADR-022), for the
      * workspace's `max_worker_containers`: those of the serving deployment,
-     * or of a deployment in progress when that one runs more.
+     * or of a deployment in progress or a wake in progress when that one runs
+     * more.
      */
     public function heldWorkerContainers(): int
     {
         $serving = $this->isServing() ? (int) $this->getAttribute(self::SERVING_WORKERS_ATTRIBUTE) : 0;
 
-        return max($serving, (int) $this->getAttribute(self::DEPLOYING_WORKERS_ATTRIBUTE));
+        return max(
+            $serving,
+            (int) $this->getAttribute(self::DEPLOYING_WORKERS_ATTRIBUTE),
+            (int) $this->getAttribute(self::WAKING_WORKERS_ATTRIBUTE),
+        );
     }
 
     /** The active deployment while it serves traffic: not crashed, not asleep. */
@@ -601,10 +624,13 @@ class Project extends Model
 
     /**
      * Scope a query to projects that hold running container slots or are being
-     * deployed and will, so two deployments racing for the last slot cannot
-     * both pass, with what heldContainers() and heldWorkerContainers() read:
-     * the containers of the active deployment and the most of a deployment in
-     * progress. One query for the whole workspace.
+     * deployed or woken and will, so two deployments or wakes racing for the
+     * last slot cannot both pass, with what heldContainers() and
+     * heldWorkerContainers() read: the containers of the active deployment,
+     * the most of a deployment in progress, and the most of a deployment an
+     * open WakeProject starts (queued, claimed, or running; a wake that
+     * succeeded leaves the project serving, and one that failed, expired, or
+     * was cancelled holds nothing). One query for the whole workspace.
      *
      * @param  Builder<Project>  $query
      * @return Builder<Project>
@@ -614,7 +640,8 @@ class Project extends Model
         return $query
             ->where(fn (Builder $holding) => $holding
                 ->where(fn (Builder $serving) => $serving->serving())
-                ->orWhereHas('deployments', self::activeDeploymentsOf(...)))
+                ->orWhereHas('deployments', self::activeDeploymentsOf(...))
+                ->orWhereHas('agentCommands', self::openWakesOf(...)))
             ->addSelect([
                 self::SERVING_CONTAINERS_ATTRIBUTE => Deployment::query()
                     ->selectRaw(self::DEPLOYMENT_CONTAINERS_SQL)
@@ -626,7 +653,39 @@ class Project extends Model
                     ->limit(1),
             ])
             ->withMax(['deployments as '.self::DEPLOYING_CONTAINERS_ATTRIBUTE => self::activeDeploymentsOf(...)], new Expression(self::DEPLOYMENT_CONTAINERS_SQL))
-            ->withMax(['deployments as '.self::DEPLOYING_WORKERS_ATTRIBUTE => self::activeDeploymentsOf(...)], 'worker_containers');
+            ->withMax(['deployments as '.self::DEPLOYING_WORKERS_ATTRIBUTE => self::activeDeploymentsOf(...)], 'worker_containers')
+            ->addSelect([
+                self::WAKING_CONTAINERS_ATTRIBUTE => self::wakingDeployments()
+                    ->selectRaw('max('.self::DEPLOYMENT_CONTAINERS_SQL.')'),
+                self::WAKING_WORKERS_ATTRIBUTE => self::wakingDeployments()
+                    ->selectRaw('max(deployments.worker_containers)'),
+            ]);
+    }
+
+    /**
+     * Open WakeProject commands, for scopeHoldingContainers().
+     *
+     * @param  Builder<AgentCommand>  $commands
+     * @return Builder<AgentCommand>
+     */
+    private static function openWakesOf(Builder $commands): Builder
+    {
+        return $commands->where('type', AgentCommandType::WakeProject)->open();
+    }
+
+    /**
+     * Deployments the project's open WakeProject commands start, correlated
+     * with the outer `projects` row. Served by `agent_commands (project_id, created_at)`.
+     *
+     * @return Builder<Deployment>
+     */
+    private static function wakingDeployments(): Builder
+    {
+        return Deployment::query()
+            ->join('agent_commands', 'agent_commands.deployment_id', '=', 'deployments.id')
+            ->whereColumn('agent_commands.project_id', 'projects.id')
+            ->where('agent_commands.type', AgentCommandType::WakeProject->value)
+            ->whereIn('agent_commands.status', array_map(static fn (AgentCommandStatus $status): string => $status->value, AgentCommandStatus::openCases()));
     }
 
     /**

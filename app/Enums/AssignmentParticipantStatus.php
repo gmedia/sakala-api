@@ -14,6 +14,13 @@ enum AssignmentParticipantStatus: string
     /** "Belum mulai": no project linked, or the linked project has no deployment yet. */
     case NotStarted = 'not_started';
 
+    /**
+     * "Dipindahkan peserta": the participant moved the linked project to their
+     * personal workspace (slice A5), so the link was released. What was
+     * submitted before stays; linking another project starts over.
+     */
+    case Moved = 'moved';
+
     /** "Berjalan": the latest deployment is queued, building, or starting. */
     case InProgress = 'in_progress';
 

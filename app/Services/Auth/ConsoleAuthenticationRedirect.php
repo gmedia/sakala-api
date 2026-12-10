@@ -81,6 +81,12 @@ final class ConsoleAuthenticationRedirect
         return $this->url('/settings', ['tab' => 'notifications']);
     }
 
+    /** A class's page (ADR-026): its assignments for a participant, its overview for staff. */
+    public function classroom(string $classroomId): string
+    {
+        return $this->url('/kelas/'.rawurlencode($classroomId));
+    }
+
     /** The Kampus tab of the settings page (ADR-025). */
     public function campusSettings(): string
     {

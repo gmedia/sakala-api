@@ -14,6 +14,7 @@ use App\Exceptions\Classroom\ClassroomAlreadyJoinedException;
 use App\Exceptions\Classroom\ClassroomArchivedException;
 use App\Exceptions\Classroom\ClassroomFullException;
 use App\Exceptions\Classroom\ClassroomInviteInvalidException;
+use App\Exceptions\Classroom\ClassroomParticipantRemovedException;
 use App\Exceptions\Classroom\ClassroomStaffChangedException;
 use App\Models\Classroom;
 use App\Models\ClassroomEnrollment;
@@ -87,6 +88,7 @@ final class JoinClassroomAction
      * @throws ClassroomArchivedException
      * @throws ClassroomAlreadyJoinedException
      * @throws ClassroomFullException
+     * @throws ClassroomParticipantRemovedException when a removed participant uses the class link
      */
     public function handle(User $user, string $token, ?string $studentNumber): ClassroomEnrollment
     {
@@ -142,6 +144,18 @@ final class JoinClassroomAction
 
         if ($refusal !== null) {
             throw $refusal;
+        }
+
+        // Removed by a teacher (slice A5): the class link does not bring them
+        // back, so removing someone who came through a leaked link sticks.
+        // A new invitation from a teacher, used directly or matched by the
+        // address above, still does.
+        if ($invitation === null && ClassroomEnrollment::query()
+            ->where('classroom_id', $classroom->id)
+            ->where('user_id', $user->id)
+            ->where('status', ClassroomEnrollmentStatus::Removed)
+            ->exists()) {
+            throw ClassroomParticipantRemovedException::forJoin();
         }
 
         // A teacher or mentor added after the user rows were locked: start

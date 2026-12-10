@@ -124,9 +124,9 @@ class StoreLimitProfileRequest extends FormRequest
              * same defaults. Not this profile itself.
              */
             'classroom_seat_limit_profile_id' => ['sometimes', 'nullable', 'uuid', Rule::exists(LimitProfile::class, 'id'), Rule::notIn($this->selfId())],
-            /** Running containers of all seats of one class together. Stored now; enforced from a later release. */
+            /** Running containers of all seats of one class together. `null` follows `SAKALA_CLASSROOM_DEFAULT_MAX_ACTIVE_CONTAINERS` (3); 0 lets no seat container run. */
             'max_classroom_active_containers' => ['sometimes', 'nullable', 'integer', 'between:0,'.LimitProfile::MAX_CLASSROOM_CAPACITY_CEILING],
-            /** Builds of all seats of one class per rolling hour. Stored now; enforced from a later release. */
+            /** Builds of all seats of one class per rolling hour. `null` follows `SAKALA_CLASSROOM_DEFAULT_MAX_BUILDS_PER_HOUR` (20); 0 turns the class limit off. */
             'max_classroom_builds_per_hour' => ['sometimes', 'nullable', 'integer', 'between:0,'.LimitProfile::MAX_CLASSROOM_CAPACITY_CEILING],
         ];
     }

@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Enums;
 
 /**
- * Where a class is in its life (ADR-026). Only `active` is set so far; the
- * end-of-class sweep that moves a class on arrives in a later release.
+ * Where a class is in its life (ADR-026). classrooms:sweep moves a class to
+ * `archived` at `ends_at` (or a teacher ends it early) and to `purged` at
+ * `purge_at`; a teacher who moves `ends_at` into the future brings an
+ * archived class back to `active`.
  */
 enum ClassroomStatus: string
 {

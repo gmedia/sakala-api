@@ -16,6 +16,7 @@ final class GetAdminFeedbackCollectionAction
     {
         $query = Feedback::query()->with([
             'user:id,name,username,email',
+            'classroom:id,name',
             'project' => fn ($query) => $query->withTrashed()->select(['id', 'name', 'slug', 'deleted_at']),
         ]);
 

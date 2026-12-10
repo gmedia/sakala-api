@@ -14,8 +14,9 @@ use App\Models\Workspace;
 /**
  * The fixed rules and the host limits of Sakala Learn (ADR-026, decisions of
  * 30 November 2026). This is the only place that decides how long a class
- * link lasts, how long a class may run, and how many classes and
- * participants a host may have.
+ * link lasts, how long a class may run, how many classes and
+ * participants a host may have, and how many containers and builds the
+ * seats of one class may use together.
  */
 final class ClassroomRules
 {
@@ -54,6 +55,21 @@ final class ClassroomRules
     /** Participants per class when neither the host profile nor the installation says: the pilot size. */
     public const DEFAULT_MAX_PARTICIPANTS = 10;
 
+    /**
+     * Running containers of all seats of one class together, when neither
+     * the host profile nor the installation says (decision 5 of 30 November
+     * 2026): a production node runs about 5 containers for everyone, so a
+     * class takes at most 3 of them.
+     */
+    public const DEFAULT_MAX_ACTIVE_CONTAINERS = 3;
+
+    /**
+     * Builds of all seats of one class per rolling hour, likewise (decision
+     * 5): about a third of what a node with one build slot finishes in an
+     * hour when a build takes a minute, so other accounts still build.
+     */
+    public const DEFAULT_MAX_BUILDS_PER_HOUR = 20;
+
     /** A seat is named `<class> · Kursi <n>`, never after its participant. */
     public const SEAT_NAME_SEPARATOR = ' · ';
 
@@ -67,6 +83,18 @@ final class ClassroomRules
 
     /** Days an expired invitation is kept, shown as expired, before classrooms:prune-invitations deletes it with its address and student number. */
     public const INVITATION_RETENTION_DAYS = 30;
+
+    /** Days before `ends_at` participants are told the class ends (decision 10). */
+    public const END_REMINDER_DAYS = 7;
+
+    /** Days before `purge_at` of the first purge reminder (decision 10). */
+    public const PURGE_FIRST_REMINDER_DAYS = 14;
+
+    /** Days before `purge_at` of the last purge reminder (decision 10). */
+    public const PURGE_LAST_REMINDER_DAYS = 3;
+
+    /** Days a removed participant keeps their seat, asleep, to move projects out (design section 8). */
+    public const REMOVED_SEAT_RETENTION_DAYS = 14;
 
     /** Rows of one CSV roster, header excluded. */
     public const ROSTER_MAX_ROWS = 200;
@@ -106,6 +134,12 @@ final class ClassroomRules
     public static function enabled(): bool
     {
         return config('sakala.learn.enabled') === true;
+    }
+
+    /** SAKALA_CLASSROOM_PURGE_PAUSED: classrooms:sweep deletes no seat while true. */
+    public static function purgePaused(): bool
+    {
+        return config('sakala.learn.purge_paused') === true;
     }
 
     /**
@@ -148,6 +182,30 @@ final class ClassroomRules
     {
         return max(0, $this->profileOf($host)->max_classroom_participants
             ?? self::configuredOr('sakala.learn.default_max_participants', self::DEFAULT_MAX_PARTICIPANTS));
+    }
+
+    /**
+     * Running containers all seats of one class of this host may hold
+     * together (ADR-026 §4). 0 lets no seat container run, like
+     * `max_active_containers`.
+     */
+    public function maxActiveContainersFor(Workspace $host): int
+    {
+        return max(0, $this->profileOf($host)->max_classroom_active_containers
+            ?? self::configuredOr('sakala.learn.default_max_active_containers', self::DEFAULT_MAX_ACTIVE_CONTAINERS));
+    }
+
+    /**
+     * Builds all seats of one class of this host may start in the rolling
+     * hour; null means no class limit. 0 turns it off, like
+     * `max_builds_per_hour`.
+     */
+    public function maxBuildsPerHourFor(Workspace $host): ?int
+    {
+        $limit = $this->profileOf($host)->max_classroom_builds_per_hour
+            ?? self::configuredOr('sakala.learn.default_max_builds_per_hour', self::DEFAULT_MAX_BUILDS_PER_HOUR);
+
+        return $limit > 0 ? $limit : null;
     }
 
     /** The profile a new class seat of this host gets, or null for the class seat defaults. */
