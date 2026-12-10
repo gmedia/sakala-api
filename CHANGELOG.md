@@ -4,6 +4,10 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+### Security
+
+- Updated nesbot/carbon to 3.15.2 for the two Carbon advisories published on 10 December 2026: quadratic time in `isoFormat()` and `translatedFormat()` with a long format string (GHSA-2v85-79j8-g549), and in `CarbonInterval::fromString()` with a long duration string (GHSA-5m4p-gmwq-gpww).
+
 ## [0.14.0] - 2026-12-07
 
 ### Added
