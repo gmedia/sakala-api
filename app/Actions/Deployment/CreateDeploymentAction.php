@@ -15,6 +15,8 @@ use App\Enums\RepositoryAccess;
 use App\Enums\RepositoryAccessState;
 use App\Enums\RollbackIneligibleReason;
 use App\Enums\UsageSignalType;
+use App\Exceptions\Classroom\ClassroomBuildLimitException;
+use App\Exceptions\Classroom\ClassroomContainerLimitException;
 use App\Exceptions\Classroom\ProjectMovedException;
 use App\Exceptions\GitHub\GithubRateLimitedException;
 use App\Exceptions\Runtime\ActiveContainerLimitExceededException;
@@ -32,7 +34,6 @@ use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\Project;
 use App\Models\User;
-use App\Models\Workspace;
 use App\Services\Agent\AgentNodeSchedulerService;
 use App\Services\Bucket\BucketConnectionEnvironment;
 use App\Services\Database\DatabaseConnectionEnvironment;
@@ -40,6 +41,7 @@ use App\Services\Deployment\DeploymentInspectionHold;
 use App\Services\GitHub\GithubBranchService;
 use App\Services\GitHub\GithubRepositoryAccessService;
 use App\Services\Learn\ClassSeatGate;
+use App\Services\Runtime\ContainerSlotLock;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Valkey\ValkeyConnectionEnvironment;
 use App\Support\Database\TransactionRetry;
@@ -56,6 +58,9 @@ final class CreateDeploymentAction
 {
     /** Usage signal scope of the limits that count across a workspace. */
     private const WORKSPACE_SCOPE = 'workspace';
+
+    /** Usage signal scope of the limits that count across the seats of a class (ADR-026). */
+    private const CLASSROOM_SCOPE = 'classroom';
 
     private function findExistingDeployment(
         Project $project,
@@ -114,6 +119,7 @@ final class CreateDeploymentAction
         private readonly PlanDeploymentBuildAction $planBuild,
         private readonly RecordRollbackAction $recordRollback,
         private readonly DeploymentInspectionHold $inspectionHold,
+        private readonly ContainerSlotLock $slotLock,
         private readonly ClassSeatGate $classSeats,
     ) {}
 
@@ -200,14 +206,11 @@ final class CreateDeploymentAction
                 // A deadlock retry runs this again from the start.
                 $created = false;
 
-                // The workspace row first: its quotas span all of its projects,
-                // so two deployments in one workspace are counted one at a time.
-                if ($project->workspace_id !== null) {
-                    Workspace::query()
-                        ->whereKey($project->workspace_id)
-                        ->lockForUpdate()
-                        ->firstOrFail();
-                }
+                // The workspace row first, then a class seat's class: the
+                // quotas of a workspace span all of its projects, and those of
+                // a class all of its seats (ADR-026), so two deployments are
+                // counted one at a time (ContainerSlotLock for the lock order).
+                $classroom = $this->slotLock->lock($project->workspace_id);
 
                 /** @var Project $lockedProject */
                 $lockedProject = Project::query()
@@ -271,6 +274,7 @@ final class CreateDeploymentAction
                     $user,
                     $lockedProject,
                     $settings->workerContainers(),
+                    $classroom,
                 );
 
                 // Resolve effective runtime limits
@@ -343,6 +347,7 @@ final class CreateDeploymentAction
                     $this->runtimeLimitService->checkBuildRateLimit(
                         $user,
                         $lockedProject,
+                        $classroom,
                     );
                 }
 
@@ -515,6 +520,24 @@ final class CreateDeploymentAction
                 count: 1,
                 scope: self::WORKSPACE_SCOPE,
                 tags: ['limit_name' => ActiveContainerLimitExceededException::LIMIT_NAME],
+            );
+
+            throw $e;
+        } catch (ClassroomContainerLimitException $e) {
+            $this->recordAction->handle(
+                type: UsageSignalType::RejectedLimits,
+                count: 1,
+                scope: self::CLASSROOM_SCOPE,
+                tags: ['limit_name' => ClassroomContainerLimitException::LIMIT_NAME],
+            );
+
+            throw $e;
+        } catch (ClassroomBuildLimitException $e) {
+            $this->recordAction->handle(
+                type: UsageSignalType::RejectedLimits,
+                count: 1,
+                scope: self::CLASSROOM_SCOPE,
+                tags: ['limit_name' => ClassroomBuildLimitException::LIMIT_NAME],
             );
 
             throw $e;

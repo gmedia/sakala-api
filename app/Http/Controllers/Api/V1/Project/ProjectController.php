@@ -12,6 +12,7 @@ use App\Actions\Project\RequestProjectWakeAction;
 use App\Actions\Project\RestartProjectAction;
 use App\Actions\Project\UpdateProjectAction;
 use App\Enums\ProjectStatus;
+use App\Exceptions\Classroom\ClassroomContainerLimitException;
 use App\Exceptions\Runtime\ProjectNotRunningException;
 use App\Exceptions\Runtime\ProjectNotSleepingException;
 use App\Exceptions\Runtime\ProjectRuntimeBusyException;
@@ -129,6 +130,7 @@ final class ProjectController extends Controller
      * @throws ProjectSuspendedException
      * @throws ProjectNotSleepingException
      * @throws ProjectWakeLimitExceededException
+     * @throws ClassroomContainerLimitException
      */
     public function wake(WakeProjectRequest $request, Project $project, RequestProjectWakeAction $action): JsonResponse
     {

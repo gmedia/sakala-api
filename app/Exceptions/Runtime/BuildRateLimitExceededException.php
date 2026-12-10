@@ -46,11 +46,17 @@ final class BuildRateLimitExceededException extends RuntimeException implements 
      */
     public function retryHint(): string
     {
-        if ($this->retryAfterSeconds < self::SECONDS_PER_MINUTE) {
-            return sprintf('sekitar %d detik lagi', $this->retryAfterSeconds);
+        return self::retryHintFor($this->retryAfterSeconds);
+    }
+
+    /** retryHint() for any number of seconds, also for the class build limit (ADR-026). */
+    public static function retryHintFor(int $seconds): string
+    {
+        if ($seconds < self::SECONDS_PER_MINUTE) {
+            return sprintf('sekitar %d detik lagi', $seconds);
         }
 
-        return sprintf('sekitar %d menit lagi', (int) ceil($this->retryAfterSeconds / self::SECONDS_PER_MINUTE));
+        return sprintf('sekitar %d menit lagi', (int) ceil($seconds / self::SECONDS_PER_MINUTE));
     }
 
     public function render(Request $request): JsonResponse

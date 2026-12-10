@@ -22,6 +22,8 @@ use App\Exceptions\Bucket\BucketEndpointUnavailableException;
 use App\Exceptions\Bucket\BucketKeyRotatingException;
 use App\Exceptions\Bucket\BucketNotReadyException;
 use App\Exceptions\Classroom\ClassroomArchivedException;
+use App\Exceptions\Classroom\ClassroomBuildLimitException;
+use App\Exceptions\Classroom\ClassroomContainerLimitException;
 use App\Exceptions\Classroom\ClassroomParticipantRemovedException;
 use App\Exceptions\Classroom\ProjectMovedException;
 use App\Exceptions\Database\DatabaseEndpointUnavailableException;
@@ -348,6 +350,11 @@ final class CreatePushDeploymentsAction
             $this->skip($project, $actor, 'active_container_limit', $commit, 'Workspace ini sudah menjalankan proyek sebanyak batasnya, jadi push terbaru tidak di-deploy.');
         } catch (BuildRateLimitExceededException $e) {
             $this->skip($project, $actor, self::SKIP_BUILD_RATE_LIMIT, $commit, "Workspace ini sudah mencapai batas {$e->limit} build per jam, jadi push terbaru tidak di-deploy. Deploy manual atau push ulang {$e->retryHint()}.");
+        } catch (ClassroomContainerLimitException $e) {
+            // A class seat's class limits (ADR-026) keep the reasons of the workspace limits.
+            $this->skip($project, $actor, 'active_container_limit', $commit, "Kelas ini sedang menjalankan {$e->inUse} dari {$e->limit} aplikasi, jadi push terbaru tidak di-deploy. Deploy manual beberapa menit lagi.");
+        } catch (ClassroomBuildLimitException $e) {
+            $this->skip($project, $actor, self::SKIP_BUILD_RATE_LIMIT, $commit, "Kelas ini sudah mencapai batas {$e->limit} build per jam, jadi push terbaru tidak di-deploy. Deploy manual atau push ulang ".BuildRateLimitExceededException::retryHintFor($e->retryAfter).'.');
         } catch (RepositoryAccessRevokedException) {
             $this->skip($project, $actor, 'repository_access_revoked', $commit, 'Pembuat proyek tidak lagi punya akses ke repository ini di GitHub atau sudah keluar dari workspace, jadi push terbaru tidak di-deploy.');
         } catch (ProjectSuspendedException) {
