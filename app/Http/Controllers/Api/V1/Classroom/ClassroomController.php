@@ -8,6 +8,7 @@ use App\Actions\Classroom\CreateClassroomAction;
 use App\Actions\Classroom\DeleteClassroomAction;
 use App\Actions\Classroom\EndClassroomAction;
 use App\Actions\Classroom\UpdateClassroomAction;
+use App\Exceptions\Classroom\ClassroomEndedByAdminException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Classroom\StoreClassroomRequest;
 use App\Http\Requests\Api\V1\Classroom\UpdateClassroomRequest;
@@ -95,7 +96,10 @@ final class ClassroomController extends Controller
     }
 
     /**
-     * Change a class's name, end date, archive days, or whether it asks for a student number. Teachers only.
+     * Change a class's name, end date, archive days, or whether it asks for a student number. Teachers only. A class
+     * an admin ended keeps its end date (`409 CLASSROOM_ENDED_BY_ADMIN`).
+     *
+     * @throws ClassroomEndedByAdminException
      *
      * A new `ends_at` on an `archived` class brings it back to `active` (its projects stay asleep until woken or
      * deployed; make a new class link). New `archive_days` on an `archived` class moves `purge_at`, which must stay

@@ -8,6 +8,7 @@ use App\Data\Admin\PilotValidationMetricsData;
 use App\Data\Admin\PilotValidationMetricsRequestData;
 use App\Enums\DeploymentFailureCategory;
 use App\Enums\DeploymentStatus;
+use App\Enums\FeedbackCategory;
 use App\Models\Deployment;
 use App\Models\Feedback;
 use App\Models\User;
@@ -100,7 +101,10 @@ final class GetPilotValidationMetricsAction
 
             failureCategories: $this->getFailureCategory($from, $to),
 
+            // The general feedback form only: Learn survey answers (`learn_pilot`)
+            // are not hosted-pilot feedback and are read from admin/feedback.
             pilotFeedbackCount: Feedback::query()
+                ->whereIn('category', FeedbackCategory::general())
                 ->where('created_at', '>=', $from)
                 ->where('created_at', '<', $to)
                 ->count(),

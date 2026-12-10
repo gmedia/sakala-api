@@ -6,10 +6,12 @@ namespace App\Actions\Classroom;
 
 use App\Data\Classroom\ClassroomSettingsData;
 use App\Enums\ClassroomStatus;
+use App\Exceptions\Classroom\ClassroomEndedByAdminException;
 use App\Exceptions\Classroom\ClassroomPurgedException;
 use App\Exceptions\Classroom\ClassroomPurgeStartedException;
 use App\Models\Classroom;
 use App\Models\User;
+use App\Services\Learn\ClassroomLifecycle;
 use App\Services\Learn\ClassroomRules;
 use App\Support\Learn\ClassroomAudit;
 use Carbon\CarbonImmutable;
@@ -35,12 +37,22 @@ use Illuminate\Validation\ValidationException;
  *   stay in the future, and a purge reminder whose threshold now lies ahead
  *   is sent again;
  * - past `purge_at` the dates are final (CLASSROOM_PURGE_STARTED): the
- *   sweep may already have deleted seats;
- * - a `purged` class changes no more (CLASSROOM_PURGED).
+ *   sweep may already have deleted seats. This rule and the first two live
+ *   in ClassroomLifecycle::applyNewDates(), shared with an admin opening
+ *   the class again;
+ * - a `purged` class changes no more (CLASSROOM_PURGED);
+ * - a class an admin ended (`ended_by_admin_at`) keeps its `ends_at`: a
+ *   teacher moving it would open the class again behind the admin's back,
+ *   so the whole request is refused with CLASSROOM_ENDED_BY_ADMIN.
  */
 final class UpdateClassroomAction
 {
+    public function __construct(
+        private readonly ClassroomLifecycle $lifecycle,
+    ) {}
+
     /**
+     * @throws ClassroomEndedByAdminException
      * @throws ClassroomPurgedException
      * @throws ClassroomPurgeStartedException
      * @throws ValidationException when new archive days put `purge_at` in the past
@@ -57,33 +69,15 @@ final class UpdateClassroomAction
 
             $now = CarbonImmutable::now();
             $locked->fill($settings->attributes());
-            $reopened = false;
 
-            // Past purge_at the sweep is deleting the seats (possibly some
-            // already gone, or held up by a node): the dates are final.
-            if ($locked->status === ClassroomStatus::Archived
-                && $locked->purge_at?->lessThanOrEqualTo($now) === true
-                && $locked->isDirty(['ends_at', 'archive_days'])) {
-                throw new ClassroomPurgeStartedException;
+            // An admin's end holds until an admin opens the class again
+            // (ADR-026, slice A6): refused before anything is decided.
+            if ($locked->ended_by_admin_at !== null && $locked->isDirty('ends_at')) {
+                throw new ClassroomEndedByAdminException;
             }
 
-            if ($locked->isDirty('ends_at') && $locked->status === ClassroomStatus::Archived) {
-                $locked->forceFill([
-                    'status' => ClassroomStatus::Active,
-                    'archived_at' => null,
-                    'purge_at' => null,
-                    'purge_reminded_14_days_at' => null,
-                    'purge_reminded_3_days_at' => null,
-                ]);
-                $reopened = true;
-            }
-
-            // A new end date is a new reminder: the sweep tells participants
-            // the new date once it is within the reminder window, also when
-            // it already is.
-            if ($locked->isDirty('ends_at')) {
-                $locked->end_reminded_at = null;
-            }
+            // The same rules as an admin opening the class again.
+            $reopened = $this->lifecycle->applyNewDates($locked, $now);
 
             if (! $reopened && $locked->status === ClassroomStatus::Archived && $locked->isDirty('archive_days')) {
                 $this->movePurge($locked, $now);

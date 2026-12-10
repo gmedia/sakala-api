@@ -7,6 +7,7 @@ namespace App\Services\Learn;
 use App\Enums\ClassroomEnrollmentStatus;
 use App\Enums\ClassroomNotice;
 use App\Enums\ClassroomStatus;
+use App\Exceptions\Classroom\ClassroomPurgeStartedException;
 use App\Models\Classroom;
 use App\Models\ClassroomEnrollment;
 use App\Models\User;
@@ -31,6 +32,10 @@ use Illuminate\Support\Facades\DB;
  * Under the class row lock (FOR UPDATE): a join, an import, or a staff
  * change waits for it and then sees the class ended. Projects are locked
  * after the class.
+ *
+ * Also the rules for new dates on an ended class (applyNewDates()), shared
+ * by a teacher's PATCH and an admin opening the class again, so both bring a
+ * class back the same way.
  */
 final class ClassroomLifecycle
 {
@@ -105,5 +110,58 @@ final class ClassroomLifecycle
 
             return $classroom;
         });
+    }
+
+    /**
+     * A new `ends_at` or `archive_days` the caller filled into a class it
+     * locked FOR UPDATE (a teacher's PATCH, an admin opening the class again).
+     * Fills, the caller saves:
+     *
+     * - past `purge_at` the dates are final (CLASSROOM_PURGE_STARTED): the
+     *   sweep may already have deleted seats, and a class brought back now
+     *   would run without them;
+     * - a new `ends_at` on an `archived` class brings it back to `active`:
+     *   `archived_at`, `purge_at`, and the purge reminders are cleared, and
+     *   the sweep archives it again at the new end. Its projects stay asleep
+     *   until someone wakes or deploys them;
+     * - a new `ends_at` clears `end_reminded_at`, so participants are told
+     *   the new date once.
+     *
+     * A `purged` class is the caller's to refuse (CLASSROOM_PURGED) before it
+     * fills anything.
+     *
+     * @return bool Whether an `archived` class came back to `active`.
+     *
+     * @throws ClassroomPurgeStartedException
+     */
+    public function applyNewDates(Classroom $locked, CarbonImmutable $now): bool
+    {
+        if (! $locked->isDirty(['ends_at', 'archive_days'])) {
+            return false;
+        }
+
+        if ($locked->status === ClassroomStatus::Archived && $locked->purge_at?->lessThanOrEqualTo($now) === true) {
+            throw new ClassroomPurgeStartedException;
+        }
+
+        if (! $locked->isDirty('ends_at')) {
+            return false;
+        }
+
+        $locked->end_reminded_at = null;
+
+        if ($locked->status !== ClassroomStatus::Archived) {
+            return false;
+        }
+
+        $locked->forceFill([
+            'status' => ClassroomStatus::Active,
+            'archived_at' => null,
+            'purge_at' => null,
+            'purge_reminded_14_days_at' => null,
+            'purge_reminded_3_days_at' => null,
+        ]);
+
+        return true;
     }
 }

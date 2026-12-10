@@ -6,7 +6,10 @@ namespace App\Http\Resources\Api\V1\Auth;
 
 use App\Data\Auth\AccountExportData;
 use App\Http\Resources\Api\V1\Notification\NotificationResource;
+use App\Models\AssignmentCheck;
+use App\Models\AssignmentSubmission;
 use App\Models\ClassroomEnrollment;
+use App\Models\ClassroomStaff;
 use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\Feedback;
@@ -88,10 +91,11 @@ final class AccountExportResource extends JsonResource
                     'created_at' => $claim->created_at?->toAtomString(),
                 ])->all(),
                 /**
-                 * Places in classes (ADR-026): the class, the status, the student number given when joining, and
-                 * when. An enrollment that ended with a deleted account is no longer linked to it.
+                 * Places in classes (ADR-026): the class, the status, the student number given when joining (this
+                 * account's own; never another participant's), when, and this account's submissions with their
+                 * checks. An enrollment that ended with a deleted account is no longer linked to it.
                  *
-                 * @var list<array{classroom_id: string, classroom_name: string|null, status: string, student_number: string|null, joined_at: string|null}>
+                 * @var list<array{classroom_id: string, classroom_name: string|null, status: string, student_number: string|null, joined_at: string|null, submissions: list<array{assignment_id: string, assignment_title: string|null, due_at: string|null, project_id: string|null, submitted_at: string|null, submitted_deployment_id: string|null, submitted_commit_sha: string|null, late: bool|null, checks: list<array{deployment_id: string|null, trigger: string, result: string, http_status: int|null, duration_ms: int, checked_at: string}>}>}>
                  */
                 'classroom_enrollments' => $user->classroomEnrollments->sortBy('created_at')->values()->map(static fn (ClassroomEnrollment $enrollment): array => [
                     'classroom_id' => $enrollment->classroom_id,
@@ -99,6 +103,39 @@ final class AccountExportResource extends JsonResource
                     'status' => $enrollment->status->value,
                     'student_number' => $enrollment->student_number,
                     'joined_at' => $enrollment->joined_at?->toAtomString(),
+                    'submissions' => $enrollment->submissions->map(static fn (AssignmentSubmission $submission): array => [
+                        'assignment_id' => $submission->assignment_id,
+                        'assignment_title' => $submission->assignment?->title,
+                        'due_at' => $submission->assignment?->due_at->toAtomString(),
+                        'project_id' => $submission->project_id,
+                        'submitted_at' => $submission->submitted_at?->toAtomString(),
+                        'submitted_deployment_id' => $submission->submitted_deployment_id,
+                        'submitted_commit_sha' => $submission->submitted_commit_sha,
+                        'late' => $submission->late,
+                        'checks' => $submission->checks->map(static fn (AssignmentCheck $check): array => [
+                            'deployment_id' => $check->deployment_id,
+                            'trigger' => $check->trigger->value,
+                            'result' => $check->result->value,
+                            'http_status' => $check->http_status,
+                            'duration_ms' => $check->duration_ms,
+                            'checked_at' => $check->checked_at->toAtomString(),
+                        ])->all(),
+                    ])->all(),
+                ])->all(),
+                /**
+                 * Classes this account teaches or mentors (ADR-026), without their participants: the class, its
+                 * host team, the role, and since when.
+                 *
+                 * @var list<array{classroom_id: string, classroom_name: string|null, host_workspace_id: string|null, classroom_status: string|null, ends_at: string|null, role: string, added_at: string|null}>
+                 */
+                'classroom_staff' => $user->classroomStaff->sortBy('created_at')->values()->map(static fn (ClassroomStaff $staff): array => [
+                    'classroom_id' => $staff->classroom_id,
+                    'classroom_name' => $staff->classroom?->name,
+                    'host_workspace_id' => $staff->classroom?->host_workspace_id,
+                    'classroom_status' => $staff->classroom?->status->value,
+                    'ends_at' => $staff->classroom?->ends_at->toAtomString(),
+                    'role' => $staff->role->value,
+                    'added_at' => $staff->created_at?->toAtomString(),
                 ])->all(),
                 'workspaces' => $user->workspaces->map(static fn (Workspace $workspace): array => [
                     'id' => $workspace->id,
@@ -167,6 +204,12 @@ final class AccountExportResource extends JsonResource
                 'project_id' => $feedback->project_id,
                 'deployment_id' => $feedback->deployment_id,
                 'consent' => $feedback->consent,
+                /** The class of a `learn_pilot` survey answer; null for other categories, and once the class is deleted. */
+                'classroom_id' => $feedback->classroom_id,
+                /** `yes`, `maybe`, or `no` for a `learn_pilot` survey answer; null otherwise. */
+                'survey_reuse' => $feedback->survey_reuse?->value,
+                /** `fewer`, `same`, or `more` for a `learn_pilot` survey answer; null otherwise. */
+                'survey_technical_questions' => $feedback->survey_question_trend?->value,
                 'created_at' => $feedback->created_at?->toAtomString(),
             ])->all(),
         ];
