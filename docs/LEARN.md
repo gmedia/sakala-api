@@ -2,9 +2,9 @@
 
 Kelas menempel di workspace tim biasa (host) yang profil batasnya mengizinkan. Setiap peserta yang bergabung mendapat **ruang peserta**: workspace bertipe `class_seat` miliknya sendiri, dengan pengajar dan mentor kelas yang masih sah sebagai `viewer`. Karena itu batas akses proyek, deployment, log, secret, dan credential database tetap ditegakkan policy workspace yang sudah ada: staf membaca proyek peserta tanpa pernah melihat nilai secret atau credential, dan peserta tidak bisa melihat ruang peserta lain (ADR-026, keputusan maintainer 30 November 2026).
 
-Dokumen ini adalah kontrak tiga irisan pertama: kelas, tautan kelas, bergabung, menghapus kelas kosong (A1); kelola staf, daftar peserta, unggah CSV dengan undangan email, kirim ulang dan cabut undangan, serta penyapu undangan kedaluwarsa (A2); lalu penugasan, cek deployment, pengumpulan, dan ringkasan pengajar (A3, [Penugasan](#penugasan-irisan-a3)); lalu snapshot tenggat, survei pengajar, ekspor akun, dan alat admin (A6, [Metrik pilot dan admin](#metrik-pilot-dan-admin-irisan-a6)). Batas agregat kelas dan siklus akhir kelas menyusul di rilis berikutnya.
+Dokumen ini adalah kontrak irisan Learn: kelas, tautan kelas, bergabung, menghapus kelas kosong (A1); kelola staf, daftar peserta, unggah CSV dengan undangan email, kirim ulang dan cabut undangan, serta penyapu undangan kedaluwarsa (A2); lalu penugasan, cek deployment, pengumpulan, dan ringkasan pengajar (A3, [Penugasan](#penugasan-irisan-a3)); lalu batas container dan build bersama per kelas (A4, [Batas agregat kelas](#batas-agregat-kelas-irisan-a4)); lalu akhir kelas, mengeluarkan peserta, dan memindahkan proyek ke workspace pribadi (A5, [Akhir kelas](#akhir-kelas-irisan-a5)); lalu snapshot tenggat, survei pengajar, ekspor akun, dan alat admin (A6, [Metrik pilot dan admin](#metrik-pilot-dan-admin-irisan-a6)).
 
-Fitur ini hanya aktif bila `SAKALA_LEARN_ENABLED=true` (default mati). Selama mati, semua endpoint di bawah dijawab `404` tanpa `code`, seolah tidak ada, dan `learn.enabled` di `GET app/pilot-limits` bernilai `false`. Ruang peserta yang sudah ada tetap bisa dibuka anggotanya lewat endpoint workspace biasa.
+Fitur ini hanya aktif bila `SAKALA_LEARN_ENABLED=true` (default mati). Selama mati, semua endpoint di bawah dijawab `404` tanpa `code`, seolah tidak ada, dan `learn.enabled` di `GET app/pilot-limits` bernilai `false`. Ruang peserta yang sudah ada tetap bisa dibuka anggotanya lewat endpoint workspace biasa. Dua hal sengaja tetap berjalan saat fitur mati: penyapu `classrooms:sweep` dan `POST app/projects/{project}/move-to-personal` ([alasannya](#saat-learn-dimatikan)).
 
 ## Menyalakan
 
@@ -18,8 +18,8 @@ Fitur ini hanya aktif bila `SAKALA_LEARN_ENABLED=true` (default mati). Selama ma
 | `max_classrooms` | integer `0..100` | Kelas `active` dan `archived` yang boleh dimiliki tim di bawah profil ini. | `SAKALA_CLASSROOM_DEFAULT_MAX_COUNT`, kosong berarti `0` |
 | `max_classroom_participants` | integer `0..500` | Peserta aktif per kelas. | `SAKALA_CLASSROOM_DEFAULT_MAX_PARTICIPANTS`, kosong berarti `10` |
 | `classroom_seat_limit_profile_id` | UUID profil lain | Profil yang dipasang ke setiap ruang peserta baru, dengan `limit_profile_source = classroom`. Tidak boleh profil itu sendiri. | Ruang peserta memakai default ruang peserta |
-| `max_classroom_active_containers` | integer `0..1000` | Container berjalan semua ruang peserta satu kelas, dijumlah. **Disimpan, belum ditegakkan** sampai irisan batas agregat. | belum berlaku |
-| `max_classroom_builds_per_hour` | integer `0..1000` | Build semua ruang peserta satu kelas per jam bergulir. **Disimpan, belum ditegakkan.** | belum berlaku |
+| `max_classroom_active_containers` | integer `0..1000` | Container berjalan semua ruang peserta satu kelas, dijumlah ([Batas agregat kelas](#batas-agregat-kelas-irisan-a4)). `0`: tidak ada container ruang peserta yang boleh berjalan. | `SAKALA_CLASSROOM_DEFAULT_MAX_ACTIVE_CONTAINERS`, kosong berarti `3` |
+| `max_classroom_builds_per_hour` | integer `0..1000` | Build semua ruang peserta satu kelas dalam 60 menit bergulir. `0`: tanpa batas kelas (batas build ruang peserta sendiri tetap berlaku). | `SAKALA_CLASSROOM_DEFAULT_MAX_BUILDS_PER_HOUR`, kosong berarti `20` |
 
 Hanya workspace bertipe `team` yang bisa menjadi host. Workspace pribadi dan ruang peserta selalu punya batas kelas `0`, apa pun profilnya. Menghapus profil yang dipakai sebagai profil ruang peserta mengosongkan `classroom_seat_limit_profile_id` di profil host; ruang peserta yang sudah memakainya menahan penghapusan seperti biasa (`409 LIMIT_PROFILE_IN_USE`).
 
@@ -88,8 +88,11 @@ Ruang peserta adalah workspace biasa dengan `type = class_seat`. Ia muncul di `G
 | `classroom` | object atau null | Untuk `type = class_seat`: kelas pemilik ruang itu. `null` untuk `personal` dan `team`, termasuk tim host kelas. |
 | `classroom.id` | string UUID | ID kelas. Peserta membuka `GET app/classrooms/{id}/me/assignments`; staf membuka halaman kelas. |
 | `classroom.name` | string | Nama kelas saat ini. Jangan menebaknya dari nama ruang (`<kelas> · Kursi <n>`), yang terpotong di 100 karakter dan tidak ikut berubah saat kelas diganti namanya. |
-| `classroom.status` | `ClassroomStatus`: `active` \| `archived` \| `purged` | Status kelas; sekarang selalu `active` sampai penyapu akhir kelas ada. |
+| `classroom.status` | `ClassroomStatus`: `active` \| `archived` \| `purged` | Status kelas ([Akhir kelas](#akhir-kelas-irisan-a5)). |
 | `classroom.ends_at` | string ISO 8601 | Akhir kelas. Setelah lewat, semua penulisan peserta dan pengajar dijawab `409 CLASSROOM_ARCHIVED`, jadi Console bisa menonaktifkan tombolnya lebih dulu. |
+| `classroom.purge_at` | string ISO 8601 atau null | Kapan data peserta kelas dihapus (`ends_at` + `archive_days`); `null` selama kelas berjalan. |
+| `classroom.seat_status` | `active` \| `removed` | `removed` bila pengajar mengeluarkan peserta pemilik ruang ini: deploy dan proyek baru di ruang ini ditolak `409 CLASSROOM_PARTICIPANT_REMOVED`. Skema OpenAPI-nya `ClassroomEnrollmentStatus`, tetapi ruang yang masih ada hanya pernah `active` atau `removed`. |
+| `classroom.seat_deletes_at` | string ISO 8601 atau null | Kapan ruang ini dan proyeknya dihapus kalau tidak dipindahkan dulu: `purge_at` kelas, atau untuk `removed` 14 hari setelah dikeluarkan (atau `purge_at` bila lebih cepat). `null` selama ruang tidak akan dihapus. Bahan banner "Kelas selesai" di Console. |
 
 Resource ini hanya dikirim ke anggota workspace itu: peserta pemiliknya dan staf kelas sebagai `viewer`. Peserta lain, staf kelas lain, dan pemilik host yang bukan staf mendapat `403` di `GET app/workspaces/{workspace}` dan tidak melihat ruangnya di daftar, jadi tidak pernah menerima field ini. Daftar workspace memuat kelas semua ruang peserta dengan satu query (relasi `Workspace::seatClassroom()` lewat `classroom_enrollments.seat_workspace_id`), dan tanpa query tambahan bila tidak ada ruang peserta; jumlah query daftar sama untuk 1 atau banyak ruang (`ClassroomDiscoveryTest`).
 
@@ -100,7 +103,7 @@ Tidak ada `GET app/me/classrooms`. Daftar kelas peserta adalah ruang di `GET app
 - Tidak menghitung jatah tim peserta (`SAKALA_MAX_OWNED_TEAMS_PER_USER` hanya menghitung `team`).
 - Aksi kelola ditutup di dua lapis. `WorkspacePolicy` menolak ganti nama, hapus, undang, ubah atau keluarkan anggota, dan keluar untuk siapa pun (`403` generik). Action-nya sendiri juga menolak dengan `409 WORKSPACE_MANAGED_BY_CLASSROOM` bila dipanggil jalur lain. Jadi peserta tidak bisa mengeluarkan pengajar atau mengundang teman, dan pengajar tidak bisa meninggalkan ruang peserta. Membaca ruang dan daftar anggotanya tetap terbuka untuk anggotanya, tanpa alamat email siapa pun, juga untuk peserta yang menjadi `owner`.
 - Proyek, variabel, dan database di ruang peserta memakai endpoint yang sudah ada. Staf sebagai `viewer` membaca proyek, deployment, event, dan log, dan selalu ditolak `403` untuk nilai secret, credential database, bucket, dan Valkey, serta semua perubahan.
-- **Peserta menghapus akun**: ruang pesertanya ikut dihapus seperti workspace pribadi. Proyeknya lewat jalur hapus proyek biasa (secret langsung dihapus, baris menunggu purge tanpa workspace), database, bucket, dan Valkey-nya di-drop di node. Keanggotaannya menjadi `ended`: NIM, `user_id`, dan `seat_workspace_id` dikosongkan, barisnya tetap untuk hitungan kelas (audit `classroom.enrollment_ended`, `reason: account_deleted`). Tempatnya di kelas kosong lagi.
+- **Peserta menghapus akun**: ruang pesertanya (juga ruang yang sudah `removed`) ikut dihapus seperti workspace pribadi. Proyeknya lewat jalur hapus proyek biasa (secret langsung dihapus, baris menunggu purge tanpa workspace), database, bucket, dan Valkey-nya di-drop di node (`WorkspaceContentEraser`, jalur yang sama dengan purge kelas). Keanggotaannya menjadi `ended`: NIM, nama dan alamat CSV, `user_id`, dan `seat_workspace_id` dikosongkan, submission dan hasil ceknya dihapus, barisnya tetap untuk hitungan kelas (audit `classroom.enrollment_ended`, `reason: account_deleted`). Tempatnya di kelas kosong lagi.
 - **Ekspor akun** (`GET auth/account/export`) memuat data Learn milik akun itu sendiri, lihat [Ekspor akun](#ekspor-akun).
 
 ## Endpoint
@@ -112,13 +115,14 @@ Semua di bawah `/api/v1`. Pesan error berbahasa Indonesia; Console membaca `code
 | `GET` | `app/workspaces/{workspace}/classrooms` | anggota host | – | `200` daftar `ClassroomResource`, terbaru dulu | – |
 | `POST` | `app/workspaces/{workspace}/classrooms` | `owner`, `member` host | `name`, `ends_at`, `archive_days`, `asks_student_number` | `201` `ClassroomResource` | `422 CLASSROOM_LIMIT_REACHED` |
 | `GET` | `app/classrooms/{classroom}` | pengajar, mentor | – | `200` `ClassroomResource` | – |
-| `PATCH` | `app/classrooms/{classroom}` | pengajar | field mana pun dari `POST` | `200` `ClassroomResource` | `409 CLASSROOM_ENDED_BY_ADMIN` (mengubah `ends_at` kelas yang diakhiri admin) |
+| `PATCH` | `app/classrooms/{classroom}` | pengajar | field mana pun dari `POST` | `200` `ClassroomResource` | `409 CLASSROOM_ENDED_BY_ADMIN` (mengubah `ends_at` kelas yang diakhiri admin), `409 CLASSROOM_PURGED`, `409 CLASSROOM_PURGE_STARTED`, `422 errors.archive_days` ([Memperpanjang](#mengakhiri-lebih-awal-dan-memperpanjang)) |
+| `POST` | `app/classrooms/{classroom}/end` | pengajar | – | `200` `ClassroomResource` (`archived`) | `409 CLASSROOM_ARCHIVED`, `409 CLASSROOM_PURGED` |
 | `DELETE` | `app/classrooms/{classroom}` | pengajar | – | `204` | `409 CLASSROOM_NOT_EMPTY` |
 | `GET` | `app/classrooms/{classroom}/join-link` | pengajar | – | `200` `ClassroomJoinLinkResource` | `404 CLASSROOM_JOIN_LINK_MISSING` |
 | `POST` | `app/classrooms/{classroom}/join-link` | pengajar | – | `201` `ClassroomJoinLinkResource` | `409 CLASSROOM_ARCHIVED` |
 | `DELETE` | `app/classrooms/{classroom}/join-link` | pengajar | – | `204`, juga bila tidak ada tautan | – |
 | `GET` | `public/classroom-invites/{token}` | siapa pun, **tanpa sesi** | – | `200` `ClassroomInviteResource` | `404 CLASSROOM_INVITE_INVALID`, `409 CLASSROOM_ARCHIVED` |
-| `POST` | `app/classroom-invites/{token}/accept` | akun login, email terverifikasi | `student_number` | `201` `ClassroomEnrollmentResource` | `403 EMAIL_VERIFICATION_REQUIRED`, `404 CLASSROOM_INVITE_INVALID`, `409 CLASSROOM_ARCHIVED`, `409 CLASSROOM_ALREADY_JOINED`, `422 CLASSROOM_FULL` (hanya lewat tautan kelas) |
+| `POST` | `app/classroom-invites/{token}/accept` | akun login, email terverifikasi | `student_number` | `201` `ClassroomEnrollmentResource` | `403 EMAIL_VERIFICATION_REQUIRED`, `404 CLASSROOM_INVITE_INVALID`, `409 CLASSROOM_ARCHIVED`, `409 CLASSROOM_ALREADY_JOINED`, `409 CLASSROOM_PARTICIPANT_REMOVED` (hanya lewat tautan kelas), `422 CLASSROOM_FULL` (hanya lewat tautan kelas) |
 | `GET` | `app/classrooms/{classroom}/staff` | pengajar, mentor | – | `200` daftar `ClassroomStaffResource`, pengajar dulu, lalu yang paling lama | – |
 | `POST` | `app/classrooms/{classroom}/staff` | pengajar | `user_id`, `role` | `201` `ClassroomStaffResource` | `422 CLASSROOM_STAFF_NOT_ELIGIBLE`, `409 CLASSROOM_ALREADY_STAFF` |
 | `PATCH` | `app/classrooms/{classroom}/staff/{staff}` | pengajar | `role` | `200` `ClassroomStaffResource` | `422 CLASSROOM_STAFF_NOT_ELIGIBLE`, `409 CLASSROOM_LAST_TEACHER` |
@@ -128,14 +132,16 @@ Semua di bawah `/api/v1`. Pesan error berbahasa Indonesia; Console membaca `code
 | `POST` | `app/classrooms/{classroom}/roster/import` | pengajar | multipart `file` | `200` `ClassroomRosterImportResource` | `422 CLASSROOM_ROSTER_INVALID`, `422 CLASSROOM_FULL`, `409 CLASSROOM_ARCHIVED`, `429 CLASSROOM_INVITE_RATE_LIMITED`, `503 EMAIL_DELIVERY_UNAVAILABLE` |
 | `POST` | `app/classrooms/{classroom}/invitations/{invitation}/resend` | pengajar | – | `200` `ClassroomParticipantResource` | `422 CLASSROOM_FULL`, `409 CLASSROOM_ARCHIVED`, `429 CLASSROOM_INVITE_RATE_LIMITED`, `503 EMAIL_DELIVERY_UNAVAILABLE` |
 | `DELETE` | `app/classrooms/{classroom}/invitations/{invitation}` | pengajar | – | `204` | `429` bawaan Laravel (batas permintaan) |
+| `DELETE` | `app/classrooms/{classroom}/participants/{enrollment}` | pengajar | – | `200` `ClassroomParticipantResource` (`removed`) | `404` tanpa `code` bila bukan peserta aktif kelas itu; `429` bawaan Laravel |
+| `POST` | `app/projects/{project}/move-to-personal` | `owner` ruang peserta, **juga saat fitur mati** | – | `200` `ProjectResource` | `403`, `409 PROJECT_MOVE_BLOCKED`, `409 PROJECT_MOVED`, `422 PROJECT_MOVE_QUOTA_EXCEEDED` |
 
-`{staff}` dan `{invitation}` dicari lewat kelasnya (scoped binding), jadi ID milik kelas lain menjadi `404` tanpa `code`. `{invitation}` hanya cocok dengan undangan yang belum diterima, hidup atau kedaluwarsa; baris yang sudah `active` juga `404` di sana. Semua `404` itu, juga untuk `{workspace}` dan `{classroom}`, memakai body generik yang sama, jadi Console tidak bisa (dan tidak perlu) membedakan ID salah dari baris yang sudah diterima atau dicabut. Validasi gagal menjawab `422` dengan `errors.<field>`.
+`{staff}`, `{invitation}`, dan `{enrollment}` dicari lewat kelasnya (scoped binding), jadi ID milik kelas lain menjadi `404` tanpa `code`. `{enrollment}` mengeluarkan hanya peserta `active`; undangan, baris yang sudah `removed` atau `ended`, juga `404`. `{invitation}` hanya cocok dengan undangan yang belum diterima, hidup atau kedaluwarsa; baris yang sudah `active` juga `404` di sana. Semua `404` itu, juga untuk `{workspace}` dan `{classroom}`, memakai body generik yang sama, jadi Console tidak bisa (dan tidak perlu) membedakan ID salah dari baris yang sudah diterima atau dicabut. Validasi gagal menjawab `422` dengan `errors.<field>`.
 
 Batas permintaan (jawaban `429` bawaan Laravel):
 
 - `GET public/classroom-invites/{token}`: `SAKALA_CLASSROOM_INVITE_RATE_LIMIT` per menit **per IP** (default `60`, cukup untuk satu kelas di balik satu NAT kampus yang membuka tautan bersamaan).
 - `POST app/classroom-invites/{token}/accept`: `SAKALA_CLASSROOM_JOIN_RATE_LIMIT` per menit **per akun** (default `10`).
-- `roster/preview`, `roster/import`, `invitations/{invitation}/resend`, dan `DELETE invitations/{invitation}`: `SAKALA_CLASSROOM_ROSTER_RATE_LIMIT` per menit **per akun** (default `10`). Email undangan punya batas harian sendiri, di [Email undangan](#email-undangan).
+- `roster/preview`, `roster/import`, `invitations/{invitation}/resend`, `DELETE invitations/{invitation}`, dan `DELETE participants/{enrollment}`: `SAKALA_CLASSROOM_ROSTER_RATE_LIMIT` per menit **per akun** (default `10`). Email undangan punya batas harian sendiri, di [Email undangan](#email-undangan).
 
 `{token}` hanya menerima huruf, angka, `-`, dan `_`, paling panjang 128; bentuk lain menjadi `404` route tanpa `code`.
 
@@ -259,7 +265,7 @@ Satu baris daftar peserta, untuk pengajar dan mentor kelas itu. Urutan: baris ya
 | Field | Tipe | Arti |
 | --- | --- | --- |
 | `id` | string UUID | ID enrollment; pada undangan juga `{invitation}` untuk kirim ulang dan cabut. |
-| `status` | `invited` \| `expired` \| `active` \| `ended` | `invited`: undangan masih berlaku. `expired`: undangan lewat kedaluwarsa, bisa dikirim ulang. `active`: sudah bergabung. `ended`: akun peserta dihapus. Dihitung saat dibaca, jadi tepat tanpa menunggu penyapu. |
+| `status` | `invited` \| `expired` \| `active` \| `removed` \| `ended` | `invited`: undangan masih berlaku. `expired`: undangan lewat kedaluwarsa, bisa dikirim ulang. `active`: sudah bergabung. `removed`: dikeluarkan pengajar; ruangnya tidur sampai `seat_deletes_at`. `ended`: akun peserta dihapus, atau kelas sudah di-purge. Dihitung saat dibaca, jadi tepat tanpa menunggu penyapu. |
 | `source` | `link` \| `csv` | Bergabung lewat tautan kelas, atau diundang dari CSV. |
 | `invited_name` | string atau null | Nama di baris CSV; `null` untuk baris tautan dan setelah `ended`. |
 | `invited_email` | string atau null | Alamat di baris CSV, huruf kecil; `null` untuk baris tautan dan setelah `ended`. Disebut di design §7 ("email, hanya baris CSV"). |
@@ -269,6 +275,8 @@ Satu baris daftar peserta, untuk pengajar dan mentor kelas itu. Urutan: baris ya
 | `invited_at` | string ISO 8601 atau null | Kapan email undangan terakhir dikirim; `null` untuk baris tautan. |
 | `invite_expires_at` | string ISO 8601 atau null | Kedaluwarsa undangan yang belum diterima; `null` setelah diterima dan untuk baris tautan. |
 | `joined_at` | string ISO 8601 atau null | Kapan bergabung; `null` untuk undangan. |
+| `removed_at` | string ISO 8601 atau null | Kapan pengajar mengeluarkannya; `null` untuk baris lain. |
+| `seat_deletes_at` | string ISO 8601 atau null | Kapan ruang dan proyeknya dihapus: untuk `removed` 14 hari setelah `removed_at` atau `purge_at` kelas bila lebih cepat; untuk `active` `purge_at` kelas setelah kelas selesai. `null` tanpa ruang dan selama kelas berjalan. |
 
 ### `ClassroomResource`
 
@@ -277,17 +285,20 @@ Satu baris daftar peserta, untuk pengajar dan mentor kelas itu. Urutan: baris ya
 | `id` | string UUID | ID kelas. |
 | `host_workspace_id` | string UUID | Workspace tim tempat kelas menempel. |
 | `name` | string | Nama kelas. |
-| `status` | `active` \| `archived` \| `purged` | Saat ini selalu `active`; dua nilai lain datang bersama irisan akhir kelas. |
-| `ends_at` | string ISO 8601 | Kelas selesai. Setelah lewat, bergabung, membaca tautan publik, dan membuat tautan ditolak `CLASSROOM_ARCHIVED`. |
+| `status` | `active` \| `archived` \| `purged` | `active`: berjalan. `archived`: selesai; proyek peserta tidur, deploy ditolak, data disimpan sampai `purge_at`. `purged`: data peserta sudah dihapus; baris kelas, penugasan, dan jumlahnya tetap. |
+| `ends_at` | string ISO 8601 | Kelas selesai. Setelah lewat, bergabung, membaca tautan publik, dan membuat tautan ditolak `CLASSROOM_ARCHIVED`. Mengakhiri lebih awal memindahkannya ke saat itu. |
 | `ended_by_admin_at` | string ISO 8601 atau null | Admin Sakala mengakhiri kelas ini ([Alat admin](#alat-admin)). Selama terisi, mengubah `ends_at` lewat `PATCH` dijawab `409 CLASSROOM_ENDED_BY_ADMIN`; Console menonaktifkan tanggal selesai dan menyebut bahwa admin yang membukanya lagi. |
 | `archive_days` | integer | Hari data disimpan setelah selesai. |
+| `archived_at` | string ISO 8601 atau null | Kapan kelas menjadi `archived`; `null` selama berjalan. |
+| `purge_at` | string ISO 8601 atau null | Kapan ruang peserta dan data peserta dihapus (`ends_at` + `archive_days`), ditetapkan saat kelas selesai; `null` sebelumnya. |
+| `purged_at` | string ISO 8601 atau null | Kapan data peserta dihapus; `null` sampai `purged`. |
 | `asks_student_number` | boolean | Bergabung meminta NIM. |
 | `participants_count` | integer | Peserta aktif. |
 | `invitations_count` | integer | Undangan CSV yang belum diterima dan belum kedaluwarsa. Masing-masing memegang satu tempat. |
 | `expired_invitations_count` | integer | Undangan CSV yang sudah lewat kedaluwarsa, belum diterima, dan belum dihapus penyapu (paling lama 30 hari setelah kedaluwarsa). Tidak memegang tempat; pengajar bisa mengirim ulang atau mencabutnya. Dihitung saat dibaca dari `invite_expires_at`, sama seperti status `expired` di daftar peserta, jadi tepat tanpa menunggu penyapu. Di daftar kelas dihitung di query yang sama (satu subquery per hitungan), jadi jumlah query tidak bertambah dengan jumlah kelas. |
 | `max_participants` | integer | Tempat di kelas, dari profil host atau default instalasi: peserta aktif ditambah undangan hidup tidak melewatinya. |
 | `role` | `teacher` \| `mentor` \| null | Peran pemanggil di kelas; `null` untuk anggota host yang bukan staf. |
-| `join_link_expires_at` | string ISO 8601 atau null | Kedaluwarsa tautan kelas yang berlaku; `null` bila tidak ada, sudah kedaluwarsa, atau pemanggil bukan staf. Token tidak pernah ada di sini. |
+| `join_link_expires_at` | string ISO 8601 atau null | Kedaluwarsa tautan kelas yang berlaku; `null` bila tidak ada, sudah kedaluwarsa, kelas sudah selesai, atau pemanggil bukan staf. Token tidak pernah ada di sini. |
 | `created_at`, `updated_at` | string ISO 8601 | Waktu dibuat dan diubah. |
 
 ### `ClassroomJoinLinkResource`
@@ -334,7 +345,13 @@ Apakah akun ini bisa bergabung (email belum terverifikasi, sudah bergabung, kela
 | --- | --- | --- | --- |
 | `CLASSROOM_LIMIT_REACHED` | `422` | Host sudah punya `limit` kelas. Workspace pribadi, ruang peserta, dan tim tanpa profil host (dengan default `0`) menerima `limit: 0`. Dihitung di bawah row lock workspace host. | `limit`, `current` (integer) |
 | `CLASSROOM_FULL` | `422` | Peserta aktif ditambah undangan hidup sudah `limit` (bergabung lewat tautan, kirim ulang undangan kedaluwarsa), atau baris siap sebuah impor tidak muat. Dihitung di bawah row lock kelas, jadi dua permintaan tidak bisa sama-sama mengambil tempat terakhir. `code` sama di semua jalur; `message` menyapa pemanggilnya: saat bergabung "Kelas ini sudah penuh. Hubungi pengajarmu.", saat impor dan kirim ulang kalimat untuk pengajar (kurangi baris, cabut undangan yang tidak dipakai, atau minta admin Sakala menaikkan batas peserta kelas). | `limit` (integer) |
-| `CLASSROOM_ARCHIVED` | `409` | Kelas tidak `active` atau `ends_at` sudah lewat: bergabung, membaca tautan publik, membuat tautan, menambah, mengubah, dan mengurutkan penugasan, menautkan proyek, dan mengumpulkan ditolak. | – |
+| `CLASSROOM_ARCHIVED` | `409` | Kelas tidak `active` atau `ends_at` sudah lewat: bergabung, membaca tautan publik, membuat tautan, menambah, mengubah, dan mengurutkan penugasan, menautkan proyek, dan mengumpulkan ditolak; juga deploy (`POST .../deployments`, redeploy, rollback) dan membuat proyek, database, bucket, atau Valkey di ruang peserta kelas itu, dan `POST .../end` pada kelas yang sudah selesai. Bangun, baca, dan pindah proyek tetap jalan. | – |
+| `CLASSROOM_PARTICIPANT_REMOVED` | `409` | Deploy, atau membuat proyek, database, bucket, atau Valkey di ruang peserta yang pemiliknya sudah dikeluarkan pengajar; bangun, baca, dan pindah proyek tetap jalan sampai ruangnya dihapus. Juga akun yang dikeluarkan yang mencoba bergabung lagi lewat **tautan kelas**; `message` di jalur ini meminta peserta menghubungi pengajar untuk diundang lagi. Undangan baru dari pengajar tetap bisa diterima. | – |
+| `CLASSROOM_PURGE_STARTED` | `409` | `PATCH` yang mengubah `ends_at` atau `archive_days` pada kelas `archived` yang `purge_at`-nya sudah lewat: penyapu sedang (atau akan) menghapus ruang pesertanya, jadi kelas tidak bisa dibuka kembali. Nama dan `asks_student_number` tetap bisa diubah. | – |
+| `CLASSROOM_PURGED` | `409` | `PATCH` atau `POST .../end` pada kelas yang sudah `purged`. Kelasnya masih bisa dibaca dan dihapus. | – |
+| `PROJECT_MOVE_QUOTA_EXCEEDED` | `422` | Workspace pribadi tidak muat untuk proyek beserta yang ikut pindah. Tidak ada yang dipindahkan. | `resources`: array of `{resource, limit, in_use, needed}` (lihat [Pindah ke workspace pribadi](#pindah-ke-workspace-pribadi)) |
+| `PROJECT_MOVE_BLOCKED` | `409` | Pindah tidak bisa sekarang. Tidak ada yang dipindahkan. | `reason` (`deployment_in_progress`, `resource_shared`, `name_taken`), `resource_type` (`database`, `bucket`, `valkey`, atau null), `resource_name` (string atau null) |
+| `PROJECT_MOVED` | `409` | Deploy yang membaca proyek sebelum proyek dipindahkan. Tidak ada deployment dibuat; ulangi request-nya. | – |
 | `CLASSROOM_INVITE_INVALID` | `404` | Token salah, sudah diganti, dicabut, atau kedaluwarsa. Jawabannya sama untuk semua kasus, jadi mencoba token tidak memberi tahu token mana yang pernah ada. | – |
 | `CLASSROOM_ALREADY_JOINED` | `409` | Akun sudah peserta aktif kelas itu. Console membuka kelas (`classroom_id`) atau ruangnya (`seat_workspace_id`); nama kelas sudah ada dari `GET public/classroom-invites/{token}`. | `classroom_id` (string UUID, selalu ada), `seat_workspace_id` (string UUID atau null; `null` hanya bila dua permintaan bergabung bersamaan dan index unik yang menolak) |
 | `CLASSROOM_JOIN_LINK_MISSING` | `404` | Kelas tidak punya tautan yang berlaku untuk disalin ulang. | – |
@@ -355,10 +372,71 @@ Apakah akun ini bisa bergabung (email belum terverifikasi, sudah bergabung, kela
 | `ASSIGNMENT_NOTHING_DEPLOYED` | `409` | Proyek tertaut tidak punya deployment aktif atau yang sedang antre/build. | – |
 | `ASSIGNMENT_PAST_DUE` | `409` | `due_at` sudah lewat dan `allows_late` `false`. Pengumpulan sebelumnya tetap. | `due_at` (string ISO 8601) |
 | `ASSIGNMENT_CHECK_RATE_LIMITED` | `429` | "Periksa ulang" melewati batas per proyek atau per kelas. Tidak ada yang diantrekan. | `retry_after` (integer, detik) |
+| `CLASSROOM_CONTAINER_LIMIT` | `422` | Deploy, rollback, atau bangunkan dari Console akan membuat container semua ruang peserta kelas melewati `max_classroom_active_containers` ([Batas agregat kelas](#batas-agregat-kelas-irisan-a4)). Dihitung di bawah row lock kelas. | `limit`, `in_use` (integer) |
+| `CLASSROOM_BUILD_LIMIT` | `429` | Ruang peserta kelas sudah memulai `limit` build dalam 60 menit terakhir. | `limit`, `in_use`, `retry_after` (integer, detik) |
 | `CLASSROOM_ENDED_BY_ADMIN` | `409` | Pengajar mengubah `ends_at` kelas yang diakhiri admin. Seluruh request ditolak, field lain juga tidak berubah. Hanya admin yang membuka kelas lagi (`POST admin/classrooms/{classroom}/reopen`). | – |
 | `CLASSROOM_NOT_ENDED` | `409` | Admin membuka lagi kelas yang masih berjalan. | – |
 | `CLASSROOM_SURVEY_NOT_ELIGIBLE` | `409` | Pengajar yang baru menjadi pengajar setelah `ends_at` kelas (misalnya ditunjuk admin setelah kelas selesai) menjawab survei. Tidak ada yang disimpan. | – |
 | `CLASSROOM_SURVEY_NOT_OPEN` | `409` | Menjawab survei pengajar sebelum kelas selesai (masih `active` dan `ends_at` belum lewat). Tidak ada yang disimpan. | `opens_at` (string ISO 8601, sama dengan `ends_at` kelas) |
+
+## Batas agregat kelas (irisan A4)
+
+Selain batas ruang peserta masing-masing, semua ruang peserta satu kelas berbagi dua batas dari profil host (design ADR-026 §4 dan §10, keputusan nomor 5): container yang berjalan bersamaan dan build per jam. Gunanya menjaga satu kelas tidak menghabiskan node yang dipakai semua pengguna. Pengajar tidak mengatur angkanya; admin memasangnya lewat profil host.
+
+| Batas | Field profil host | `null` di profil, atau host tanpa profil | Default bawaan |
+| --- | --- | --- | --- |
+| Container berjalan semua ruang peserta kelas | `max_classroom_active_containers` | `SAKALA_CLASSROOM_DEFAULT_MAX_ACTIVE_CONTAINERS` | `3` |
+| Build semua ruang peserta kelas per 60 menit bergulir | `max_classroom_builds_per_hour` | `SAKALA_CLASSROOM_DEFAULT_MAX_BUILDS_PER_HOUR` | `20` |
+
+Variabel yang kosong (`KEY=`) berarti default bawaan, bukan `0`. `0` mengikuti batas workspace yang sejenis: `0` container berarti tidak ada container ruang peserta yang boleh berjalan (seperti `max_active_containers`), dan `0` build berarti batas build kelas mati (seperti `max_builds_per_hour`). Default bawaan sama dengan keputusan pilot (10 peserta, 3 container, 20 build per jam) dan sengaja kecil untuk self-host: node 2 vCPU dan 4 GB menjalankan sekitar 5 container 256 MB untuk semua pengguna. Instalasi dengan mesin yang lebih besar menaikkan kedua variabel itu, atau field profil host per kelas.
+
+**Kapan diperiksa.** Hanya untuk proyek di workspace `class_seat`, setelah batas ruang peserta itu sendiri (jadi kode batas workspace yang sudah ada tetap dijawab lebih dulu), di `PilotRuntimeLimitService`:
+
+| Jalur | Batas container kelas | Batas build kelas |
+| --- | --- | --- |
+| Deploy, redeploy, push otomatis, deploy ulang setelah rotasi credential atau database siap, rollback (`CreateDeploymentAction`) | ya, kalau deployment butuh container lebih banyak dari yang dipegang proyek sekarang | ya, kecuali deployment yang memakai ulang image (`build.mode = reused`) |
+| Bangunkan dari Console (`POST app/projects/{id}/wake`) dan dari halaman tidur (`POST public/projects/{slug}/wake`) | ya, untuk semua replika dan worker deployment yang tidur | – |
+| Buka penangguhan oleh admin (`unsuspend`) | ya; kalau penuh, proyek dibuka tanpa dinyalakan (`wake = container_limit_reached`), seperti batas workspace | – |
+| Restart (`POST app/projects/{id}/restart`) | tidak perlu: restart hanya untuk proyek `running` atau `crashed`, yang containernya sudah terhitung di batas kelas | – |
+
+Container yang dihitung sama dengan batas workspace (`Project::heldContainers()`): replika dan worker setiap proyek ruang peserta kelas itu yang sedang melayani (termasuk `crashed`), atau yang deployment-nya masih berjalan, atau yang `WakeProject`-nya masih antre atau berjalan (proyek itu masih `sleeping` sampai node melapor, tetapi slotnya sudah dipegang; wake yang gagal, kedaluwarsa, atau dibatalkan melepasnya). Proyek yang tidur tanpa wake terbuka tidak dihitung. Aturan wake terbuka ini berlaku untuk batas workspace juga ([API_CONVENTIONS](API_CONVENTIONS.md)). Ruang peserta yang keanggotaannya sudah `ended` tetap dihitung selama proyeknya berjalan. Build yang dihitung juga sama dengan batas workspace: deployment proyek ruang peserta kelas itu (proyek yang sudah dihapus ikut) yang dibuat dalam 60 menit terakhir dan membangun image, apa pun statusnya.
+
+Admin yang men-deploy tidak dibatasi, sama seperti batas workspace. Bangunkan berlaku untuk semua orang, admin juga, karena bisa datang dari pengunjung anonim. Batas berlaku selama ruang peserta ada, juga saat `SAKALA_LEARN_ENABLED` mati, supaya kelas yang fiturnya dimatikan tetap tidak menghabiskan node.
+
+**Jawaban.** `422 CLASSROOM_CONTAINER_LIMIT` dan `429 CLASSROOM_BUILD_LIMIT` (tabel [Error](#error)). Tidak ada deployment atau command yang dibuat. Contoh:
+
+```json
+{
+  "message": "Kelas sedang menjalankan 3 dari 3 aplikasi. Coba deploy lagi beberapa menit lagi; aplikasi yang tidak dibuka tidur sendiri setelah 10 menit.",
+  "code": "CLASSROOM_CONTAINER_LIMIT",
+  "limit": 3,
+  "in_use": 3
+}
+```
+
+```json
+{
+  "message": "Kelas ini sudah menjalankan 20 build dalam 60 menit terakhir, dan itu batas kelas. Coba deploy sekitar 12 menit lagi.",
+  "code": "CLASSROOM_BUILD_LIMIT",
+  "limit": 20,
+  "in_use": 20,
+  "retry_after": 712
+}
+```
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `limit` | integer, selalu ada | Batas kelas yang berlaku saat itu. |
+| `in_use` | integer, selalu ada | Container: yang sedang dijalankan semua ruang peserta kelas, termasuk container proyek ini sendiri kalau ia sudah berjalan. Build: build kelas dalam 60 menit terakhir. Bisa lebih besar dari `limit` kalau admin menurunkan batas. |
+| `retry_after` | integer detik, hanya di `CLASSROOM_BUILD_LIMIT` | Sampai build tertua yang dihitung keluar dari jendela, paling kecil `1`. Nilai yang sama dikirim sebagai header `Retry-After`. |
+
+`message` menyesuaikan diri: bangunkan memakai "Proyek ini belum bisa dibangunkan.", proyek dengan lebih dari satu container menyebut jumlahnya, dan bagian "tidur sendiri setelah N menit" memakai menit tidur ruang peserta itu (tidak ditulis kalau tidur otomatis mati). Console membaca `code`, bukan `message`. `CLASSROOM_BUILD_LIMIT` memakai `retry_after` seperti kode Learn lain, bukan `retry_after_seconds` milik `BUILD_RATE_LIMIT_EXCEEDED`.
+
+Halaman tidur (`POST public/projects/{slug}/wake`) tidak pernah menjawab `CLASSROOM_CONTAINER_LIMIT`. Kelas yang penuh dijawab sama persis dengan workspace yang penuh, `409 PROJECT_WAKE_LIMIT_EXCEEDED` tanpa angka, supaya jawaban publik tidak membuka bahwa proyek itu milik kelas. Push GitHub yang ditolak batas kelas dilewati dengan alasan yang sudah ada (`active_container_limit` atau `build_rate_limit` di audit `project.auto_deploy_skipped`) dan notifikasi yang menyebut kelas; deploy ulang otomatis setelah rotasi credential memakai `skipped_reason` yang sama. Penolakan dicatat sebagai usage signal `rejected_limits` dengan `scope` `classroom` dan `limit_name` `max_classroom_active_containers` atau `max_classroom_builds_per_hour`.
+
+**Posisi antrean.** Saat jam tenggat, deployment peserta bisa antre lama di node (design §10). `DeploymentResource.queue_position` (umum untuk semua pengguna, [API_CONVENTIONS](API_CONVENTIONS.md)) memberi perkiraan tempatnya di antrean build node selama `queue_state` `assigned`. Halaman penugasan peserta membaca deployment terbaru lewat `GET app/projects/{project}/deployments/{deployment}`.
+
+**Kunci.** Deploy, bangunkan, dan buka penangguhan mengunci workspace (`FOR NO KEY UPDATE`), lalu baris kelas ruang peserta (`FOR NO KEY UPDATE`), lalu proyek (`ContainerSlotLock`). Kelas yang dikunci dipakai ulang untuk semua cek di transaction itu, jadi kelas dicari sekali per deploy. Dua ruang peserta di kelas yang sama dihitung bergantian, jadi slot terakhir hanya didapat satu. Build kelas juga dihitung di bawah kunci kelas itu (desain mengizinkan tanpa kunci; karena kunci sudah diambil untuk container, hitungannya jadi tepat). Kunci ruang peserta sengaja `FOR NO KEY UPDATE`, bukan `FOR UPDATE`: menambah staf memegang kelas lalu menulis baris `viewer` ke setiap ruang peserta, dan foreign key-nya mengambil `FOR KEY SHARE` pada baris ruang peserta. Dengan `FOR UPDATE`, deploy yang memegang ruang peserta lalu menunggu kelas akan deadlock dengan tambah staf (test `ClassroomCapacityLockingTest` membuktikannya gagal dengan `FOR UPDATE`). Semua penulis lain yang menghitung kuota workspace tetap bentrok dengan kunci ini.
 
 ## Penugasan (irisan A3)
 
@@ -483,6 +561,7 @@ Status peserta dihitung saat dibaca dari data deployment dan cek, tidak disimpan
 | `status` | Label di design | Aturan |
 | --- | --- | --- |
 | `not_started` | Belum mulai | belum ada proyek tertaut, atau proyeknya belum punya deployment |
+| `moved` | Dipindahkan peserta | peserta memindahkan proyek tertaut ke workspace pribadinya (A5); yang sudah dikumpulkan tetap tampil, menautkan proyek lain memulai lagi |
 | `in_progress` | Berjalan | deployment terbaru `queued` atau sedang build/start (status apa pun yang belum selesai) |
 | `failed` | Gagal build | deployment terbaru `failed`; `failure_category` dari `DeploymentFailureClassifier` (sama dengan ringkasan admin), `unknown` tanpa kode |
 | `unchecked` | (tambahan) | deployment terbaru berhasil, tetapi belum ada cek untuk deployment itu: cek masih antre, atau worker antrean mati |
@@ -514,7 +593,7 @@ Posisi satu peserta pada satu penugasan. Untuk peserta lewat `GET .../submission
 
 | Field | Tipe | Arti |
 | --- | --- | --- |
-| `status` | `not_started` \| `in_progress` \| `failed` \| `unchecked` \| `unhealthy` \| `healthy` | [Status turunan](#status-turunan). |
+| `status` | `not_started` \| `moved` \| `in_progress` \| `failed` \| `unchecked` \| `unhealthy` \| `healthy` | [Status turunan](#status-turunan). |
 | `failure_category` | `DeploymentFailureCategory` atau null | Hanya untuk `failed`: `checkout`, `build`, `release`, `start`, `health`, `route`, `timeout`, `resource`, `node`, `scheduling`, `unknown`. |
 | `submission_id` | string UUID atau null | `null` sebelum ada proyek tertaut. |
 | `project` | object atau null | `id`, `name`, `public_url` (alamat yang dibuka orang), `runtime_status` (`RuntimeStatus`, misalnya `running` atau `sleeping`), `repository_url` (string, `https://github.com/owner/repo`, tidak pernah memuat credential) dan `branch` (string): repository dan branch yang di-deploy, sama seperti `ProjectResource` yang sudah terbuka untuk semua anggota ruang peserta. Semua field ini selalu ada bila `project` bukan `null`. Tidak ada variabel, perintah build atau start, atau hasil inspeksi. `null` tanpa proyek tertaut atau bila proyeknya dihapus. |
@@ -526,6 +605,7 @@ Posisi satu peserta pada satu penugasan. Untuk peserta lewat `GET .../submission
 | `submitted_deployment_id` | string UUID atau null | Deployment yang dicatat saat itu. |
 | `submitted_commit_sha` | string atau null | Commit-nya; `null` sampai diketahui. |
 | `late` | boolean atau null | Dikumpulkan setelah `due_at`; `null` sebelum mengumpulkan. |
+| `project_moved_at` | string ISO 8601 atau null | Kapan peserta memindahkan proyek tertaut ke workspace pribadinya (`status` `moved`); `null` selain itu. |
 | `last_check` | `AssignmentCheckResource` atau null | Cek terbaru submission ini, dari deployment mana pun. |
 
 ### `AssignmentCheckResource`
@@ -546,7 +626,7 @@ Posisi satu peserta pada satu penugasan. Untuk peserta lewat `GET .../submission
 | --- | --- | --- |
 | `assignment_id` | string UUID | Penugasannya. |
 | `participants_count` | integer | Peserta aktif kelas. |
-| `counts` | object | Jumlah peserta per status: `not_started`, `in_progress`, `failed`, `unchecked`, `unhealthy`, `healthy` (integer, selalu keenamnya, jumlahnya sama dengan `participants_count`). |
+| `counts` | object | Jumlah peserta per status: `not_started`, `moved`, `in_progress`, `failed`, `unchecked`, `unhealthy`, `healthy` (integer, selalu ketujuhnya, jumlahnya sama dengan `participants_count`). |
 | `failure_categories` | array of `{category, count}` | Kategori dari peserta `failed`, terbanyak dulu (seri mengikuti urutan enum), kategori bernilai 0 tidak ditampilkan. Design §6 menambahkan "cek gagal" ke daftar ini; di API angkanya adalah `counts.unhealthy`, dan Console yang menampilkannya berdampingan. |
 | `submitted_count` | integer | Peserta yang sudah menekan "Kumpulkan". |
 | `late_count` | integer | Dari mereka, yang terlambat. |
@@ -580,6 +660,93 @@ Satu peserta aktif di daftar staf, urut waktu bergabung. Halaman standar Laravel
 | `reason` | `sleeping` \| `not_running` \| `no_project` \| `rate_limited` \| null | Alasan dilewati; `null` untuk `queued`. |
 
 Semua enum di atas di dokumen OpenAPI berupa `$ref` ke skema yang dibuat dari enum PHP-nya (`AssignmentParticipantStatus`, `AssignmentCheckResult`, `AssignmentCheckTrigger`, `AssignmentCheckOutcome`, `AssignmentCheckSkipReason`, `DeploymentFailureCategory`, `DeploymentStatus`, `RuntimeStatus`), dan `ClassroomOpenApiEnumTest` mencocokkannya. Console menampilkan nilai yang tidak dikenal sebagai keadaan umum.
+
+## Akhir kelas (irisan A5)
+
+Kelas berakhir dalam beberapa langkah tertulis (design ADR-026 §8, keputusan 10 tanggal 30 November 2026). Peserta selalu diberi tahu dulu, dan sampai ruangnya dihapus ia bisa memindahkan proyek yang ingin disimpan ke workspace pribadinya.
+
+### Garis waktu dan penyapu
+
+`classrooms:sweep` berjalan setiap jam (`withoutOverlapping`, `onOneServer`). Setiap langkah dicatat di kolom baris kelas di bawah row lock kelas, jadi penyapu yang diulang, atau dua yang berjalan bersamaan, tidak mengirim atau menghapus dua kali. Satu kelas atau ruang yang gagal dilaporkan dan dicoba lagi di putaran berikutnya tanpa menghentikan yang lain; perintahnya keluar dengan kode gagal bila ada langkah yang gagal.
+
+| Waktu | Kolom yang dicatat | Yang terjadi |
+| --- | --- | --- |
+| 7 hari sebelum `ends_at` | `end_reminded_at` | Peserta aktif menerima notifikasi dan email "Kelas segera selesai": tanggal selesai, tanggal ruang dihapus, cara memindahkan proyek. Kelas yang dibuat kurang dari 7 hari sebelum selesai menerimanya di putaran pertama. |
+| `ends_at` | `archived_at`, `purge_at` | `status` menjadi `archived`, `purge_at` = `ends_at` + `archive_days`. Proyek yang sedang berjalan di semua ruang peserta (aktif maupun `removed`) ditidurkan. Deploy dan proyek baru di ruang itu ditolak `409 CLASSROOM_ARCHIVED`; tautan kelas dan undangan dijawab `409 CLASSROOM_ARCHIVED`. Peserta aktif menerima "Kelas sudah selesai". |
+| 14 hari sebelum `purge_at` | `purge_reminded_14_days_at` | Peserta (aktif atau `removed`) yang **masih punya proyek** di ruangnya menerima "Ruang pesertamu segera dihapus". |
+| 3 hari sebelum `purge_at` | `purge_reminded_3_days_at` | Sama, pengingat terakhir. Kelas yang sudah melewati kedua ambang sekaligus (misalnya masa arsip diperpendek) menerima satu pengingat saja. |
+| `purge_at` | `purged_at` | Setiap ruang peserta dihapus (lihat di bawah). Setelah tidak ada ruang tersisa: undangan dihapus, semua keanggotaan kehilangan NIM, nama dan alamat CSV, token undangan, akun, dan ruangnya (`active` menjadi `ended`, `removed` tetap), submission dan hasil cek dihapus, tautan kelas dikosongkan, `status` menjadi `purged`. |
+| 14 hari setelah `removed_at` | – (`seat_workspace_id` menjadi `null`) | Ruang peserta yang dikeluarkan dihapus dengan cara yang sama, kecuali purge kelas sudah lebih dulu. Baris `removed` menyimpan tautan ke akun (`user_id`) sampai purge kelas, supaya tautan kelas tetap menolaknya; NIM, nama, dan email-nya sudah dikosongkan. |
+
+**Menghapus satu ruang peserta** (`ClassSeatEraser`, jalur yang sama dengan hapus akun lewat `WorkspaceContentEraser`, hanya untuk workspace bertipe `class_seat`): proyeknya lewat `DeleteProjectAction` (container dihentikan, soft delete, baris di-purge 30 hari kemudian seperti proyek lain, secret langsung dihapus, proyek dilepas dari workspace); database, bucket, dan Valkey ruang itu di-drop di node lewat action hapus yang sudah ada (aktor `scheduler:classrooms-sweep`, `reason` `classroom_purged` atau `participant_removed`); lalu ruang dan keanggotaannya dihapus, dan baris keanggotaan dikosongkan dari data pribadi. Daftar proyek dan resource ruang dibaca tanpa kunci, jadi setiap penghapusan memeriksa lagi di bawah row lock-nya bahwa barisnya masih di ruang itu: proyek, database, bucket, atau Valkey yang baru saja dipindahkan peserta ke workspace pribadinya dibiarkan. Database yang pembuatannya sedang dijalankan node menjawab `DATABASE_BUSY` (begitu juga bucket dan Valkey); ruang itu ditunda ke putaran berikutnya dan kelas tetap `archived` sampai semua ruangnya hilang.
+
+**Yang tetap setelah purge:** baris kelas (nama, tanggal, status, `purged_at`), penugasannya, baris staf, dan baris keanggotaan tanpa data pribadi untuk hitungan. Tidak ada foreign key yang menahan purge; snapshot agregat (A6) nanti merujuk penugasan, bukan peserta. Kelas `purged` hanya bisa dibaca dan dihapus (`PATCH` dan `POST .../end` dijawab `409 CLASSROOM_PURGED`); setelah dihapus, timnya juga bisa dihapus.
+
+**Masa simpan paling lama:** `archive_days` (bawaan 30, paling lama 90) setelah kelas selesai, ditambah 30 hari untuk proyek yang dihapus, ditambah sekitar 14 hari salinan backup.
+
+**Tidur karena kelas selesai** memakai perintah `SleepProject` yang sudah ada dengan `request_context.reason` `idle` dan aktor sistem `learn:classroom-sleep`, bukan penangguhan. Artinya proyek tetap memegang deployment aktifnya dan tampil `sleeping`, node melayani halaman "sedang dibangunkan", dan kunjungan atau tombol bangun di Console membangunkannya lagi di bawah batas container kelas, supaya staf masih bisa meninjau. Audit-nya `project.classroom_sleep_requested` dengan `reason` `classroom_ended` atau `participant_removed`. Proyek yang dibangunkan tertidur lagi lewat penyapu tidur otomatis setelah jendela tidur ruang peserta. Proyek yang sedang di-deploy saat kelas selesai dibiarkan selesai dan tertidur lewat penyapu tidur otomatis.
+
+### Tombol darurat: menjeda purge
+
+`SAKALA_CLASSROOM_PURGE_PAUSED=true` membuat penyapu melewati purge kelas dan penghapusan ruang peserta yang dikeluarkan, mencatat peringatan di log setiap putaran (`classrooms:sweep` juga menulis peringatan), dan tetap menjalankan pengingat dan arsip. Pakai hanya untuk menghentikan penghapusan yang salah (misalnya bug, atau data yang perlu diperiksa dulu), dan matikan lagi secepatnya: selama jeda, data peserta disimpan lebih lama dari masa simpan yang sudah diberitahukan ke peserta di email dan pemberitahuan privasi. Kelas yang `purge_at`-nya lewat selama jeda di-purge di putaran pertama setelah tombol dimatikan, tanpa pengingat tambahan; perubahan `ends_at` dan `archive_days` pada kelas itu tetap ditolak `CLASSROOM_PURGE_STARTED`. Lihat `docs/CONFIGURATION.md`.
+
+### Saat Learn dimatikan
+
+Penyapu tetap berjalan walaupun `SAKALA_LEARN_ENABLED=false`, sama seperti penyapu undangan (A2). Alasannya privasi: peserta sudah diberi tahu tanggal datanya dihapus, dan mematikan fitur tidak boleh menahan data itu lebih lama, juga tidak boleh menghapusnya tanpa pengingat. Karena purge tetap berjalan, jalan keluar peserta juga tetap terbuka: `POST app/projects/{project}/move-to-personal` tidak berada di balik flag. Endpoint kelas lainnya (`end`, keluarkan peserta, `PATCH`) tetap `404` selama fitur mati, jadi admin yang mematikan Learn di tengah kelas sebaiknya menunggu atau menangani kelas yang tersisa lebih dulu.
+
+### Mengakhiri lebih awal dan memperpanjang
+
+- `POST app/classrooms/{classroom}/end` (pengajar): `ends_at` menjadi saat itu, lalu langkah "`ends_at`" di atas langsung dijalankan dengan kode yang sama (`ClassroomLifecycle::archive()`), jadi `purge_at` dihitung `archive_days` dari sekarang. Kelas yang sudah selesai dijawab `409 CLASSROOM_ARCHIVED`.
+- `PATCH app/classrooms/{classroom}` dengan `ends_at` baru (harus di masa depan, paling jauh 366 hari) pada kelas `archived` yang `purge_at`-nya belum lewat **membuka kembali** kelasnya: `status` `active`, `archived_at`, `purge_at`, dan kedua pengingat purge dikosongkan, dan penyapu mengakhirinya lagi di tanggal baru (audit `classroom.reopened`). Proyek peserta tetap tidur sampai dibangunkan atau di-deploy. Tautan kelas lama hidup lagi kalau belum kedaluwarsa. Peserta yang sudah `removed` tetap `removed`.
+- Setiap `ends_at` baru mengosongkan `end_reminded_at`, jadi peserta diberi tahu tanggal barunya sekali: langsung di putaran berikutnya bila tanggal itu sudah di dalam jendela 7 hari, atau 7 hari sebelumnya.
+- Begitu `purge_at` lewat, `ends_at` dan `archive_days` tidak bisa diubah lagi (`409 CLASSROOM_PURGE_STARTED`), juga saat purge tertahan resource yang masih dibuat node atau saat purge dijeda: sebagian ruang mungkin sudah terhapus, dan kelas yang dibuka kembali akan berjalan tanpa ruang itu.
+- `archive_days` baru pada kelas `archived` memindahkan `purge_at` ke `ends_at` + `archive_days`. `purge_at` baru harus di masa depan; kalau tidak, `422` dengan `errors.archive_days`, karena purge tanpa pengingat melanggar janji ke peserta. Pengingat yang ambangnya kini di depan lagi dikirim ulang.
+
+### Mengeluarkan peserta
+
+`DELETE app/classrooms/{classroom}/participants/{enrollment}` (pengajar) memperlakukan ruang peserta itu seperti kelas yang selesai: keanggotaan menjadi `removed` dengan `removed_at`, proyek yang berjalan di ruangnya ditidurkan, deploy dan proyek baru di sana dijawab `409 CLASSROOM_PARTICIPANT_REMOVED`, dan peserta menerima notifikasi serta email dengan tanggal ruangnya dihapus. Peserta tetap `owner` ruangnya, jadi masih bisa membangunkan dan memindahkan proyek sampai `seat_deletes_at`; staf tetap `viewer` sampai ruangnya dihapus. Tempatnya di kelas langsung kosong (`participants_count` hanya menghitung `active`). Ia tidak lagi bisa membaca penugasan kelas (`403`).
+
+Peserta yang dikeluarkan **tidak bisa bergabung lagi lewat tautan kelas** (`409 CLASSROOM_PARTICIPANT_REMOVED`, dengan kalimat yang memintanya menghubungi pengajar), juga setelah ruangnya dihapus, karena baris `removed` menyimpan tautan ke akunnya sampai purge kelas. Jadi mengeluarkan orang yang masuk lewat tautan yang bocor tetap berlaku tanpa harus mengganti tautan. Pengajar yang ingin memasukkannya lagi mengirim undangan baru dari CSV; undangan itu diterima seperti biasa dan memberi ruang baru, juga bila ia memakainya lewat tautan kelas dengan alamat yang sama. Undangan CSV lama yang dulu ia terima tidak bisa dipakai lagi (tokennya sudah dikosongkan saat diterima, jadi `404 CLASSROOM_INVITE_INVALID`).
+
+### Pindah ke workspace pribadi
+
+`POST app/projects/{project}/move-to-personal`, tanpa body. Hanya `owner` ruang peserta (pesertanya sendiri), dan tujuannya selalu workspace pribadi pemanggil, jadi tidak ada tujuan yang bisa dipilih. Pengajar, mentor, peserta lain, admin, dan proyek di workspace pribadi atau tim mendapat `403` generik; ini tidak lewat `ProjectPolicy`, yang memberi admin semua hak. Bisa dipakai selama kelas berjalan, setelah selesai, dan setelah dikeluarkan, sampai ruangnya dihapus.
+
+Yang pindah: proyek dengan ID, slug, URL, deployment, variabel, proses, jadwal, dan custom domain-nya; database, bucket, dan Valkey yang terpasang ke proyek itu. Hanya `workspace_id` yang berubah. Container yang sedang berjalan tetap melayani dengan batas yang dipakainya saat mulai; deployment berikutnya memakai batas workspace pribadi.
+
+**Database, bucket, dan Valkey cukup dipindah di API, tanpa perintah ke node.** Node mengenal database lewat `pg_database` dan `pg_role`, bucket lewat nama bucket dan `access_key_id`, dan Valkey lewat `valkey_id` (payload di `sakala-agent/examples/commands/*-commands.json` dan `DatabaseCommandService`, `BucketCommandService`, `ValkeyCommandService`); semua dibuat acak atau dari ID resource, tidak satu pun dari workspace. Kode agent (Rust) tidak punya konsep workspace Sakala sama sekali: kata `workspace` di sana hanya direktori build dan workspace paket JavaScript. Variabel koneksi di payload deploy juga dibangun dari resource, bukan workspace. Karena itu yang berubah hanya baris di control plane.
+
+Semua pindah atau tidak sama sekali. Ditolak dengan `422 PROJECT_MOVE_QUOTA_EXCEEDED` bila workspace pribadi tidak muat, dengan **semua** batas yang tidak muat di `resources`:
+
+| `resources[].resource` | Batas workspace pribadi | `needed` |
+| --- | --- | --- |
+| `projects` | `max_projects` | 1 |
+| `active_containers` | `max_active_containers` | container yang sedang dijalankan proyek (replika dan worker); 0 bila tidur |
+| `worker_containers` | `max_worker_containers` | container worker yang sedang berjalan |
+| `schedules` | `max_schedules` | jadwal aktif proyek |
+| `custom_domains` | `max_custom_domains` | custom domain proyek |
+| `databases` | `max_databases` | 1 bila ada database terpasang |
+| `database_storage_mb` | `max_database_storage_mb` | ukuran database dari heartbeat terakhir, dibulatkan ke atas (dibandingkan dalam byte) |
+| `buckets` | `max_buckets` | 1 bila ada bucket terpasang |
+| `bucket_storage_mb` | `max_bucket_storage_mb` | kuota yang dipesan bucket itu |
+| `valkeys` | `max_valkeys` | 1 bila ada Valkey terpasang |
+| `valkey_memory_mb` | `max_valkey_memory_mb` | memori yang dipesan Valkey itu |
+
+Setiap item berisi `resource` (string enum di atas), `limit`, `in_use`, dan `needed` (integer), dengan `in_use + needed > limit`. Peserta yang ingin memindahkan proyek tanpa database-nya melepas database itu dulu; database itu tetap di ruang peserta dan ikut terhapus saat purge.
+
+`409 PROJECT_MOVE_BLOCKED` dengan `reason`:
+
+- `deployment_in_progress`: ada deployment proyek yang antre atau berjalan. Coba lagi setelah selesai.
+- `resource_shared`: database, bucket, atau Valkey yang terpasang juga dipakai proyek lain di ruang itu. Lepaskan dari proyek lain itu dulu.
+- `name_taken`: workspace pribadi sudah punya database, bucket, atau Valkey dengan nama yang sama. Ganti salah satu namanya. Index unik nama per workspace tetap menjadi lapis terakhir.
+
+**Tautan ke penugasan dilepas.** Setiap submission yang menautkan proyek itu mendapat `project_id` `null` dan `project_moved_at`; staf melihat status `moved` ("Dipindahkan peserta") dan apa yang sudah dikumpulkan sebelumnya, tetapi tidak lagi bisa membuka proyeknya (`403`), karena proyek itu sudah bukan di ruang peserta. Menautkan proyek lain mengosongkan `project_moved_at`.
+
+Audit: `project.moved` (subjek proyek: `from_workspace_id`, `to_workspace_id`, `database_id`, `bucket_id`, `valkey_id`, `released_submissions`) dan `classroom.project_moved` per submission yang dilepas.
+
+### Email dan notifikasi
+
+Setiap langkah yang memberi tahu peserta mengirim notifikasi in-app (kategori `workspace`, wajib, `workspace_id` ruang pesertanya) dan email `ClassroomLifecycleNotification`, keduanya setelah transaction commit, dan email hanya selama instalasi bisa mengirim email. Teksnya tetap dan berbahasa Indonesia, tanpa teks dari pengajar selain nama kelas: `classroom-ending-soon`, `classroom-ended`, `classroom-purge-soon`, `classroom-participant-removed` (`php artisan mail:preview`). Staf tidak menerima email akhir kelas.
 
 ## Metrik pilot dan admin (irisan A6)
 
@@ -767,11 +934,23 @@ Bertambah blok `learn` untuk workspace yang diminta:
 | Satu submission per penugasan per peserta | index unik `assignment_submissions (assignment_id, enrollment_id)` | Tautkan dan kumpulkan mengunci baris keanggotaan peserta (`FOR UPDATE`), jadi dua klik berjalan bergantian |
 | Satu proyek untuk satu penugasan | index unik `assignment_submissions.project_id` (NULL tidak bentrok) | Dicek di bawah kunci keanggotaan; pelanggaran index dipetakan ke `ASSIGNMENT_PROJECT_TAKEN` lewat savepoint |
 | Kelas tidak melewati 50 penugasan, posisi tidak ganda | hitungan dan `MAX(position)` di bawah row lock kelas | Buat, ubah, urutkan, dan hapus penugasan mengunci baris kelas |
+| Container semua ruang peserta kelas tidak melewati `max_classroom_active_containers` | hitungan di bawah row lock kelas (deploy, rollback, bangunkan, buka penangguhan), dengan wake yang belum selesai ikut dihitung | Deploy, bangunkan, dan buka penangguhan mengunci ruang peserta, lalu kelas, lalu proyek |
+| Build ruang peserta kelas tidak melewati `max_classroom_builds_per_hour` | hitungan di bawah row lock kelas yang sama | – |
 | Satu snapshot per penugasan per tenggat | index unik `assignment_snapshots_assignment_due_unique (assignment_id, due_at)` | Penyapu memakai `INSERT ... ON CONFLICT DO NOTHING`; dua penyapu bersamaan menyisakan satu baris |
 | Satu jawaban survei per pengajar per kelas | index unik parsial `feedbacks_learn_pilot_unique (user_id, classroom_id) WHERE category = 'learn_pilot'` | Menjawab mengunci baris jawaban yang ada (`FOR UPDATE`); dua jawaban pertama bersamaan: yang kalah menunggu index, lalu diulang sekali dan mengubah baris pemenang |
 | Paling banyak 20 cek per submission | `RunAssignmentCheckAction` memangkas di transaction yang sama dengan cek baru | Dua cek bersamaan bisa menyisakan 21 sebentar; cek berikutnya memangkasnya lagi |
+| Setiap langkah akhir kelas sekali | kolom langkah di `classrooms` (`end_reminded_at`, `archived_at`, `purge_reminded_*`, `purged_at`) dibaca ulang dan ditulis di bawah row lock kelas | Penyapu yang tumpang tindih atau diulang menemukan kolom sudah terisi; perintah sleep memakai idempotency key `classroom-sleep:<kelas atau keanggotaan>:<proyek>:<deployment>` |
+| Kelas `purged` tanpa ruang peserta tersisa | purge kelas hanya ditulis bila tidak ada keanggotaan dengan `seat_workspace_id`, di bawah row lock kelas | Ruang yang belum bisa dihapus menunda purge ke putaran berikutnya |
+| Ruang dihapus hanya bila kosong | `WorkspaceContentEraser::holdsContent()` di bawah row lock ruang, sama seperti hapus akun; FK `projects.workspace_id` `RESTRICT` | Membuat proyek atau resource mengunci workspace yang sama, jadi yang muncul belakangan menunda penghapusan |
+| Yang sudah dipindahkan tidak ikut terhapus bersama ruang | `DeleteProjectAction`, `DeleteDatabaseAction`, `DeleteBucketAction`, dan `DeleteValkeyAction` menerima workspace yang diharapkan dan melewati baris yang `workspace_id`-nya sudah lain, diputuskan di bawah row lock baris itu | Pindah mengunci baris yang sama `FOR UPDATE`, jadi hapus menunggu lalu melihat workspace baru |
+| Proyek yang baru pindah tidak bisa ditautkan ke penugasan | tautkan mengunci proyek `FOR SHARE` setelah baris keanggotaan, lalu membandingkan `workspace_id` dengan ruang peserta | Pindah memegang proyek `FOR UPDATE`, jadi tautkan menunggu lalu ditolak `ASSIGNMENT_PROJECT_INVALID` |
+| Tambah staf tidak gagal pada ruang yang sedang dihapus | `ClassroomStaffAccess::grantSeats()` mengunci ruang `FOR KEY SHARE` dulu dan melewati yang sudah hilang | Penghapusan ruang memegang ruang `FOR UPDATE`, jadi tambah staf menunggu lalu melewatinya |
+| Proyek pindah utuh, dihitung di workspace yang terkunci | kedua workspace dikunci (urut ID), lalu resource terpasang, lalu proyek; deploy menolak `PROJECT_MOVED` bila `workspace_id` berubah sejak dibaca | Index unik nama resource per workspace menjadi lapis terakhir `name_taken` |
+| Peserta yang dikeluarkan tidak lagi mengumpulkan | keluarkan peserta mengunci kelas lalu baris keanggotaan; kumpul mengunci baris keanggotaan dan hanya `active` | Kumpul yang sedang berjalan selesai lebih dulu, atau ditolak setelahnya |
 
-Urutan kunci semua jalur kelas: `users`, lalu `workspaces` (host atau ruang peserta), lalu `classrooms`, lalu `limit_profiles`.
+Urutan kunci semua jalur kelas: `users`, lalu `workspaces` (host atau ruang peserta), lalu `classrooms`, lalu `limit_profiles`, lalu `projects`. Baris keanggotaan (`classroom_enrollments`) datang setelah `classrooms`. Database, bucket, dan Valkey datang di antara `workspaces` dan `projects`, urutan yang sudah dipakai jalur pasang resource (resource dulu, lalu proyek). Ditulis di `ClassroomCapacity` dan `ClassroomStaffAccess`.
+
+- **Deploy** (semua jalur `CreateDeploymentAction`), **bangunkan**, dan **buka penangguhan** mengunci workspace dengan `FOR NO KEY UPDATE`, lalu kelas ruang peserta dengan `FOR NO KEY UPDATE`, lalu proyek (`ContainerSlotLock`). Restart tidak mengunci kelas.
 
 - **Bergabung** mengunci baris akun peserta dan staf dengan `FOR KEY SHARE` (hanya bentrok dengan penghapusan akun), lalu kelas, lalu profil ruang peserta (`FOR SHARE`). Tanpa urutan ini, bergabung yang memegang kelas bisa deadlock (`40P01`) dengan pengajar yang menghapus akun, yang mengunci barisnya lalu menyentuh `classrooms.created_by`. Deadlock atau kegagalan serialisasi yang tetap terjadi diulang sampai 3 kali. Staf yang akunnya hilang sebelum kunci diambil tidak ditambahkan, jadi tidak ada pelanggaran foreign key.
 - **Bergabung yang mendapati staf baru** (ditambah setelah baris akun dikunci, sebelum kelas dikunci) membatalkan transaction-nya dan mengulang dari awal, sehingga staf baru ikut dikunci dan dipasang sebagai `viewer`. Paling banyak 5 percobaan.
@@ -780,12 +959,16 @@ Urutan kunci semua jalur kelas: `users`, lalu `workspaces` (host atau ruang pese
 - **Impor, kirim ulang, dan cabut undangan** mengunci kelas, lalu baris undangan. Tidak ada foreign key ke `users` yang ditulis, jadi tidak perlu kunci akun.
 - **Menghapus akun** mengunci baris akun, lalu workspace pribadi dan ruang pesertanya, lalu host dan kelas tempat akun itu menjadi pengajar.
 - **Penugasan** (buat, ubah, urutkan, hapus) mengunci kelas saja.
-- **Tautkan proyek dan kumpulkan** mengunci baris keanggotaan peserta saja (setelah `classrooms` di urutan di atas, seperti menerima undangan). Tidak ada kelas, workspace, atau proyek yang dikunci; insert submission hanya mengambil `FOR KEY SHARE` foreign key ke proyek dan penugasan, yang tidak bentrok dengan update proyek oleh deploy.
+- **Tautkan proyek dan kumpulkan** mengunci baris keanggotaan peserta (setelah `classrooms` di urutan di atas, seperti menerima undangan); tautkan lalu mengunci proyeknya `FOR SHARE` (sejak A5). Tidak ada kelas atau workspace yang dikunci; insert submission hanya mengambil `FOR KEY SHARE` foreign key ke proyek dan penugasan, yang tidak bentrok dengan update proyek oleh deploy.
+- **Mengakhiri kelas** (penyapu di `ends_at` dan `POST .../end`) mengunci kelas, lalu proyek yang berjalan di ruang pesertanya (urut ID). Pengingat dan purge kelas mengunci kelas saja.
+- **Menghapus satu ruang peserta** mengunci ruang itu, lalu baris keanggotaannya. Hapus proyek, database, bucket, dan Valkey berjalan lebih dulu di transaction masing-masing, seperti hapus akun.
+- **Mengeluarkan peserta** mengunci kelas, lalu baris keanggotaan, lalu proyek yang berjalan di ruangnya.
+- **Memindahkan proyek** mengunci workspace sumber dan workspace pribadi (urut ID), lalu database, bucket, dan Valkey yang terpasang, lalu proyek. Deploy mengunci workspace yang dibacanya sebelum transaction lalu proyek, dan menolak `PROJECT_MOVED` bila proyek sudah pindah di antaranya, jadi batasnya tidak pernah dihitung di workspace yang tidak terkunci. Pemeriksaan "ruang peserta masih terbuka" di deploy memakai kelas yang sudah dikunci `ContainerSlotLock` (`FOR NO KEY UPDATE`, bentrok dengan `FOR UPDATE` milik mengakhiri kelas): deploy yang menunggu pengajar mengakhiri kelas lalu ditolak `CLASSROOM_ARCHIVED`, dan deploy yang lebih dulu membuat pengakhiran menunggu; deployment itu sudah diterima sebelum kelas selesai, berjalan, lalu tertidur lewat penyapu tidur otomatis. Buat proyek, database, bucket, dan Valkey membaca kelas tanpa kunci; karena `ends_at` yang lewat sudah berarti selesai, penyapu tidak membuka celah.
 - **Snapshot tenggat** menghitung tanpa kunci, lalu di transaction pendek mengambil `FOR KEY SHARE` pada host, kelas, dan penugasan (urutan `workspaces`, `classrooms`, lalu barisnya) sebelum insert, supaya foreign key tidak mengambil kunci yang sama dengan urutannya sendiri. Menghapus kelas (host lalu kelas `FOR UPDATE`) jadi menunggu snapshot, atau snapshot menunggu penghapusan lalu tidak mencatat apa pun. Test PostgreSQL di `tests/Feature/Concurrency/AssignmentSnapshotLockingTest.php`.
 - **Alat admin**: akhiri dan buka kembali kelas mengunci kelas saja; cabut pengajar terakhir mengunci host, kelas, lalu baris undangan, seperti cabut undangan; tunjuk pengajar mengunci akun (`FOR KEY SHARE`), host, lalu kelas, seperti tambah staf; cabut staf mengunci host lalu kelas, seperti cabut staf oleh pengajar.
 - **Cek** tidak mengunci apa pun selama request HTTP; hanya membaca ulang deployment aktif, mencatat hasil, dan memangkas di transaction pendek setelahnya, tanpa kunci baris. Pemicunya di jalur deploy berjalan setelah transaction deploy commit, jadi jalur deploy tidak mendapat kunci atau query baru di dalam transaction-nya.
 
-Test bersamaan ada di `tests/Feature/Concurrency/ClassroomLockingTest.php` (PostgreSQL): dua impor bersamaan, tambah dan cabut staf bersamaan dengan bergabung (termasuk staf yang ditambah di antara kunci akun dan kunci kelas), dua pengajar yang mundur bersamaan, dan menerima undangan yang sedang dicabut. Untuk penugasan di `tests/Feature/Concurrency/AssignmentLockingTest.php`: satu proyek ditautkan ke dua penugasan bersamaan, dua pengumpulan bersamaan, dan dua penugasan dibuat bersamaan.
+Test bersamaan ada di `tests/Feature/Concurrency/ClassroomLockingTest.php` (PostgreSQL): dua impor bersamaan, tambah dan cabut staf bersamaan dengan bergabung (termasuk staf yang ditambah di antara kunci akun dan kunci kelas), dua pengajar yang mundur bersamaan, dan menerima undangan yang sedang dicabut. Untuk penugasan di `tests/Feature/Concurrency/AssignmentLockingTest.php`: satu proyek ditautkan ke dua penugasan bersamaan, dua pengumpulan bersamaan, dan dua penugasan dibuat bersamaan. Untuk batas agregat di `tests/Feature/Concurrency/ClassroomCapacityLockingTest.php`: dua ruang peserta men-deploy ke slot terakhir bersamaan (tepat satu lolos), bangunkan bersamaan dengan deploy, lalu tanpa deadlock bersama tambah staf, bergabung, serta tautkan dan kumpulkan. Untuk akhir kelas di `tests/Feature/Concurrency/ClassroomLifecycleLockingTest.php`: pindah proyek bersamaan dengan deploy (dua arah), mengakhiri kelas bersamaan dengan bergabung (dua arah), dengan deploy (dua arah), dan dengan kumpul, mengeluarkan peserta bersamaan dengan kumpul (dua arah), pindah proyek bersamaan dengan tautkan penugasan dan dengan hapus ruang, serta tambah staf bersamaan dengan hapus ruang. Jalur lain berjalan di proses PHP terpisah (`tests/Support/Concurrency/learn.php`) dan test memeriksa transaction-nya tidak diulang.
 
 ## Rollback migrasi
 
@@ -794,6 +977,8 @@ Test bersamaan ada di `tests/Feature/Concurrency/ClassroomLockingTest.php` (Post
 `2026_11_30_000003_add_classroom_invitations` menambah kolom `invited_name`, `invited_email`, `invite_token_hash` (unik), `invite_expires_at`, dan `invited_at` di `classroom_enrollments`, index `(status, invite_expires_at)` untuk penyapu, dan index unik parsial per alamat. Semua kolom nullable dan tabelnya kecil (fitur mati di production), jadi kuncinya singkat (`lock_timeout` 5 detik di PostgreSQL). Rollback menolak selama masih ada baris `invited` atau baris dengan `source = csv` (peserta yang datang dari CSV, aktif maupun `ended`), dengan pesan yang menyebut kedua jumlahnya, karena irisan pertama tidak mengenal nilai `csv`. Cabut undangannya dan hapus kelas peserta itu dulu; selama peserta CSV masih aktif, rollback memang tidak bisa dijalankan.
 
 `2026_12_01_000001_create_assignments_tables` membuat `assignments`, `assignment_submissions`, dan `assignment_checks` (tabel baru, `lock_timeout` 5 detik di PostgreSQL). Rollback menolak selama masih ada penugasan, dengan pesan yang menyebut jumlahnya; hapus penugasannya dulu (`DELETE app/assignments/{id}`), submission dan cek ikut terhapus.
+
+`2026_12_01_000002_add_classroom_lifecycle` menambah kolom langkah di `classrooms` (`end_reminded_at`, `archived_at`, `purge_reminded_14_days_at`, `purge_reminded_3_days_at`, `purged_at`) dengan index `(status, ends_at)` dan `(status, purge_at)` untuk penyapu, `classroom_enrollments.removed_at` dengan index `(status, removed_at)`, dan `assignment_submissions.project_moved_at`. Semua nullable dan tabelnya kecil (`lock_timeout` 5 detik di PostgreSQL). Rollback menolak selama masih ada keanggotaan `removed` atau kelas `archived` atau `purged`, dengan pesan yang menyebut kedua jumlahnya, karena catatan langkah yang sudah berjalan akan hilang.
 
 `2026_12_01_000003_create_assignment_snapshots_and_learn_survey` membuat `assignment_snapshots`, menambah `classroom_id`, `survey_reuse`, dan `survey_question_trend` di `feedbacks` dengan index unik parsial `feedbacks_learn_pilot_unique`, index `assignments (due_at)`, `classrooms.ended_by_admin_at`, dan `classroom_staff.teacher_since` (diisi `created_at` untuk pengajar yang sudah ada). Rollback menolak selama masih ada snapshot atau jawaban survei `learn_pilot`, dengan pesan yang menyebut kedua jumlahnya: angka pilot dan jawaban survei tidak bisa diminta ulang, jadi ekspor dulu (`GET admin/assignment-snapshots`, `GET admin/feedback?category=learn_pilot`), baru hapus. Migrasi ini harus di-rollback sebelum migrasi penugasan, karena snapshot merujuk `assignments`.
 
@@ -809,6 +994,16 @@ Test bersamaan ada di `tests/Feature/Concurrency/ClassroomLockingTest.php` (Post
 | `classroom.joined` | kelas | `host_workspace_id`, `enrollment_id`, `seat_workspace_id`, `source` |
 | `classroom.staff_removed` | kelas | `host_workspace_id`, `member_user_id`, `role`, `reason` (`left_host`, `removed_from_host`, `demoted_in_host`, `removed_by_teacher`, `left_classroom`) |
 | `classroom.enrollment_ended` | kelas | `host_workspace_id`, `enrollment_id`, `reason` (`account_deleted`) |
+| `classroom.end_reminded` | kelas | `host_workspace_id`, `days_before` (7), `recipients` (jumlah); aktor `system` |
+| `classroom.archived` | kelas | `host_workspace_id`, `early`, `purge_at`, `sleep_commands` (jumlah); aktor pengajar, atau `system` dari penyapu |
+| `classroom.reopened` | kelas | `host_workspace_id`, `ends_at` |
+| `classroom.purge_reminded` | kelas | `host_workspace_id`, `days_before` (14 atau 3), `recipients` (jumlah); aktor `system` |
+| `classroom.purged` | kelas | `host_workspace_id`, `enrollments`, `invitations_deleted` (jumlah); aktor `system` |
+| `classroom.seat_deleted` | kelas | `host_workspace_id`, `enrollment_id`, `seat_workspace_id`, `reason` (`classroom_purged`, `participant_removed`); aktor `system` |
+| `classroom.participant_removed` | kelas | `host_workspace_id`, `enrollment_id`, `seat_workspace_id`, `seat_deletes_at`, `sleep_commands` |
+| `classroom.project_moved` | kelas | `host_workspace_id`, `enrollment_id`, `assignment_id`, `project_id` |
+| `project.moved` | proyek | `from_workspace_id`, `to_workspace_id`, `database_id`, `bucket_id`, `valkey_id`, `released_submissions` |
+| `project.classroom_sleep_requested` | proyek | `command_id`, `deployment_id`, `agent_node_id`, `reason` (`classroom_ended`, `participant_removed`); aktor sistem `learn:classroom-sleep` |
 | `classroom.staff_added` | kelas | `host_workspace_id`, `member_user_id`, `role` |
 | `classroom.staff_role_changed` | kelas | `host_workspace_id`, `member_user_id`, `from`, `to` |
 | `classroom.roster_imported` | kelas | `host_workspace_id`, `invited`, `skipped`, `invalid` (jumlah saja) |
@@ -827,19 +1022,21 @@ Test bersamaan ada di `tests/Feature/Concurrency/ClassroomLockingTest.php` (Post
 | `classroom.admin_teacher_appointed` | kelas | `reason`, `host_workspace_id`, `member_user_id`, `previous_role` (`mentor` atau `null`); aktor admin |
 | `classroom.admin_staff_revoked` | kelas | `reason`, `host_workspace_id`, `member_user_id`, `role`, `was_last_teacher`, `join_link_revoked`, `revoked_invitation_ids` (ID baris undangan yang dicabut, tanpa nama atau alamat); aktor admin |
 | `workspace.created` | ruang peserta | `type` (`class_seat`), `classroom_id` |
-| `workspace.deleted` | ruang peserta | `reason` (`account_deleted`), `type` (`class_seat`) |
+| `workspace.deleted` | ruang peserta | `reason` (`account_deleted`, `classroom_purged`, `participant_removed`), `type` (`class_seat`) |
 
 Audit hanya memuat ID, peran, flag, jumlah, dan nama field. Nama kelas, judul dan deskripsi penugasan, nama orang, email, NIM, dan token tidak pernah masuk audit. Hasil cek tidak masuk audit; tabelnya hanya memuat status HTTP dan durasi, bukan isi response. Alias subjek di API admin adalah `classroom`.
 
 Catatan masa simpan: `classroom.joined` menautkan ID akun ke ID kelas dan tetap ada setelah purge kelas, karena audit belum punya penyapu. Bersama angka agregat, itu bisa menunjuk orang di kelas kecil; karena itu snapshot di bawah 5 peserta tidak menyimpan angka per status. Masa simpan audit kelas menjadi bahan privasi-v5, belum diubah di sini.
 
-Data yang disimpan untuk peserta: keanggotaan, NIM (bila kelas memintanya), waktu bergabung, dan untuk baris CSV nama serta alamat email dari file. Staf kelas melihatnya di daftar peserta bersama nama, username, dan username GitHub akun yang bergabung, tetapi tidak pernah email akun. Nama, alamat, dan NIM dari CSV tidak masuk audit, log aplikasi, atau email undangan. Undangan yang kedaluwarsa lebih dari 30 hari dihapus penyapu; menghapus akun peserta mengosongkan nama dan alamat CSV di barisnya. Pemberitahuan privasi untuk data ini (privasi-v5) harus berlaku sebelum fitur dinyalakan di production.
+Data yang disimpan untuk peserta: keanggotaan, NIM (bila kelas memintanya), waktu bergabung, dan untuk baris CSV nama serta alamat email dari file. Staf kelas melihatnya di daftar peserta bersama nama, username, dan username GitHub akun yang bergabung, tetapi tidak pernah email akun. Nama, alamat, dan NIM dari CSV tidak masuk audit, log aplikasi, atau email undangan. Undangan yang kedaluwarsa lebih dari 30 hari dihapus penyapu; menghapus akun peserta mengosongkan nama dan alamat CSV di barisnya; purge kelas dan penghapusan ruang peserta yang dikeluarkan mengosongkan semuanya ([Akhir kelas](#akhir-kelas-irisan-a5)). Pemberitahuan privasi untuk data ini (privasi-v5) harus berlaku sebelum fitur dinyalakan di production.
 
 Sisa risiko: email undangan dikirim lewat queue, jadi payload job (alamat dan token) ada di tabel `jobs`, dan di `failed_jobs` bila pengiriman gagal, sama seperti undangan workspace. Pesan error transport SMTP yang dilaporkan bisa memuat alamat penerima.
 
 ## Belum di irisan ini
 
 - Syarat deployment selain "path menjawab 2xx" (teks di halaman, `{nim}`), query string di path cek.
-- Mengeluarkan peserta aktif, siklus akhir kelas, dan pindah proyek ke workspace pribadi (irisan A5).
-- Batas agregat kelas (`max_classroom_active_containers`, `max_classroom_builds_per_hour`) belum diperiksa saat deploy.
+- Run job terjadwal (ADR-022) tidak masuk batas kelas, karena tidak dihitung sebagai container berjalan. Ini aman selama default ruang peserta untuk jadwal (`max_schedules`) dan worker (`max_worker_containers`) tetap `0`; profil ruang peserta yang membukanya perlu batas kelas untuk job lebih dulu.
+- Angka pemakaian kelas (container berjalan, build dalam satu jam) belum ada di `GET app/pilot-limits` atau ringkasan kelas; Console hanya melihatnya saat ditolak.
+- Pengingat tambahan untuk ruang peserta yang dikeluarkan selain pemberitahuan saat dikeluarkan (14 hari).
+- Pindah proyek ke workspace tim, atau memindahkan database tanpa proyeknya.
 - Daftar `GET app/workspaces` belum berhalaman; pengajar kelas besar menerima satu baris per ruang peserta. Perlu paginasi atau penyaringan `class_seat` sebelum kelas besar.

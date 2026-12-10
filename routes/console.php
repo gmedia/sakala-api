@@ -21,6 +21,7 @@ use App\Console\Commands\PurgeDeletedProjectsCommand;
 use App\Console\Commands\RollUpProjectMetricsCommand;
 use App\Console\Commands\SettleInspectionHoldsCommand;
 use App\Console\Commands\SleepIdleProjectsCommand;
+use App\Console\Commands\SweepClassroomsCommand;
 use App\Console\Commands\SweepInstitutionVerificationsCommand;
 use App\Console\Commands\TakeAssignmentSnapshotsCommand;
 use Illuminate\Foundation\Inspiring;
@@ -156,6 +157,16 @@ Schedule::command(PruneWorkspaceInvitationsCommand::class)
 // addresses, and student numbers (ADR-026). Runs whether or not
 // SAKALA_LEARN_ENABLED is on: it only deletes personal data past retention.
 Schedule::command(PruneClassroomInvitationsCommand::class)
+    ->hourly()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// The end of classes (ADR-026): reminders, archive with projects asleep,
+// purge reminders, purge, and seats of removed participants. Each step is
+// recorded on the class or enrollment, so hourly keeps the dates within an
+// hour and a repeated run does nothing twice. Runs whether or not
+// SAKALA_LEARN_ENABLED is on: the retention participants were told must hold.
+Schedule::command(SweepClassroomsCommand::class)
     ->hourly()
     ->withoutOverlapping()
     ->onOneServer();

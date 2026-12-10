@@ -41,6 +41,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $join_token_encrypted The class link token, decrypted on read.
  * @property CarbonImmutable|null $join_expires_at
  * @property int|null $created_by
+ * @property CarbonImmutable|null $end_reminded_at When classrooms:sweep sent the reminder 7 days before `ends_at`.
+ * @property CarbonImmutable|null $archived_at When the class became `archived`.
+ * @property CarbonImmutable|null $purge_reminded_14_days_at When the reminder 14 days before `purge_at` went out.
+ * @property CarbonImmutable|null $purge_reminded_3_days_at When the reminder 3 days before `purge_at` went out.
+ * @property CarbonImmutable|null $purged_at When participant data was removed (status `purged`).
  * @property CarbonImmutable|null $ended_by_admin_at An admin ended the class; its teachers cannot move `ends_at` until an admin opens it again.
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -48,7 +53,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $invitations_count Live invitations; present after withParticipantsCount().
  * @property int|null $expired_invitations_count Invitations past their expiry, not swept yet; present after withParticipantsCount().
  */
-#[Fillable(['host_workspace_id', 'name', 'status', 'ends_at', 'archive_days', 'purge_at', 'asks_student_number', 'join_token_hash', 'join_token_encrypted', 'join_expires_at', 'created_by', 'ended_by_admin_at'])]
+#[Fillable(['host_workspace_id', 'name', 'status', 'ends_at', 'archive_days', 'purge_at', 'asks_student_number', 'join_token_hash', 'join_token_encrypted', 'join_expires_at', 'created_by', 'end_reminded_at', 'archived_at', 'purge_reminded_14_days_at', 'purge_reminded_3_days_at', 'purged_at', 'ended_by_admin_at'])]
 #[Hidden(['join_token_hash', 'join_token_encrypted'])]
 class Classroom extends Model
 {
@@ -80,8 +85,8 @@ class Classroom extends Model
     }
 
     /**
-     * The class is over: no longer `active`, or past `ends_at` while the
-     * end-of-class sweep has not moved it on yet (design section 20, A1 item 6).
+     * The class is over: `archived` or `purged`, or past `ends_at` while the
+     * end-of-class sweep has not archived it yet (design section 20, A1 item 6).
      */
     public function hasEnded(): bool
     {
@@ -193,6 +198,11 @@ class Classroom extends Model
             'asks_student_number' => 'boolean',
             'join_token_encrypted' => 'encrypted',
             'join_expires_at' => 'immutable_datetime',
+            'end_reminded_at' => 'immutable_datetime',
+            'archived_at' => 'immutable_datetime',
+            'purge_reminded_14_days_at' => 'immutable_datetime',
+            'purge_reminded_3_days_at' => 'immutable_datetime',
+            'purged_at' => 'immutable_datetime',
             'ended_by_admin_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',

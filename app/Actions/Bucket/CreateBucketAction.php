@@ -20,6 +20,7 @@ use App\Services\Agent\AgentNodeSchedulerService;
 use App\Services\Bucket\BucketCommandService;
 use App\Services\Bucket\BucketQuotaPolicy;
 use App\Services\Bucket\ProjectBucketAttacher;
+use App\Services\Learn\ClassSeatGate;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Support\Bucket\BucketAudit;
 use App\Support\Naming\UniqueDisplayName;
@@ -52,6 +53,7 @@ final class CreateBucketAction
         private readonly BucketCommandService $commands,
         private readonly BucketQuotaPolicy $quotas,
         private readonly ProjectBucketAttacher $attacher,
+        private readonly ClassSeatGate $classSeats,
     ) {}
 
     /**
@@ -77,6 +79,9 @@ final class CreateBucketAction
         return DB::transaction(function () use ($actor, $workspace, $data, $project): ManagedBucket {
             /** @var Workspace $locked */
             $locked = Workspace::query()->whereKey($workspace->id)->lockForUpdate()->firstOrFail();
+
+            // A class seat whose class ended, or whose participant was removed, takes nothing new (ADR-026).
+            $this->classSeats->ensureOpen($locked);
 
             if ($project !== null) {
                 $this->attacher->ensureNoneAttached($this->attacher->attachmentOf($project));

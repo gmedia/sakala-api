@@ -39,12 +39,16 @@ final class LinkAssignmentProjectAction
         return DB::transaction(function () use ($actor, $assignment, $projectId): AssignmentSubmission {
             $enrollment = AssignmentParticipantLock::enrollment($actor, $assignment);
 
+            // FOR SHARE, after the enrollment: a move out of the seat (which
+            // holds the project FOR UPDATE) finishes first, and the workspace
+            // is compared again on the row as locked, so a project that just
+            // left the seat is never linked (slice A5).
             $project = Project::query()
-                ->where('workspace_id', $enrollment->seat_workspace_id)
                 ->whereKey($projectId)
+                ->sharedLock()
                 ->first();
 
-            if ($project === null) {
+            if ($project === null || $project->workspace_id !== $enrollment->seat_workspace_id) {
                 throw new AssignmentProjectInvalidException;
             }
 
@@ -74,6 +78,8 @@ final class LinkAssignmentProjectAction
                 'submitted_deployment_id' => null,
                 'submitted_commit_sha' => null,
                 'late' => null,
+                // Linking again after a move starts over (slice A5).
+                'project_moved_at' => null,
             ]);
 
             try {
