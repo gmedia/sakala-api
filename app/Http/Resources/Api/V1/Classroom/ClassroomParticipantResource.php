@@ -38,7 +38,8 @@ final class ClassroomParticipantResource extends JsonResource
             'id' => $enrollment->id,
             /**
              * `invited` (invitation email still valid), `expired` (invitation past its expiry, can be sent again),
-             * `active` (joined, with a class seat), or `ended` (the account was deleted).
+             * `active` (joined, with a class seat), `removed` (removed by a teacher; the seat sleeps until
+             * `seat_deletes_at`), or `ended` (the account was deleted, or the class was purged).
              */
             'status' => $enrollment->state()->value,
             /** `link` (joined through the class link) or `csv` (invited by email from a CSV roster). */
@@ -69,6 +70,14 @@ final class ClassroomParticipantResource extends JsonResource
             'invite_expires_at' => $enrollment->status === ClassroomEnrollmentStatus::Invited ? $enrollment->invite_expires_at?->toAtomString() : null,
             /** When the participant joined; null for an invitation. */
             'joined_at' => $enrollment->joined_at?->toAtomString(),
+            /** When a teacher removed the participant; null otherwise. */
+            'removed_at' => $enrollment->removed_at?->toAtomString(),
+            /**
+             * When the seat and its projects are deleted: for `removed`, 14 days after `removed_at` or the class's
+             * `purge_at` if sooner; for `active`, the class's `purge_at` once the class has ended. Null without a seat
+             * and while the class runs.
+             */
+            'seat_deletes_at' => $enrollment->seatDeletesAt()?->toAtomString(),
         ];
     }
 }

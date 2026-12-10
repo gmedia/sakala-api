@@ -32,6 +32,12 @@ final readonly class AssignmentProgressData
         return new self(AssignmentParticipantStatus::NotStarted, submission: $submission);
     }
 
+    /** The participant moved the linked project to their personal workspace (slice A5). */
+    public static function moved(AssignmentSubmission $submission): self
+    {
+        return new self(AssignmentParticipantStatus::Moved, submission: $submission);
+    }
+
     public function submitted(): bool
     {
         return $this->submission?->submitted_at !== null;

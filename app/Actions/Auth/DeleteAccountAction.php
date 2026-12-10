@@ -4,12 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Auth;
 
-use App\Actions\Bucket\DeleteBucketAction;
-use App\Actions\Database\DeleteDatabaseAction;
 use App\Actions\Profile\RemoveAvatarAction;
-use App\Actions\Project\DeleteProjectAction;
-use App\Actions\Project\PurgeDeletedProjectsAction;
-use App\Actions\Valkey\DeleteValkeyAction;
 use App\Actions\Workspace\WorkspaceOwnership;
 use App\Enums\ClassroomEnrollmentStatus;
 use App\Enums\WorkspaceRole;
@@ -18,19 +13,18 @@ use App\Exceptions\Auth\AccountDeletionConflictException;
 use App\Exceptions\Auth\AdminAccountDeletionException;
 use App\Exceptions\Classroom\ClassroomLastTeacherException;
 use App\Exceptions\Workspace\LastWorkspaceOwnerException;
+use App\Models\AssignmentSubmission;
 use App\Models\AuditEvent;
 use App\Models\Classroom;
 use App\Models\ClassroomEnrollment;
 use App\Models\GithubInstallation;
-use App\Models\ManagedBucket;
-use App\Models\ManagedDatabase;
-use App\Models\ManagedValkey;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Notifications\Account\AccountDeletedNotification;
 use App\Services\Learn\ClassroomStaffAccess;
+use App\Services\Workspace\WorkspaceContentEraser;
 use App\Support\Learn\ClassroomAudit;
 use App\Support\Workspace\WorkspaceAudit;
 use Illuminate\Database\Eloquent\Builder;
@@ -70,21 +64,20 @@ final class DeleteAccountAction
 {
     private const MAX_ATTEMPTS = 3;
 
+    /** Audit `reason` of a personal database, bucket, or Valkey store deleted with its account. */
+    public const RESOURCE_DELETE_REASON = 'account_deleted';
+
     /** Audit `reason` of a personal database dropped with its account. */
-    public const DATABASE_DELETE_REASON = 'account_deleted';
+    public const DATABASE_DELETE_REASON = self::RESOURCE_DELETE_REASON;
 
     /** Audit `reason` of a personal bucket deleted with its account. */
-    public const BUCKET_DELETE_REASON = 'account_deleted';
+    public const BUCKET_DELETE_REASON = self::RESOURCE_DELETE_REASON;
 
     /** Audit `reason` of a personal Valkey store deleted with its account. */
-    public const VALKEY_DELETE_REASON = 'account_deleted';
+    public const VALKEY_DELETE_REASON = self::RESOURCE_DELETE_REASON;
 
     public function __construct(
-        private readonly DeleteProjectAction $deleteProject,
-        private readonly DeleteDatabaseAction $deleteDatabase,
-        private readonly DeleteBucketAction $deleteBucket,
-        private readonly DeleteValkeyAction $deleteValkey,
-        private readonly PurgeDeletedProjectsAction $purge,
+        private readonly WorkspaceContentEraser $eraser,
         private readonly RemoveAvatarAction $removeAvatar,
         private readonly ClassroomStaffAccess $classroomStaff,
     ) {}
@@ -119,28 +112,7 @@ final class DeleteAccountAction
             // cancelling attempts afterwards needs that commit to have happened.
             // Without a personal workspace or a seat there is nothing to delete
             // here: a null ID must never become `workspace_id IS NULL`.
-            if ($ownedIds !== []) {
-                Project::query()
-                    ->whereIn('workspace_id', $ownedIds)
-                    ->each(fn (Project $project) => $this->deleteProject->handle($project, $user));
-
-                // Their projects are gone, so nothing is attached: each one is
-                // dropped on its node, and finishes without a workspace.
-                ManagedDatabase::query()
-                    ->whereIn('workspace_id', $ownedIds)
-                    ->holdingWorkspace()
-                    ->each(fn (ManagedDatabase $database) => $this->deleteDatabase->handle($user, $database, self::DATABASE_DELETE_REASON));
-
-                ManagedBucket::query()
-                    ->whereIn('workspace_id', $ownedIds)
-                    ->holdingWorkspace()
-                    ->each(fn (ManagedBucket $bucket) => $this->deleteBucket->handle($user, $bucket, self::BUCKET_DELETE_REASON));
-
-                ManagedValkey::query()
-                    ->whereIn('workspace_id', $ownedIds)
-                    ->holdingWorkspace()
-                    ->each(fn (ManagedValkey $valkey) => $this->deleteValkey->handle($user, $valkey, self::VALKEY_DELETE_REASON));
-            }
+            $this->eraser->requestDeletion($ownedIds, $user, self::RESOURCE_DELETE_REASON);
 
             $this->removeAvatar->handle($user);
 
@@ -177,28 +149,17 @@ final class DeleteAccountAction
 
             // Creating a project or a database takes the same locks, so this
             // answer stays true.
-            if ($ownedIds !== [] && (
-                Project::query()->whereIn('workspace_id', $ownedIds)->exists()
-                || ManagedDatabase::query()->whereIn('workspace_id', $ownedIds)->holdingWorkspace()->exists()
-                || ManagedBucket::query()->whereIn('workspace_id', $ownedIds)->holdingWorkspace()->exists()
-                || ManagedValkey::query()->whereIn('workspace_id', $ownedIds)->holdingWorkspace()->exists()
-            )) {
+            if ($this->eraser->holdsContent($ownedIds)) {
                 return false;
             }
 
             $emptyTeams = $this->assertNoTeamLeftWithoutOwner($user, lock: true);
             $this->assertNoClassLeftWithoutTeacher($user, lock: true);
 
-            $projects = $ownedIds === []
-                ? new Collection
-                : Project::onlyTrashed()->whereIn('workspace_id', $ownedIds)->get();
-            $projects->each(fn (Project $project) => $this->purge->eraseSecrets($project));
-            Project::onlyTrashed()->whereKey($projects->modelKeys())->update(['user_id' => null, 'workspace_id' => null]);
+            $deletedProjects = $this->eraser->releaseDeletedProjects($ownedIds, forgetCreator: true);
 
             foreach ($emptyTeams as $team) {
-                Project::onlyTrashed()->where('workspace_id', $team->id)->get()
-                    ->each(fn (Project $project) => $this->purge->eraseSecrets($project));
-                Project::onlyTrashed()->where('workspace_id', $team->id)->update(['workspace_id' => null]);
+                $this->eraser->releaseDeletedProjects([$team->id]);
                 WorkspaceAudit::record($user, 'workspace.deleted', $team, ['reason' => 'account_deleted']);
                 $team->delete();
             }
@@ -228,7 +189,7 @@ final class DeleteAccountAction
                 'action' => 'account.deleted',
                 'subject_type' => User::class,
                 'subject_id' => (string) $user->id,
-                'metadata' => ['deleted_projects' => $projects->count(), 'deleted_teams' => $emptyTeams->count()],
+                'metadata' => ['deleted_projects' => $deletedProjects, 'deleted_teams' => $emptyTeams->count()],
             ]);
 
             // OAuth accounts, feedback, legal acceptances, and installation links
@@ -329,8 +290,8 @@ final class DeleteAccountAction
     /**
      * The account's enrollments end with it: the student number, the name
      * and address from a CSV roster, and the links to the account and its
-     * seat are cleared, and the row stays for
-     * the class's counts (ADR-026).
+     * seat are cleared, its submissions and their checks are deleted, and
+     * the row stays for the class's counts (ADR-026).
      *
      * @param  list<string>  $seatIds
      */
@@ -342,6 +303,9 @@ final class DeleteAccountAction
             ->orderBy('id')
             ->get()
             ->each(function (ClassroomEnrollment $enrollment) use ($user): void {
+                // What the participant linked and submitted, with its checks (cascade), goes too (slice A5).
+                AssignmentSubmission::query()->where('enrollment_id', $enrollment->id)->delete();
+
                 $enrollment->update([
                     'status' => ClassroomEnrollmentStatus::Ended,
                     'student_number' => null,
