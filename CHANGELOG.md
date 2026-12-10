@@ -4,6 +4,21 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+### Added
+
+- **Sakala Learn, fourth slice (ADR-026): class limits for containers and builds.** The seats of one class now share two limits from the host profile, checked after each seat's own limits and only for `class_seat` workspaces: `max_classroom_active_containers` (null follows the new `SAKALA_CLASSROOM_DEFAULT_MAX_ACTIVE_CONTAINERS`, empty means 3; 0 lets no seat container run) and `max_classroom_builds_per_hour` (null follows `SAKALA_CLASSROOM_DEFAULT_MAX_BUILDS_PER_HOUR`, empty means 20; 0 turns it off), the pilot decision of 30 November. Deploying, redeploying, rolling back, push deployments, redeploys after a credential rotation, and waking or unsuspending a seat project answer `422 CLASSROOM_CONTAINER_LIMIT` (`limit`, `in_use`) when the class's running containers would pass the limit; deployments that build answer `429 CLASSROOM_BUILD_LIMIT` (`limit`, `in_use`, `retry_after` in seconds, also as the `Retry-After` header) when the class's seats started that many builds in the last 60 minutes. Restarts are never refused: the project already holds its containers. Admins deploying are not limited; wakes are limited for everyone. The public wake answers a full class like a full workspace (`409 PROJECT_WAKE_LIMIT_EXCEEDED` without counts), a skipped push keeps the reasons `active_container_limit` and `build_rate_limit`, and rejections are recorded as `rejected_limits` usage signals with `scope` `classroom`. Containers and builds are counted under the class row lock (`ClassroomCapacity`), so two seats cannot both take the last slot; the limits also hold while `SAKALA_LEARN_ENABLED` is off. Contract in `docs/LEARN.md#batas-agregat-kelas-irisan-a4`.
+- **`queue_position` on deployments.** `DeploymentResource` gains `queue_position` (integer or null, always present): while `queue_state` is `assigned`, the estimated place of the deployment in the build queue of its node, 1 when no other build of that node is ahead of it, counting deployments of every account created earlier that build an image and have not finished building. Null otherwise. Deployment lists count every row in one query. The Console can show it for any queued deployment; older clients ignore it. Contract in `docs/API_CONVENTIONS.md`.
+
+### Changed
+
+- **A deployment locks its workspace row `FOR NO KEY UPDATE` instead of `FOR UPDATE`** (ADR-026 slice A4). Every writer that counts workspace quotas still waits for it, but a row that only references the workspace no longer does. Adding class staff holds the class and writes `viewer` rows into every seat; with `FOR UPDATE`, a seat deployment waiting for the class deadlocked with it. Lock order of every class path is now users, workspaces, classrooms, limit profiles, projects.
+- `max_classroom_active_containers` and `max_classroom_builds_per_hour` on the admin limit profile API are enforced from this release (see Added).
+- **Waking and unsuspending lock the workspace row** (`FOR NO KEY UPDATE`), then a class seat's class, before the project, like a deployment, so two wakes, or a wake and a deployment, in one workspace are counted one at a time.
+
+### Fixed
+
+- **A wake that was accepted but not finished now holds its container slot, in every workspace.** The project stays `sleeping` until the node completes the `WakeProject`, so it was not counted: a second wake, or a deployment, could take the same last slot and pass `max_active_containers`, `max_worker_containers`, or the class limit. Projects with a `Pending`, `Claimed`, or `Running` `WakeProject` now count the replicas and worker containers of the deployment it starts; a failed, expired, or cancelled wake gives the slot back, and a successful one is counted once through the running project. `GET app/pilot-limits` counts them too. Found in the independent review of #237.
+
 ### Security
 
 - Updated nesbot/carbon to 3.15.2 for the two Carbon advisories published on 10 December 2026: quadratic time in `isoFormat()` and `translatedFormat()` with a long format string (GHSA-2v85-79j8-g549), and in `CarbonInterval::fromString()` with a long duration string (GHSA-5m4p-gmwq-gpww).

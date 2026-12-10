@@ -367,6 +367,14 @@ return [
         // `max_classroom_participants` null. Empty means
         // ClassroomRules::DEFAULT_MAX_PARTICIPANTS.
         'default_max_participants' => env('SAKALA_CLASSROOM_DEFAULT_MAX_PARTICIPANTS'),
+        // Running containers of all seats of one class together, and their
+        // builds per rolling hour, when the host profile leaves
+        // `max_classroom_active_containers` or `max_classroom_builds_per_hour`
+        // null. Empty means ClassroomRules::DEFAULT_MAX_ACTIVE_CONTAINERS (3)
+        // and DEFAULT_MAX_BUILDS_PER_HOUR (20). 0 lets no seat container run,
+        // and turns the class build limit off.
+        'default_max_active_containers' => env('SAKALA_CLASSROOM_DEFAULT_MAX_ACTIVE_CONTAINERS'),
+        'default_max_builds_per_hour' => env('SAKALA_CLASSROOM_DEFAULT_MAX_BUILDS_PER_HOUR'),
         // Daily limits on class invitation emails (ClassroomInviteThrottle),
         // apart from the quota password resets share. Empty means the
         // ClassroomRules::DEFAULT_INVITATION_EMAILS_* values (300, 200, 3).
