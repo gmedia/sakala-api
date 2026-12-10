@@ -86,13 +86,15 @@ return [
         'versions' => [
             'terms' => env('SAKALA_LEGAL_TERMS_VERSION', 'syarat-v1'),
             'acceptable_use' => env('SAKALA_LEGAL_ACCEPTABLE_USE_VERSION', 'penggunaan-wajar-v1'),
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_VERSION', 'privasi-v3'),
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_VERSION', 'privasi-v4'),
         ],
         'effective_at' => [
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_EFFECTIVE_AT', '2026-12-07T00:00:00+07:00'),
+            // privasi-v4 is announced on 7 December 2026 and in force from
+            // 14 December 2026 00:00 WIB; privasi-v3 applies until then.
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_EFFECTIVE_AT', '2026-12-14T00:00:00+07:00'),
         ],
         'previous_versions' => [
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_PREVIOUS_VERSION', 'privasi-v2'),
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_PREVIOUS_VERSION', 'privasi-v3'),
         ],
     ],
 
