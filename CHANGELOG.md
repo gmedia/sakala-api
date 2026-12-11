@@ -25,6 +25,7 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ### Security
 
+- Updated laravel/framework to 13.46.0, guzzlehttp/guzzle to 8.7.0, guzzlehttp/psr7 to 3.6.1, and laravel/mcp (development only) to 1.4.0 for the advisories that reached the Composer audit on 11 December 2026: laravel/framework GHSA-mgcq-m6gm-6rf9, GHSA-584h-q53v-xhgf, GHSA-ghf7-h74p-xxrm, and GHSA-hr84-34m6-4g4j (trusted proxy `X-Forwarded-Prefix` and forwarded IP), GHSA-4829-mfp9-g3rr (operator injection in two-argument `whereRelation()`, `wherePivot()`, and `whereNot()`), GHSA-c7rh-m4h3-jw44, GHSA-jrc9-gpx2-4p3r, and GHSA-w89r-9vfr-qfrm (`distinct` validation), GHSA-95r9-r7qm-3h5q (validation messages for wildcard keys), and GHSA-fm9p-5jp3-v552 (`enforceSameOrigin()`); guzzlehttp/guzzle GHSA-q8xj-qg45-4pvq and GHSA-fhrc-5gm6-wm85; laravel/mcp GHSA-xm6v-m5jf-fqcc.
 - Updated nesbot/carbon to 3.15.2 for the two Carbon advisories published on 10 December 2026: quadratic time in `isoFormat()` and `translatedFormat()` with a long format string (GHSA-2v85-79j8-g549), and in `CarbonInterval::fromString()` with a long duration string (GHSA-5m4p-gmwq-gpww).
 
 ## [0.14.0] - 2026-12-07
