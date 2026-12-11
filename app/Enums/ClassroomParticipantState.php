@@ -20,6 +20,9 @@ enum ClassroomParticipantState: string
     /** Joined, with a class seat. */
     case Active = 'active';
 
-    /** The participant's account was deleted. */
+    /** Removed by a teacher; the seat is deleted 14 days later, or when the class is purged if that is sooner. */
+    case Removed = 'removed';
+
+    /** The participant's account was deleted, or the class was purged. */
     case Ended = 'ended';
 }

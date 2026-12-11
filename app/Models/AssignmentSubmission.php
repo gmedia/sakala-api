@@ -26,10 +26,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $submitted_deployment_id The deployment recorded then: one still queued or building, else the active one.
  * @property string|null $submitted_commit_sha
  * @property bool|null $late Whether `submitted_at` was after `due_at`; null before submitting.
+ * @property CarbonImmutable|null $project_moved_at When the participant moved the linked project to their personal workspace, which released the link.
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
-#[Fillable(['assignment_id', 'enrollment_id', 'project_id', 'submitted_at', 'submitted_deployment_id', 'submitted_commit_sha', 'late'])]
+#[Fillable(['assignment_id', 'enrollment_id', 'project_id', 'submitted_at', 'submitted_deployment_id', 'submitted_commit_sha', 'late', 'project_moved_at'])]
 class AssignmentSubmission extends Model
 {
     use HasUuids;
@@ -75,6 +76,7 @@ class AssignmentSubmission extends Model
         return [
             'submitted_at' => 'immutable_datetime',
             'late' => 'boolean',
+            'project_moved_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

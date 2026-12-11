@@ -472,7 +472,7 @@ test('the OpenAPI document describes staff, roster, invitation, and participant 
     $row = $schemas['ClassroomRosterPreviewResource']['properties']['rows']['items']['properties'];
 
     expect($lastTeacher['classroom_ids']['items']['type'])->toBe('string')
-        ->and($participant['status']['enum'])->toBe(['invited', 'expired', 'active', 'ended'])
+        ->and($participant['status']['enum'])->toBe(['invited', 'expired', 'active', 'removed', 'ended'])
         ->and($participant['source']['enum'])->toBe(['link', 'csv'])
         ->and($participant['invited_email']['type'])->toBe(['string', 'null'])
         ->and($participant['account']['type'])->toBe(['object', 'null'])

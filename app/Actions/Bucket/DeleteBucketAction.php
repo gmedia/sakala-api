@@ -40,11 +40,17 @@ final class DeleteBucketAction
      * @throws BucketInUseException
      * @throws BucketBusyException
      */
-    public function handle(User $actor, ManagedBucket $bucket, ?string $reason = null): array
+    public function handle(User|string $actor, ManagedBucket $bucket, ?string $reason = null, ?string $expectedWorkspaceId = null): array
     {
-        return DB::transaction(function () use ($actor, $bucket, $reason): array {
+        return DB::transaction(function () use ($actor, $bucket, $reason, $expectedWorkspaceId): array {
             /** @var ManagedBucket $locked */
             $locked = ManagedBucket::query()->whereKey($bucket->id)->lockForUpdate()->firstOrFail();
+
+            // Emptying a workspace reads its resources without a lock; one a
+            // participant moved out of a class seat meanwhile (ADR-026) stays.
+            if ($expectedWorkspaceId !== null && $locked->workspace_id !== $expectedWorkspaceId) {
+                return ['bucket' => $locked, 'removed' => false];
+            }
 
             $projects = $locked->projects()->orderBy('name')->get();
 
@@ -80,7 +86,7 @@ final class DeleteBucketAction
      *
      * @throws BucketBusyException
      */
-    private function cancelProvisioning(User $actor, ManagedBucket $bucket, ?string $reason): ManagedBucket
+    private function cancelProvisioning(User|string $actor, ManagedBucket $bucket, ?string $reason): ManagedBucket
     {
         $create = $bucket->openCommand(AgentCommandType::CreateBucket);
 
