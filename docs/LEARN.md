@@ -152,7 +152,7 @@ Token ada di path, jadi nginx image API tidak menulis access log untuk path `/ap
 | Field | Tipe | Wajib di `POST` | Aturan | Default |
 | --- | --- | --- | --- | --- |
 | `name` | string | ya | maks. 120 karakter | – |
-| `ends_at` | string tanggal ISO 8601 | ya | setelah sekarang, sebelum 366 hari dari sekarang | – |
+| `ends_at` | string tanggal-waktu ISO 8601 | ya | setelah sekarang, sebelum 366 hari dari sekarang. Offset dihormati dan disimpan dalam UTC (`10:00+07:00` menjadi `03:00Z`); tanpa offset dibaca UTC, lihat [konvensi waktu](API_CONVENTIONS.md#waktu) | – |
 | `archive_days` | integer | tidak | `7..90`, hari data peserta disimpan setelah kelas selesai (dipakai irisan akhir kelas) | `30` |
 | `asks_student_number` | boolean | tidak | bergabung meminta NIM; perubahan berlaku untuk peserta yang bergabung setelahnya | `false` |
 
@@ -477,7 +477,7 @@ Di `POST app/classrooms/{classroom}/assignments` dan `PATCH app/assignments/{ass
 | `description` | string atau null | tidak | teks biasa, maks. 2.000 karakter, tanpa karakter kontrol selain tab dan baris baru. `null` atau kosong menghapusnya. **Console me-render-nya sebagai teks**, jangan sebagai HTML atau Markdown | `null` |
 | `template_repository` | string atau null | tidak | alamat repository GitHub dalam bentuk apa pun yang diterima form proyek (`owner/repo`, URL-nya, halaman branch, bentuk SSH), dibaca dengan parser yang sama (`RepositoryParser`); disimpan sebagai `owner/repo`. `null` atau kosong menghapusnya | `null` |
 | `check_path` | string | tidak | lihat [Path cek](#path-cek) | `/` |
-| `due_at` | string tanggal ISO 8601 | ya | setelah sekarang, dan tidak setelah `ends_at` kelas | – |
+| `due_at` | string tanggal-waktu ISO 8601 | ya | setelah sekarang, dan tidak setelah `ends_at` kelas. Offset dihormati dan disimpan dalam UTC; tanpa offset dibaca UTC, lihat [konvensi waktu](API_CONVENTIONS.md#waktu) | – |
 | `allows_late` | boolean | tidak | pengumpulan setelah `due_at` diterima dan ditandai `late` | `true` |
 
 Di `PATCH` semua field opsional; field yang tidak dikirim tidak berubah. Mengubah `due_at` atau `allows_late` tidak mengubah `late` pengumpulan yang sudah ada. Satu kelas paling banyak punya **50** penugasan (`AssignmentRules::MAX_PER_CLASSROOM`), supaya ringkasan dan putaran cek tetap terbatas. Validasi gagal menjawab `422` dengan `errors.<field>`.

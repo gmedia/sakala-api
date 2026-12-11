@@ -40,7 +40,7 @@ class StoreAssignmentRequest extends FormRequest
             /** Up to 120 characters, without control characters. */
             'title' => ['required', 'string', 'max:'.AssignmentRules::TITLE_MAX_LENGTH, 'not_regex:'.self::TITLE_FORBIDDEN],
             ...$this->sharedRules(),
-            /** When work is due, ISO 8601 with an offset: in the future, and not after the class's `ends_at`. */
+            /** When work is due, ISO 8601: in the future, and not after the class's `ends_at`. Stored in UTC; without an offset the time is read as UTC. */
             'due_at' => ['required', 'date', 'after:now', 'before_or_equal:'.$this->classEnd()],
         ];
     }
@@ -96,7 +96,7 @@ class StoreAssignmentRequest extends FormRequest
         }
 
         if (array_key_exists('due_at', $validated)) {
-            $attributes['due_at'] = CarbonImmutable::parse((string) $validated['due_at']);
+            $attributes['due_at'] = CarbonImmutable::parse((string) $validated['due_at'])->utc();
         }
 
         if (array_key_exists('allows_late', $validated)) {

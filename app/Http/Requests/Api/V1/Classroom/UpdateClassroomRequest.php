@@ -23,7 +23,7 @@ final class UpdateClassroomRequest extends StoreClassroomRequest
         return [
             /** Up to 120 characters. */
             'name' => ['sometimes', 'string', 'max:'.ClassroomRules::NAME_MAX_LENGTH],
-            /** When the class ends: in the future, at most 366 days ahead. */
+            /** When the class ends, ISO 8601: in the future, at most 366 days ahead. Stored in UTC; without an offset the time is read as UTC. */
             'ends_at' => ['sometimes', 'date', 'after:now', 'before:+'.ClassroomRules::MAX_DURATION_DAYS.' days'],
             /** Days participant data is kept after the class ends, 7 to 90. */
             'archive_days' => ['sometimes', 'integer', 'between:'.ClassroomRules::MIN_ARCHIVE_DAYS.','.ClassroomRules::MAX_ARCHIVE_DAYS],

@@ -442,6 +442,12 @@ test('members and viewers read skipped pushes newest first, outsiders do not', f
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0.commit_message', 'commit 1');
 
+    // The same instant with an offset (URL-encoded `+`).
+    $this->actingAs($owner, 'web')->getJson($url.'?since='.rawurlencode('2026-11-18T15:30:00+07:00'))
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.commit_message', 'commit 1');
+
     $this->actingAs($owner, 'web')->getJson($url.'?per_page=1&page=2')
         ->assertOk()
         ->assertJsonPath('data.0.commit_message', 'commit 0')
