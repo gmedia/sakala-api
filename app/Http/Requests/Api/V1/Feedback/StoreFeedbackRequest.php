@@ -28,7 +28,8 @@ final class StoreFeedbackRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'category' => ['required', 'string', Rule::enum(FeedbackCategory::class)],
+            /** Any category except `learn_pilot`, which only the end-of-class survey writes (`PUT app/classrooms/{classroom}/survey`). */
+            'category' => ['required', 'string', Rule::enum(FeedbackCategory::class)->except(FeedbackCategory::LearnPilot)],
             'message' => ['required', 'string', 'min:5', 'max:2000'],
             'project_id' => ['nullable', 'string', 'uuid', Rule::exists('projects', 'id')],
             'deployment_id' => ['nullable', 'string', 'uuid', Rule::exists('deployments', 'id')],

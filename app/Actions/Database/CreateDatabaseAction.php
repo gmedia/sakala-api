@@ -20,6 +20,7 @@ use App\Models\Workspace;
 use App\Services\Agent\AgentNodeSchedulerService;
 use App\Services\Database\DatabaseCommandService;
 use App\Services\Database\ProjectDatabaseAttacher;
+use App\Services\Learn\ClassSeatGate;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Support\Database\DatabaseAudit;
 use App\Support\Database\DatabaseSize;
@@ -49,6 +50,7 @@ final class CreateDatabaseAction
         private readonly AgentNodeSchedulerService $scheduler,
         private readonly DatabaseCommandService $commands,
         private readonly ProjectDatabaseAttacher $attacher,
+        private readonly ClassSeatGate $classSeats,
     ) {}
 
     /**
@@ -74,6 +76,9 @@ final class CreateDatabaseAction
         return DB::transaction(function () use ($actor, $workspace, $data, $project): ManagedDatabase {
             /** @var Workspace $locked */
             $locked = Workspace::query()->whereKey($workspace->id)->lockForUpdate()->firstOrFail();
+
+            // A class seat whose class ended, or whose participant was removed, takes nothing new (ADR-026).
+            $this->classSeats->ensureOpen($locked);
             /** @var Project|null $lockedProject */
             $lockedProject = $project === null ? null : Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
 

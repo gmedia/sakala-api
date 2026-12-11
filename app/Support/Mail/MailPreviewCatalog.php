@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Mail;
 
 use App\Data\Notification\ProjectAlertMailData;
+use App\Enums\ClassroomNotice;
 use App\Enums\DeploymentStatus;
 use App\Enums\EdgeHealthReason;
 use App\Enums\ProjectAlert;
@@ -16,6 +17,7 @@ use App\Notifications\Auth\ExistingAccountRegistrationNotification;
 use App\Notifications\Auth\ResetPasswordNotification;
 use App\Notifications\Auth\VerifyEmailNotification;
 use App\Notifications\Classroom\ClassroomInvitationNotification;
+use App\Notifications\Classroom\ClassroomLifecycleNotification;
 use App\Notifications\Edge\EdgeRecoveredNotification;
 use App\Notifications\Edge\EdgeUnhealthyNotification;
 use App\Notifications\Institution\CampusEmailInUseNotification;
@@ -58,6 +60,7 @@ final class MailPreviewCatalog
         $newAddress = (new AnonymousNotifiable)->route('mail', 'rani.baru@example.test');
         $expiry = now()->addMinutes((int) config('auth.verification.expire', 60));
         $edgeUnhealthySince = CarbonImmutable::parse('2026-11-18 07:05:00', 'UTC');
+        $classEnd = CarbonImmutable::parse('2027-01-31 10:00:00', 'UTC');
         $campusAddress = (new AnonymousNotifiable)->route('mail', 'rani@mhs.kampus.ac.id');
         $campusUntil = CarbonImmutable::parse('2027-11-30 05:00:00', 'UTC');
         $projectId = '019a0000-0000-7000-8000-000000000003';
@@ -281,8 +284,8 @@ final class MailPreviewCatalog
             'legal-document-changed' => [
                 'trigger' => 'Maintainer menjalankan legal:announce-change untuk versi dokumen hukum yang baru',
                 'notification' => new LegalDocumentChangedNotification(
-                    change: app(LegalChangeCatalog::class)->find('privasi-v3') ?? throw new LogicException('privasi-v3 has no summary.'),
-                    effectiveAt: CarbonImmutable::parse('2026-12-07 00:00:00', SakalaMailMessage::TIMEZONE),
+                    change: app(LegalChangeCatalog::class)->find('privasi-v4') ?? throw new LogicException('privasi-v4 has no summary.'),
+                    effectiveAt: CarbonImmutable::parse('2026-12-14 00:00:00', SakalaMailMessage::TIMEZONE),
                 ),
                 'notifiable' => $user,
             ],
@@ -296,6 +299,26 @@ final class MailPreviewCatalog
                     expiresAt: now()->addDays(ClassroomRules::INVITATION_TTL_DAYS),
                 ),
                 'notifiable' => $address,
+            ],
+            'classroom-ending-soon' => [
+                'trigger' => 'classrooms:sweep, 7 hari sebelum kelas selesai (ADR-026)',
+                'notification' => new ClassroomLifecycleNotification(ClassroomNotice::EndingSoon, '01938a6e-0000-7000-8000-000000000001', 'Pemrograman Web A', $classEnd->addDays(ClassroomRules::DEFAULT_ARCHIVE_DAYS), $classEnd),
+                'notifiable' => $user,
+            ],
+            'classroom-ended' => [
+                'trigger' => 'classrooms:sweep saat kelas selesai, atau pengajar mengakhiri kelas lebih awal (ADR-026)',
+                'notification' => new ClassroomLifecycleNotification(ClassroomNotice::Ended, '01938a6e-0000-7000-8000-000000000001', 'Pemrograman Web A', $classEnd->addDays(ClassroomRules::DEFAULT_ARCHIVE_DAYS)),
+                'notifiable' => $user,
+            ],
+            'classroom-purge-soon' => [
+                'trigger' => 'classrooms:sweep, 14 dan 3 hari sebelum ruang peserta dihapus (ADR-026)',
+                'notification' => new ClassroomLifecycleNotification(ClassroomNotice::PurgeSoon, '01938a6e-0000-7000-8000-000000000001', 'Pemrograman Web A', $classEnd->addDays(ClassroomRules::DEFAULT_ARCHIVE_DAYS)),
+                'notifiable' => $user,
+            ],
+            'classroom-participant-removed' => [
+                'trigger' => 'Pengajar mengeluarkan peserta dari kelas (ADR-026)',
+                'notification' => new ClassroomLifecycleNotification(ClassroomNotice::Removed, '01938a6e-0000-7000-8000-000000000001', 'Pemrograman Web A', $classEnd->subDays(ClassroomRules::DEFAULT_ARCHIVE_DAYS)->addDays(ClassroomRules::REMOVED_SEAT_RETENTION_DAYS)),
+                'notifiable' => $user,
             ],
         ];
     }

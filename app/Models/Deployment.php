@@ -159,6 +159,32 @@ class Deployment extends Model
         'build_mode' => DeploymentBuildMode::Built->value,
     ];
 
+    /**
+     * `queue_position` of DeploymentResource once DeploymentQueuePosition
+     * counted it, so a list counts every row in one query. Not a column, and
+     * never saved or serialized.
+     */
+    private ?int $queuePosition = null;
+
+    private bool $queuePositionCounted = false;
+
+    /** Called by DeploymentQueuePosition only. */
+    public function rememberQueuePosition(?int $position): void
+    {
+        $this->queuePosition = $position;
+        $this->queuePositionCounted = true;
+    }
+
+    public function hasCountedQueuePosition(): bool
+    {
+        return $this->queuePositionCounted;
+    }
+
+    public function countedQueuePosition(): ?int
+    {
+        return $this->queuePosition;
+    }
+
     /** @return BelongsTo<Project, $this> */
     public function project(): BelongsTo
     {

@@ -472,23 +472,23 @@ test('deleting the account confirms it to the old address, with nothing to click
 });
 
 test('a legal change reaches every verified account once, with the date, the changes, and the page', function (): void {
-    // The announcement day of privasi-v3, with the shipped configuration.
-    $this->travelTo(CarbonImmutable::parse('2026-11-30 10:00:00', 'Asia/Jakarta'));
+    // The proposed announcement day of privasi-v4, with the shipped configuration.
+    $this->travelTo(CarbonImmutable::parse('2026-12-07 10:00:00', 'Asia/Jakarta'));
     $user = User::factory()->create(['email' => 'rani@example.test', 'name' => 'Rani Lestari']);
 
-    $this->artisan('legal:announce-change', ['version' => 'privasi-v3', '--interval' => 0])->assertSuccessful();
+    $this->artisan('legal:announce-change', ['version' => 'privasi-v4', '--interval' => 0])->assertSuccessful();
 
     $email = onlyMailTo('rani@example.test');
     $html = (string) $email->getHtmlBody();
     $text = (string) $email->getTextBody();
 
-    expect($email->getSubject())->toBe('Pemberitahuan Privasi Sakala berubah mulai 7 Desember 2026')
+    expect($email->getSubject())->toBe('Pemberitahuan Privasi Sakala berubah mulai 14 Desember 2026')
         ->and(primaryLink($email))->toBe(MAIL_SITE.'/privasi')
         ->and($text)->toContain('Halo Rani Lestari,')
-        ->and($text)->toContain('Versi baru, privasi-v3, berlaku mulai 7 Desember 2026. Sampai tanggal itu, yang berlaku masih privasi-v2.')
-        ->and($text)->toContain('- Secret key bucket hanya bisa dibuka pemilik workspace dan admin Sakala')
+        ->and($text)->toContain('Versi baru, privasi-v4, berlaku mulai 14 Desember 2026. Sampai tanggal itu, yang berlaku masih privasi-v3.')
+        ->and($text)->toContain('- Ada bagian baru tentang custom domain. Untuk menerbitkan sertifikat TLS')
         ->and($text)->toContain('tidak meminta persetujuanmu')
-        ->and(substr_count($html, '<li'))->toBe(4);
+        ->and(substr_count($html, '<li'))->toBe(7);
 
     expectAddressLink($email, (string) config('sakala.contact.privacy_email'));
 
@@ -496,7 +496,7 @@ test('a legal change reaches every verified account once, with the date, the cha
     // gets no single link to count.
     expectWellFormedMail($email, null, [(string) $user->password]);
 
-    $this->artisan('legal:announce-change', ['version' => 'privasi-v3', '--interval' => 0])->assertSuccessful();
+    $this->artisan('legal:announce-change', ['version' => 'privasi-v4', '--interval' => 0])->assertSuccessful();
 
     expect(deliveredMail())->toHaveCount(1);
 });
@@ -529,7 +529,7 @@ const MAIL_NAMES = [
     'project-app-crashed', 'project-auto-deploy-skipped', 'project-worker-crashed', 'project-schedule-failing', 'project-schedule-paused',
     'account-deleted', 'campus-verification-code', 'campus-email-in-use', 'campus-verification-reminder', 'campus-verification-grace',
     'campus-verification-released', 'campus-verification-expired', 'campus-verification-revoked', 'legal-document-changed',
-    'classroom-invitation',
+    'classroom-invitation', 'classroom-ending-soon', 'classroom-ended', 'classroom-purge-soon', 'classroom-participant-removed',
 ];
 
 dataset('catalog', MAIL_NAMES);

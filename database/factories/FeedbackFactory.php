@@ -25,7 +25,7 @@ class FeedbackFactory extends Factory
             'user_id' => User::factory(),
             'project_id' => null,
             'deployment_id' => null,
-            'category' => fake()->randomElement(FeedbackCategory::cases()),
+            'category' => fake()->randomElement(FeedbackCategory::general()),
             'message' => fake()->paragraph(),
             'consent' => fake()->boolean(),
         ];

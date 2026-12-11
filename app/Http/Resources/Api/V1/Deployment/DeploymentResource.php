@@ -14,6 +14,7 @@ use App\Enums\FinalizationDeferredReason;
 use App\Models\Deployment;
 use App\Services\Agent\AgentCommandEligibilityService;
 use App\Services\Deployment\DeploymentFailureClassifier;
+use App\Services\Deployment\DeploymentQueuePosition;
 use App\Support\Deployment\DeploymentRollbackEligibility;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -89,6 +90,7 @@ final class DeploymentResource extends JsonResource
      *     is_active: bool,
      *     cancel_requested_at: string|null,
      *     queue_state: string|null,
+     *     queue_position: int|null,
      *     started_at: string|null,
      *     finished_at: string|null,
      *     cancelled_at: string|null,
@@ -164,6 +166,8 @@ final class DeploymentResource extends JsonResource
             ? (string) $this->resource->finished_at->toAtomString()
             : null;
 
+        $queueState = $this->queueState();
+
         /** @var string|null $cancelledAt */
         $cancelledAt = $this->resource->cancelled_at
             ? (string) $this->resource->cancelled_at->toAtomString()
@@ -208,7 +212,19 @@ final class DeploymentResource extends JsonResource
             /** @var string|null */
             'cancel_requested_at' => $this->resource->cancel_requested_at?->toAtomString(),
             /** @var 'assigned'|'waiting_for_node'|'waiting_for_inspection'|null */
-            'queue_state' => $this->queueState()?->value,
+            'queue_state' => $queueState?->value,
+            /**
+             * Estimated place in the build queue of the node the deployment is pinned to, only while `queue_state` is
+             * `assigned`: 1 when no build of that node is ahead of it, 2 when one is (the one building counts), and so
+             * on. Counts deployments of every account on that node that were created earlier, build an image, and have
+             * not finished building. An estimate: the node may run more than one build at a time, and a deployment
+             * ahead may reuse an image or be cancelled. Null otherwise.
+             *
+             * @var int|null
+             */
+            'queue_position' => $queueState === DeploymentQueueState::Assigned
+                ? app(DeploymentQueuePosition::class)->of($this->resource)
+                : null,
             'started_at' => $startedAt,
             'finished_at' => $finishedAt,
             'cancelled_at' => $cancelledAt,

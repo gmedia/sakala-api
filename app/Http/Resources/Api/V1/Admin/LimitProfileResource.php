@@ -109,9 +109,9 @@ final class LimitProfileResource extends JsonResource
             'max_classroom_participants' => $profile->max_classroom_participants,
             /** Profile attached to each new class seat of such a team; `null` for the class seat defaults. */
             'classroom_seat_limit_profile_id' => $profile->classroom_seat_limit_profile_id,
-            /** Running containers of all seats of one class together; stored, enforced from a later release. */
+            /** Running containers of all seats of one class together. `null` follows `SAKALA_CLASSROOM_DEFAULT_MAX_ACTIVE_CONTAINERS` (3); 0 lets no seat container run. */
             'max_classroom_active_containers' => $profile->max_classroom_active_containers,
-            /** Builds of all seats of one class per rolling hour; stored, enforced from a later release. */
+            /** Builds of all seats of one class per rolling hour. `null` follows `SAKALA_CLASSROOM_DEFAULT_MAX_BUILDS_PER_HOUR` (20); 0 turns the class limit off. */
             'max_classroom_builds_per_hour' => $profile->max_classroom_builds_per_hour,
             /**
              * Workspaces running under this profile. A profile is deleted only at zero.
