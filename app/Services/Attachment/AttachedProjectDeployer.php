@@ -12,6 +12,8 @@ use App\Enums\ProjectStatus;
 use App\Exceptions\Bucket\BucketEndpointUnavailableException;
 use App\Exceptions\Bucket\BucketKeyRotatingException;
 use App\Exceptions\Bucket\BucketNotReadyException;
+use App\Exceptions\Classroom\ClassroomBuildLimitException;
+use App\Exceptions\Classroom\ClassroomContainerLimitException;
 use App\Exceptions\Database\DatabaseEndpointUnavailableException;
 use App\Exceptions\Database\DatabaseNotReadyException;
 use App\Exceptions\Runtime\ActiveContainerLimitExceededException;
@@ -61,9 +63,10 @@ final class AttachedProjectDeployer
             $deployment = $this->createDeployment->handle(project: $project, user: $requester, data: $data);
         } catch (ActiveDeploymentLimitExceededException) {
             return AttachedProjectDeployOutcomeData::skipped(AttachedRedeploySkipReason::ActiveDeploymentLimit);
-        } catch (ActiveContainerLimitExceededException) {
+        } catch (ActiveContainerLimitExceededException|ClassroomContainerLimitException) {
+            // A class seat's class limit (ADR-026) is reported like the workspace's.
             return AttachedProjectDeployOutcomeData::skipped(AttachedRedeploySkipReason::ActiveContainerLimit);
-        } catch (BuildRateLimitExceededException) {
+        } catch (BuildRateLimitExceededException|ClassroomBuildLimitException) {
             return AttachedProjectDeployOutcomeData::skipped(AttachedRedeploySkipReason::BuildRateLimit);
         } catch (RepositoryAccessRevokedException) {
             return AttachedProjectDeployOutcomeData::skipped(AttachedRedeploySkipReason::RepositoryAccessRevoked);

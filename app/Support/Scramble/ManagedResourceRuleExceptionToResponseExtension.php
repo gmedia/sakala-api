@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Scramble;
 
+use App\Enums\ProjectMoveResource;
 use App\Exceptions\Bucket\BucketRuleException;
 use App\Exceptions\Classroom\ClassroomRuleException;
 use App\Exceptions\CustomDomain\CustomDomainRuleException;
@@ -70,6 +71,12 @@ final class ManagedResourceRuleExceptionToResponseExtension extends ExceptionToR
             'nullable-string' => (new StringType)->nullable(true),
             'array' => new ArrayType,
             'string-list' => (new ArrayType)->setItems(new StringType),
+            'project-move-shortfalls' => (new ArrayType)->setItems((new OpenApiObjectType)
+                ->addProperty('resource', (new StringType)->enum(array_column(ProjectMoveResource::cases(), 'value'))->setDescription('Which limit of the personal workspace does not fit.'))
+                ->addProperty('limit', (new IntegerType)->setDescription('The personal workspace\'s limit.'))
+                ->addProperty('in_use', (new IntegerType)->setDescription('What the personal workspace already uses.'))
+                ->addProperty('needed', (new IntegerType)->setDescription('What the project brings.'))
+                ->setRequired(['resource', 'limit', 'in_use', 'needed'])),
             default => new StringType,
         };
     }

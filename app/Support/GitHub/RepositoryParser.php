@@ -7,6 +7,7 @@ namespace App\Support\GitHub;
 use App\Data\Project\ParsedRepositoryData;
 use App\Enums\RepositoryUrlError;
 use App\Exceptions\GitHub\InvalidRepositoryUrlException;
+use App\Rules\GitBranchName;
 use Illuminate\Support\Uri;
 use League\Uri\Contracts\UriException;
 
@@ -48,9 +49,6 @@ final class RepositoryParser
 
     /** `/owner/repo/tree/<branch>`: the page GitHub shows for a branch. */
     private const BRANCH_PAGE_SEGMENT = 'tree';
-
-    /** A branch name from the URL is only a hint; one git would refuse is dropped. */
-    private const BRANCH_PATTERN = '#^(?!/)(?!-)(?!.*(?:\.\.|//|@\{|\.lock$|[/.]$))[^\x00-\x20\x7F~^:?*\[\\\\]{1,255}$#';
 
     /** @throws InvalidRepositoryUrlException */
     public function parse(string $url): ParsedRepositoryData
@@ -152,6 +150,7 @@ final class RepositoryParser
 
         $branch = implode('/', array_map(rawurldecode(...), array_slice($rest, 1)));
 
-        return preg_match(self::BRANCH_PATTERN, $branch) === 1 ? $branch : null;
+        // Only a hint; one git would refuse is dropped.
+        return GitBranchName::isValid($branch) ? $branch : null;
     }
 }

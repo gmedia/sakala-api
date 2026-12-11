@@ -8,6 +8,7 @@ use App\Actions\Project\GetAvailableRegionsAction;
 use App\Data\Project\UpdateProjectData;
 use App\Http\Requests\Concerns\ValidatesBuildConfiguration;
 use App\Models\Project;
+use App\Rules\GitBranchName;
 use App\Rules\RegionSlug;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use Closure;
@@ -48,7 +49,7 @@ final class UpdateProjectRequest extends FormRequest
         return [
             'name' => ['sometimes', 'required', 'string', 'max:120'],
             'thumbnail_url' => ['sometimes', 'nullable', 'string', 'url', 'max:2048'],
-            'branch' => ['sometimes', 'required', 'string', 'max:255'],
+            'branch' => ['sometimes', 'required', 'string', 'max:255', new GitBranchName],
             ...$this->buildConfigurationRules(),
             /**
              * Containers the project runs behind the node's router, from 1 to `max_replicas` of its workspace.

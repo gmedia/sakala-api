@@ -24,6 +24,7 @@ use App\Support\Bucket\BucketAudit;
 use App\Support\CustomDomain\CustomDomainAudit;
 use App\Support\Database\DatabaseAudit;
 use App\Support\Valkey\ValkeyAudit;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -82,11 +83,26 @@ final class DeleteProjectAction
         }
     }
 
-    public function handle(Project $project, ?User $user = null): void
+    /**
+     * With $expectedWorkspaceId the project is deleted only while it is still
+     * in that workspace, decided under its row lock: emptying a workspace
+     * (WorkspaceContentEraser) reads the projects without a lock, and a
+     * project a participant moved out of a class seat meanwhile (ADR-026)
+     * must not go with the seat. Returns whether it was deleted.
+     */
+    public function handle(Project $project, ?User $user = null, ?string $expectedWorkspaceId = null): bool
     {
-        DB::transaction(function () use ($project, $user): void {
-            /** @var Project $locked */
-            $locked = Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
+        $deleted = DB::transaction(function () use ($project, $user, $expectedWorkspaceId): bool {
+            /** @var Project|null $locked */
+            $locked = Project::query()->whereKey($project->id)->lockForUpdate()->first();
+
+            if ($locked === null && $expectedWorkspaceId === null) {
+                throw (new ModelNotFoundException)->setModel(Project::class, [$project->id]);
+            }
+
+            if ($locked === null || ($expectedWorkspaceId !== null && $locked->workspace_id !== $expectedWorkspaceId)) {
+                return false;
+            }
 
             $stopCommandId = $this->stopServingWorkload($locked);
             $this->detachDatabases($locked, $user);
@@ -105,7 +121,13 @@ final class DeleteProjectAction
                 'subject_id' => $locked->id,
                 'metadata' => ['stop_command_id' => $stopCommandId],
             ]);
+
+            return true;
         });
+
+        if (! $deleted) {
+            return false;
+        }
 
         // After the delete committed, so no new attempt can start while these
         // are closed. An attempt a node already holds is only asked to stop; if
@@ -125,6 +147,8 @@ final class DeleteProjectAction
                 'error_message' => 'The project was deleted before a node claimed this command.',
                 'updated_at' => now(),
             ]);
+
+        return true;
     }
 
     /**

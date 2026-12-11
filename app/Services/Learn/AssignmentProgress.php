@@ -30,6 +30,7 @@ use LogicException;
  *
  * | Status        | Rule                                                                    |
  * | `not_started` | no project linked, or the linked project has no deployment              |
+ * | `moved`       | the participant moved the linked project to their personal workspace    |
  * | `in_progress` | the latest deployment is queued, building, or starting                  |
  * | `failed`      | the latest deployment failed; category from DeploymentFailureClassifier |
  * | `unchecked`   | the latest deployment succeeded; no check of that deployment yet        |
@@ -223,7 +224,10 @@ final class AssignmentProgress
         $project = $submission->project;
 
         if ($project === null) {
-            return AssignmentProgressData::notStarted($submission);
+            // The link was released by a move, not by a deletion (slice A5).
+            return $submission->project_id === null && $submission->project_moved_at !== null
+                ? AssignmentProgressData::moved($submission)
+                : AssignmentProgressData::notStarted($submission);
         }
 
         $deployment = $latest[$project->id] ?? null;

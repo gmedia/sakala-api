@@ -150,6 +150,8 @@ final class RedeployAfterCredentialRotationAction
             commit_sha: $sameBranch ? $active->commit_sha : null,
             commit_message: $sameBranch ? $active->commit_message : null,
             settingsSource: $sameBranch ? $active->settingsSource : null,
+            // Still the chosen commit, so a later monorepo push does not take it as current.
+            keepsPinnedCommit: $sameBranch && $active->runsPinnedCommit(),
         ))->toArray();
     }
 

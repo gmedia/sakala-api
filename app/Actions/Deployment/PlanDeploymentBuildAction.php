@@ -11,14 +11,17 @@ use App\Models\Project;
 
 /**
  * The one place that decides whether a new deployment builds an image or
- * reuses one a node already has. The candidate is the project's active
- * deployment, or for a rollback the deployment it goes back to. It reuses
- * only when all of these hold:
+ * reuses one a node already has. The candidate is, for a rollback, the
+ * deployment it goes back to; otherwise the project's active deployment, or
+ * when that runs another commit, the previous active one, whose image a node
+ * with AgentNode::IMAGE_ROLLBACK_CAPABILITY keeps as `previous` (a deployment
+ * of a chosen commit going back one version). It reuses only when all of
+ * these hold:
  *
  * 1. nobody asked for a fresh build (`force_build`);
  * 2. there is a candidate: the project has an active deployment, whatever its
  *    runtime status (serving, sleeping, or crashed, its image is still on the
- *    node), or the rollback names its target;
+ *    node), or a previous one kept as above, or the rollback names its target;
  * 3. the candidate runs the same commit;
  * 4. it has a build fingerprint (deployments from before image reuse do not)
  *    equal to the new one (DeploymentConfigFingerprint::forBuild(), or the
@@ -50,8 +53,7 @@ final class PlanDeploymentBuildAction
             return DeploymentBuildPlanData::build();
         }
 
-        $candidate = $rollbackTarget
-            ?? ($lockedProject->active_deployment_id === null ? null : $lockedProject->activeDeployment);
+        $candidate = $rollbackTarget ?? $this->keptImageOf($lockedProject, $node, $commitSha);
 
         if ($candidate === null
             || $candidate->commit_sha !== $commitSha
@@ -68,5 +70,27 @@ final class PlanDeploymentBuildAction
         return $source === null
             ? DeploymentBuildPlanData::build()
             : DeploymentBuildPlanData::reuse($source);
+    }
+
+    /**
+     * The deployment whose image the node keeps for `$commitSha`: the active
+     * one, else the previous active one on a node that keeps it. Null leaves
+     * the active one, so the checks above answer for it as they always did.
+     */
+    private function keptImageOf(Project $lockedProject, ?AgentNode $node, string $commitSha): ?Deployment
+    {
+        $active = $lockedProject->active_deployment_id === null ? null : $lockedProject->activeDeployment;
+
+        if ($active === null || $active->commit_sha === $commitSha) {
+            return $active;
+        }
+
+        $previous = $lockedProject->previous_active_deployment_id === null ? null : $lockedProject->previousActiveDeployment;
+
+        return $previous !== null
+            && $previous->commit_sha === $commitSha
+            && $node?->hasCapability(AgentNode::IMAGE_ROLLBACK_CAPABILITY) === true
+                ? $previous
+                : $active;
     }
 }
