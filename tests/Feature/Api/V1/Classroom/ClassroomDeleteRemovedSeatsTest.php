@@ -119,6 +119,22 @@ test('a class with an active participant is refused before any removed seat is t
         ->and(AuditEvent::query()->where('action', 'classroom.seat_deleted')->exists())->toBeFalse();
 });
 
+test('with one empty and one occupied removed seat, the empty one goes and the class waits for the other', function (): void {
+    $second = User::factory()->create();
+    $secondSeat = learnJoin($second, $this->token);
+    $secondEnrollment = ClassroomEnrollment::query()->where('user_id', $second->id)->sole();
+    removeFromClass($this, $this->enrollment->id);
+    removeFromClass($this, $secondEnrollment->id);
+    app(DeleteProjectAction::class)->handle($this->project, $this->participant);
+    learnRunningProject($secondSeat, $second);
+
+    deleteClass($this)->assertConflict()->assertJsonPath('seats', 1);
+
+    expect(Workspace::query()->whereKey($this->seat->id)->exists())->toBeFalse()
+        ->and(Workspace::query()->whereKey($secondSeat->id)->exists())->toBeTrue()
+        ->and(AuditEvent::query()->where('action', 'classroom.seat_deleted')->sole()->actor_id)->toBe((string) $this->teacher->id);
+});
+
 // ─── Seats left behind before the fix ───────────────────────────────────────
 
 /** A removed participant's seat whose class was deleted the old way: no enrollment points to it. */
@@ -134,7 +150,7 @@ test('the repair command lists orphan seats on a dry run and deletes nothing', f
     $orphan = orphanSeat($this);
 
     $this->artisan('classrooms:delete-orphan-seats', ['--dry-run' => true])
-        ->expectsOutput($orphan->id)
+        ->expectsOutput($orphan->id.' holds content, deletes_at '.CarbonImmutable::now()->addDays(14)->toAtomString())
         ->expectsOutput('1 orphan class seat(s) found; nothing deleted (dry run).')
         ->assertSuccessful();
 
@@ -142,22 +158,64 @@ test('the repair command lists orphan seats on a dry run and deletes nothing', f
         ->and(Project::query()->whereKey($this->project->id)->exists())->toBeTrue();
 });
 
-test('the repair command deletes an orphan seat with its project, and running it again does nothing', function (): void {
+test('the repair command deletes an empty orphan seat at once, and running it again does nothing', function (): void {
+    app(DeleteProjectAction::class)->handle($this->project, $this->participant);
     $orphan = orphanSeat($this);
     // A seat that an enrollment still points to is never an orphan.
     $other = learnJoin(User::factory()->create(), $this->token);
 
     $this->artisan('classrooms:delete-orphan-seats')
-        ->expectsOutput('1 orphan class seat(s) found: deleted 1, 0 wait for their nodes, 0 failed; run again for the rest.')
+        ->expectsOutput('1 orphan class seat(s) found: deleted 1, 0 wait for their announced date, 0 wait for their nodes, 0 failed; run again for the rest.')
         ->assertSuccessful();
 
     expect(Workspace::query()->whereKey($orphan->id)->exists())->toBeFalse()
         ->and(Workspace::query()->whereKey($other->id)->exists())->toBeTrue()
-        ->and(Project::withTrashed()->findOrFail($this->project->id)->trashed())->toBeTrue()
+        ->and(Project::withTrashed()->findOrFail($this->project->id)->workspace_id)->toBeNull()
         ->and(AuditEvent::query()->where('action', 'workspace.deleted')->where('subject_id', $orphan->id)->sole()->metadata)
         ->toMatchArray(['reason' => DeleteOrphanClassSeatsAction::REASON, 'type' => 'class_seat']);
 
     $this->artisan('classrooms:delete-orphan-seats')
-        ->expectsOutput('0 orphan class seat(s) found: deleted 0, 0 wait for their nodes, 0 failed; run again for the rest.')
+        ->expectsOutput('0 orphan class seat(s) found: deleted 0, 0 wait for their announced date, 0 wait for their nodes, 0 failed; run again for the rest.')
         ->assertSuccessful();
+});
+
+test('an orphan seat that still holds a project waits for the date its owner was told, unless forced', function (): void {
+    $orphan = orphanSeat($this);
+
+    $this->artisan('classrooms:delete-orphan-seats')
+        ->expectsOutput('1 orphan class seat(s) found: deleted 0, 1 wait for their announced date, 0 wait for their nodes, 0 failed; run again for the rest.')
+        ->assertSuccessful();
+    expect(Project::query()->whereKey($this->project->id)->exists())->toBeTrue();
+
+    // After the date it goes, project and all.
+    $this->travel(15)->days();
+    $this->artisan('classrooms:delete-orphan-seats')->assertSuccessful();
+    expect(Workspace::query()->whereKey($orphan->id)->exists())->toBeFalse()
+        ->and(Project::withTrashed()->findOrFail($this->project->id)->trashed())->toBeTrue();
+});
+
+test('forcing deletes an orphan seat that still holds a project before its date', function (): void {
+    $orphan = orphanSeat($this);
+
+    $this->artisan('classrooms:delete-orphan-seats', ['--force' => true])
+        ->expectsOutput('1 orphan class seat(s) found: deleted 1, 0 wait for their announced date, 0 wait for their nodes, 0 failed; run again for the rest.')
+        ->assertSuccessful();
+
+    expect(Workspace::query()->whereKey($orphan->id)->exists())->toBeFalse()
+        ->and(Project::withTrashed()->findOrFail($this->project->id)->trashed())->toBeTrue();
+});
+
+test('while the purge is paused neither the repair command nor deleting a class deletes a seat', function (): void {
+    config(['sakala.learn.purge_paused' => true]);
+    removeFromClass($this, $this->enrollment->id);
+    app(DeleteProjectAction::class)->handle($this->project, $this->participant);
+
+    deleteClass($this)->assertConflict()->assertJsonPath('code', 'CLASSROOM_REMOVED_SEATS_PENDING')->assertJsonPath('seats', 1);
+    expect(Workspace::query()->whereKey($this->seat->id)->exists())->toBeTrue();
+
+    DB::table('classroom_enrollments')->where('id', $this->enrollment->id)->delete();
+    $this->artisan('classrooms:delete-orphan-seats', ['--force' => true])
+        ->expectsOutput('SAKALA_CLASSROOM_PURGE_PAUSED is on: 1 orphan class seat(s) found, nothing deleted.')
+        ->assertSuccessful();
+    expect(Workspace::query()->whereKey($this->seat->id)->exists())->toBeTrue();
 });

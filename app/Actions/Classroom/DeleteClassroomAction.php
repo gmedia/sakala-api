@@ -11,6 +11,7 @@ use App\Exceptions\Classroom\ClassroomRemovedSeatsPendingException;
 use App\Models\Classroom;
 use App\Models\ClassroomEnrollment;
 use App\Models\User;
+use App\Services\Learn\ClassroomRules;
 use App\Services\Learn\ClassSeatEraser;
 use App\Services\Workspace\WorkspaceContentEraser;
 use App\Support\Learn\ClassroomAudit;
@@ -32,7 +33,8 @@ use Illuminate\Support\Facades\DB;
  * deletes it (ClassSeatEraser). One that still holds a project or a managed
  * resource keeps the date its owner was told, so the class is refused with
  * CLASSROOM_REMOVED_SEATS_PENDING until the sweep, or its owner moving
- * everything out, empties it.
+ * everything out, empties it. While SAKALA_CLASSROOM_PURGE_PAUSED is on no
+ * seat is deleted here either, so every removed seat holds the class.
  *
  * Lock order: the empty seats are erased before any lock here (each seat,
  * then its enrollment, in ClassSeatEraser), then the host and the class,
@@ -53,7 +55,7 @@ final class DeleteClassroomAction
     {
         // Read without a lock first, so a class that is refused loses nothing.
         $this->refuseActiveParticipants($classroom->id);
-        $this->eraseEmptyRemovedSeats($classroom->id);
+        $this->eraseEmptyRemovedSeats($actor, $classroom->id);
 
         DB::transaction(function () use ($actor, $classroom): void {
             WorkspaceOwnership::lock($classroom->host()->firstOrFail());
@@ -98,11 +100,17 @@ final class DeleteClassroomAction
      * CLASSROOM_PARTICIPANT_REMOVED), so one read empty stays empty; the
      * eraser checks again under the seat lock.
      */
-    private function eraseEmptyRemovedSeats(string $classroomId): void
+    private function eraseEmptyRemovedSeats(User $actor, string $classroomId): void
     {
+        // The emergency switch stops every seat deletion, this one too:
+        // the class then waits like one whose seats still hold something.
+        if (ClassroomRules::purgePaused()) {
+            return;
+        }
+
         foreach ($this->removedSeats($classroomId) as $enrollment) {
             if (! $this->content->holdsContent([(string) $enrollment->seat_workspace_id])) {
-                $this->seats->erase($enrollment, ClassSeatEraser::REASON_CLASSROOM_DELETED);
+                $this->seats->erase($enrollment, ClassSeatEraser::REASON_CLASSROOM_DELETED, $actor);
             }
         }
     }

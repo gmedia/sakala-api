@@ -18,7 +18,7 @@ final class ClassroomRemovedSeatsPendingException extends ClassroomRuleException
 
     public const CONTEXT = ['seats' => 'integer', 'deletes_at' => 'nullable-string'];
 
-    public const DESCRIPTION = 'The class has no active participant, but `seats` removed participants still keep projects, databases, buckets, or Valkey stores in their class seats. Those seats go at their `seat_deletes_at`, or sooner once emptied; `deletes_at` (ISO 8601) is the latest of them, after which the class can be deleted. Empty removed seats were deleted already. The class is not deleted.';
+    public const DESCRIPTION = 'The class has no active participant, but `seats` removed participants still keep projects, databases, buckets, or Valkey stores in their class seats. Those seats go at their `seat_deletes_at`, or sooner once emptied; `deletes_at` (ISO 8601) is the latest of them; the sweep deletes a seat within an hour after it (later while SAKALA_CLASSROOM_PURGE_PAUSED is on, which also keeps empty removed seats), and then the class can be deleted. The class is not deleted.';
 
     public function __construct(
         public readonly int $seats,

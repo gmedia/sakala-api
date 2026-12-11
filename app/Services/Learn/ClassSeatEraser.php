@@ -9,6 +9,7 @@ use App\Enums\WorkspaceType;
 use App\Models\AssignmentSubmission;
 use App\Models\Classroom;
 use App\Models\ClassroomEnrollment;
+use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Workspace\WorkspaceContentEraser;
 use App\Support\Learn\ClassroomAudit;
@@ -54,8 +55,11 @@ final class ClassSeatEraser
         private readonly WorkspaceContentEraser $eraser,
     ) {}
 
-    /** @return bool Whether the seat is gone and the enrollment cleared. */
-    public function erase(ClassroomEnrollment $enrollment, string $reason): bool
+    /**
+     * @param  User|null  $actor  Who caused it (a teacher deleting the class); null for the sweep.
+     * @return bool Whether the seat is gone and the enrollment cleared.
+     */
+    public function erase(ClassroomEnrollment $enrollment, string $reason, ?User $actor = null): bool
     {
         $seatId = $enrollment->seat_workspace_id;
 
@@ -65,7 +69,7 @@ final class ClassSeatEraser
             $this->eraser->requestDeletion([$seatId], self::ACTOR_ID, $reason);
         }
 
-        return DB::transaction(function () use ($enrollment, $seatId, $reason): bool {
+        return DB::transaction(function () use ($enrollment, $seatId, $reason, $actor): bool {
             /** @var Workspace|null $seat */
             $seat = $seatId === null ? null : Workspace::query()->whereKey($seatId)->where('type', WorkspaceType::ClassSeat)->lockForUpdate()->first();
             /** @var ClassroomEnrollment|null $locked */
@@ -99,7 +103,7 @@ final class ClassSeatEraser
             $classroom = Classroom::query()->find($locked->classroom_id);
 
             if ($classroom !== null) {
-                ClassroomAudit::record(null, 'classroom.seat_deleted', $classroom, [
+                ClassroomAudit::record($actor, 'classroom.seat_deleted', $classroom, [
                     'enrollment_id' => $locked->id,
                     'seat_workspace_id' => $seatId,
                     'reason' => $reason,
@@ -107,7 +111,7 @@ final class ClassSeatEraser
             }
 
             if ($seat !== null) {
-                WorkspaceAudit::record(null, 'workspace.deleted', $seat, ['reason' => $reason, 'type' => WorkspaceType::ClassSeat->value]);
+                WorkspaceAudit::record($actor, 'workspace.deleted', $seat, ['reason' => $reason, 'type' => WorkspaceType::ClassSeat->value]);
                 $seat->delete();
             }
 

@@ -6,10 +6,16 @@ namespace App\Actions\Classroom;
 
 use App\Data\Classroom\OrphanClassSeatsData;
 use App\Enums\WorkspaceType;
+use App\Exceptions\Bucket\BucketBusyException;
+use App\Exceptions\Database\DatabaseBusyException;
+use App\Exceptions\Valkey\ValkeyBusyException;
+use App\Models\AuditEvent;
 use App\Models\ClassroomEnrollment;
 use App\Models\Workspace;
+use App\Services\Learn\ClassroomRules;
 use App\Services\Workspace\WorkspaceContentEraser;
 use App\Support\Workspace\WorkspaceAudit;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -24,9 +30,15 @@ use Throwable;
  * databases, buckets, and Valkey stores dropped on their nodes, then the
  * seat and its memberships.
  *
- * Idempotent: a seat whose resources a node is still dropping stays for the
- * next run, and a seat deleted already is not found again. Each seat is
- * checked again under its row lock, so a seat an enrollment points to is
+ * The owner was told when the seat goes (`seat_deletes_at` in the
+ * `classroom.participant_removed` audit) and may move projects out until
+ * then, so a seat that still holds something waits for that date unless
+ * $force. An empty seat goes at once. Nothing is deleted while
+ * SAKALA_CLASSROOM_PURGE_PAUSED is on.
+ *
+ * Idempotent: a seat deleted already is not found again, and a seat with a
+ * resource a node is still creating (BUSY) stays for the next run. Each seat
+ * is checked again under its row lock, so a seat an enrollment points to is
  * never deleted. Production never had Learn on, so it holds none.
  */
 final class DeleteOrphanClassSeatsAction
@@ -41,18 +53,41 @@ final class DeleteOrphanClassSeatsAction
         private readonly WorkspaceContentEraser $content,
     ) {}
 
-    public function handle(bool $dryRun = false): OrphanClassSeatsData
+    public function handle(bool $dryRun = false, bool $force = false): OrphanClassSeatsData
     {
         $result = new OrphanClassSeatsData;
-        $result->found = array_values(array_map(strval(...), $this->orphans()->pluck('id')->all()));
+        $now = CarbonImmutable::now();
+        $waits = [];
+
+        foreach ($this->orphans()->pluck('id')->all() as $id) {
+            $seatId = (string) $id;
+            $holds = $this->content->holdsContent([$seatId]);
+            $deletesAt = $this->announcedDeletion($seatId);
+            $result->found[] = ['id' => $seatId, 'holds_content' => $holds, 'deletes_at' => $deletesAt?->toAtomString()];
+            $waits[$seatId] = $holds && ! $force && $deletesAt?->isAfter($now) === true;
+        }
 
         if ($dryRun) {
             return $result;
         }
 
-        foreach ($result->found as $seatId) {
+        if (ClassroomRules::purgePaused()) {
+            $result->purgePaused = true;
+
+            return $result;
+        }
+
+        foreach ($waits as $seatId => $wait) {
+            if ($wait) {
+                $result->waiting++;
+
+                continue;
+            }
+
             try {
                 $this->delete($seatId, $result);
+            } catch (DatabaseBusyException|BucketBusyException|ValkeyBusyException) {
+                $result->pending++;
             } catch (Throwable $exception) {
                 report($exception);
                 $result->failed++;
@@ -85,6 +120,21 @@ final class DeleteOrphanClassSeatsAction
             $seat->delete();
             $result->deleted++;
         });
+    }
+
+    /** The `seat_deletes_at` the owner was told when last removed from the class of $seatId. */
+    private function announcedDeletion(string $seatId): ?CarbonImmutable
+    {
+        /** @var array<string, mixed>|null $metadata */
+        $metadata = AuditEvent::query()
+            ->where('action', 'classroom.participant_removed')
+            ->where('metadata->seat_workspace_id', $seatId)
+            ->orderByDesc('id')
+            ->value('metadata');
+
+        $deletesAt = $metadata['seat_deletes_at'] ?? null;
+
+        return is_string($deletesAt) ? CarbonImmutable::parse($deletesAt)->utc() : null;
     }
 
     /** @return Builder<Workspace> */
