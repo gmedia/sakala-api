@@ -32,6 +32,8 @@ final class RunAssignmentCheckJob implements ShouldQueueAfterCommit
         public readonly string $submissionId,
         public readonly string $deploymentId,
         public readonly AssignmentCheckTrigger $trigger,
+        /** 0 for the first try; a check after a deploy tries again (AssignmentRules::DEPLOY_CHECK_RETRY_DELAYS_SECONDS). */
+        public readonly int $attempt = 0,
     ) {
         // `sakala.learn.check_queue`: hosted keeps checks apart from email (docs/CONFIGURATION.md).
         $this->onQueue((string) config('sakala.learn.check_queue', 'default'));
@@ -39,6 +41,6 @@ final class RunAssignmentCheckJob implements ShouldQueueAfterCommit
 
     public function handle(RunAssignmentCheckAction $action): void
     {
-        $action->handle($this->submissionId, $this->deploymentId, $this->trigger);
+        $action->handle($this->submissionId, $this->deploymentId, $this->trigger, $this->attempt);
     }
 }
