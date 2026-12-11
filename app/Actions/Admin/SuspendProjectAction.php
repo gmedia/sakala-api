@@ -276,9 +276,16 @@ final class SuspendProjectAction
             return;
         }
 
-        $recipients = $this->notifier->projectRecipients($project);
+        // Who to tell is read after the commit too, so it can never fail the suspension.
+        DB::afterCommit(function () use ($project, $reason): void {
+            try {
+                $recipients = $this->notifier->projectRecipients($project);
+            } catch (Throwable $exception) {
+                report($exception);
 
-        DB::afterCommit(static function () use ($recipients, $project, $reason): void {
+                return;
+            }
+
             foreach ($recipients as $recipient) {
                 try {
                     $recipient->notify(new ProjectSuspendedNotification($project->id, $project->name, $reason));

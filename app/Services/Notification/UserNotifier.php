@@ -16,10 +16,12 @@ use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
- * Delivers in-app notifications after the surrounding transaction commits, so
- * a rollback never leaves a notification about something that did not happen.
- * A delivery problem is reported, never raised: the agent report or request
- * that caused it has already been committed and must still succeed.
+ * Delivers in-app notifications and emails after the surrounding transaction
+ * commits, so a rollback never leaves a notification about something that did
+ * not happen. For a project, finding the recipients and reading their
+ * preferences also waits for the commit: a heartbeat or request must never
+ * fail, or roll back its own writes, because of who gets told. A problem
+ * there or in delivery is reported, never raised.
  */
 final class UserNotifier
 {
@@ -48,11 +50,7 @@ final class UserNotifier
         }
 
         DB::afterCommit(static function () use ($user, $category, $title, $message, $projectId, $deploymentId, $invitationId, $workspaceId): void {
-            try {
-                $user->notify(new UserAlertNotification($category, $title, $message, $projectId, $deploymentId, $invitationId, $workspaceId));
-            } catch (Throwable $exception) {
-                report($exception);
-            }
+            self::deliver($user, new UserAlertNotification($category, $title, $message, $projectId, $deploymentId, $invitationId, $workspaceId));
         });
     }
 
@@ -71,9 +69,20 @@ final class UserNotifier
         bool $mandatory = false,
         ?User $preferred = null,
     ): void {
-        foreach ($this->projectRecipients($project, $preferred) as $user) {
-            $this->send($user, $category, $title, $message, $project->id, $deploymentId, $mandatory);
-        }
+        DB::afterCommit(function () use ($project, $category, $title, $message, $deploymentId, $mandatory, $preferred): void {
+            try {
+                $recipients = $this->projectRecipients($project, $preferred)
+                    ->filter(static fn (User $user): bool => $mandatory || $user->wantsNotification($category));
+            } catch (Throwable $exception) {
+                report($exception);
+
+                return;
+            }
+
+            foreach ($recipients as $user) {
+                self::deliver($user, new UserAlertNotification($category, $title, $message, $project->id, $deploymentId));
+            }
+        });
     }
 
     /**
@@ -83,7 +92,7 @@ final class UserNotifier
      */
     public function projectRecipients(Project $project, ?User $preferred = null): Collection
     {
-        $managers = $project->workspace?->projectManagers();
+        $managers = $project->loadMissing('workspace')->workspace?->projectManagers();
 
         if ($managers === null) {
             return new Collection;
@@ -104,6 +113,7 @@ final class UserNotifier
      * at most once per coalescing window. Independent of the in-app
      * notification, which keeps its own recipients and preference.
      *
+     * The recipients are found after the commit, like the in-app ones.
      * $afterSent runs after the commit when the email went to at least one
      * recipient, that is, not every one was held back by the coalescer.
      *
@@ -115,16 +125,18 @@ final class UserNotifier
             return;
         }
 
-        $category = $alert->alert->category();
-        $recipients = $this->emailRecipients($project, $requester)
-            ->filter(static fn (User $user): bool => $user->email_verified_at !== null && $user->wantsNotificationEmail($category))
-            ->values();
+        DB::afterCommit(function () use ($project, $alert, $requester, $afterSent): void {
+            $category = $alert->alert->category();
 
-        if ($recipients->isEmpty()) {
-            return;
-        }
+            try {
+                $recipients = $this->emailRecipients($project, $requester)
+                    ->filter(static fn (User $user): bool => $user->email_verified_at !== null && $user->wantsNotificationEmail($category));
+            } catch (Throwable $exception) {
+                report($exception);
 
-        DB::afterCommit(function () use ($recipients, $alert, $afterSent): void {
+                return;
+            }
+
             $sent = false;
 
             foreach ($recipients as $user) {
@@ -158,7 +170,7 @@ final class UserNotifier
      */
     public function emailRecipients(Project $project, ?User $requester = null): Collection
     {
-        $workspace = $project->workspace;
+        $workspace = $project->loadMissing('workspace')->workspace;
 
         if ($workspace === null) {
             return new Collection;
@@ -173,5 +185,15 @@ final class UserNotifier
         }
 
         return $recipients;
+    }
+
+    /** A delivery problem is reported, never raised. */
+    private static function deliver(User $user, UserAlertNotification $notification): void
+    {
+        try {
+            $user->notify($notification);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
     }
 }

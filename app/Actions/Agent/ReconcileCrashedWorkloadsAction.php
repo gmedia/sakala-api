@@ -52,12 +52,13 @@ final class ReconcileCrashedWorkloadsAction
             ->where('agent_node_id', $agent->id)
             ->orderBy('id')
             ->lock(RowLock::NO_KEY_UPDATE)
+            ->with('requester')
             ->get()
             ->keyBy('id');
 
         /** @var Collection<int, Project> $projects */
         $projects = Project::query()
-            ->with('user')
+            ->with(['user', 'workspace'])
             ->whereKey($changed->pluck('id')->all())
             ->orderBy('id')
             ->lock(RowLock::NO_KEY_UPDATE)
