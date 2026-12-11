@@ -203,13 +203,23 @@ test('a recipient lookup that fails waits for the commit, is reported, and never
     }
 
     // From here every lookup of who to tell fails. Inside the heartbeat
-    // transaction that would answer 500 and roll back the down transition.
-    DB::listen(function (QueryExecuted $query): void {
+    // transaction that would answer 500 and roll back the down transition
+    // (on PostgreSQL even a caught query error aborts it), so the lookup
+    // must also run outside it: at the test's own transaction level, not
+    // the heartbeat's.
+    $outside = DB::transactionLevel();
+    $levels = [];
+    DB::listen(function (QueryExecuted $query) use (&$levels): void {
         if (str_contains($query->sql, 'workspace_members')) {
+            $levels[] = DB::transactionLevel();
+
             throw new RuntimeException('recipient lookup failed');
         }
     });
     strictModeHeartbeat($node, $round());
+
+    expect($levels)->not->toBeEmpty()
+        ->and(array_unique($levels))->toBe([$outside]);
 
     expect(ProjectUptimeState::query()->find($failing->id)->status)->toBe(UptimeStatus::Down)
         ->and(ProjectUptimeIncident::query()->sole()->project_id)->toBe($failing->id)
