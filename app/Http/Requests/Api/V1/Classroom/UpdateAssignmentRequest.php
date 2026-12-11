@@ -31,7 +31,7 @@ final class UpdateAssignmentRequest extends StoreAssignmentRequest
             /** Up to 120 characters, without control characters. */
             'title' => ['sometimes', 'string', 'max:'.AssignmentRules::TITLE_MAX_LENGTH, 'not_regex:'.self::TITLE_FORBIDDEN],
             ...$this->sharedRules(),
-            /** When work is due: in the future, and not after the class's `ends_at`. Submissions already made keep their `late`. */
+            /** When work is due, ISO 8601: in the future, and not after the class's `ends_at`. Stored in UTC; without an offset the time is read as UTC. Submissions already made keep their `late`. */
             'due_at' => ['sometimes', 'date', 'after:now', 'before_or_equal:'.$this->classEnd()],
         ];
     }

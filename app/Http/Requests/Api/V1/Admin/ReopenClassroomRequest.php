@@ -18,7 +18,7 @@ final class ReopenClassroomRequest extends FormRequest
     public function rules(): array
     {
         return [
-            /** The new end of the class, ISO 8601 with an offset: in the future, at most 366 days ahead. */
+            /** The new end of the class, ISO 8601: in the future, at most 366 days ahead. Stored in UTC; without an offset the time is read as UTC. */
             'ends_at' => ['required', 'date', 'after:now', 'before:+'.ClassroomRules::MAX_DURATION_DAYS.' days'],
             ...$this->reasonRules(),
         ];
@@ -26,6 +26,6 @@ final class ReopenClassroomRequest extends FormRequest
 
     public function endsAt(): CarbonImmutable
     {
-        return CarbonImmutable::parse($this->string('ends_at')->toString());
+        return CarbonImmutable::parse($this->string('ends_at')->toString())->utc();
     }
 }

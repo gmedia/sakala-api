@@ -22,6 +22,13 @@ Endpoint yang menerima body, query, atau input kompleks wajib menggunakan Form R
 
 Gunakan ISO 8601 untuk waktu, UUID/ULID bila identifier publik membutuhkan non-sequential ID, dan idempotency key pada operasi deployment atau project control yang berisiko diduplikasi.
 
+### Waktu
+
+- Respons memakai ISO 8601 dalam UTC (`+00:00` atau `Z`).
+- Input tanggal-waktu boleh membawa offset apa pun (`2026-12-20T10:00:00+07:00`, `2026-12-20T03:00:00Z`). API menyimpan dan membandingkan instant yang dimaksud, dalam UTC, jadi kedua contoh itu sama.
+- Input tanpa offset (`2026-12-20T10:00:00`) dibaca sebagai UTC, zona waktu aplikasi, bukan WIB. Klien yang mengirim jam lokal wajib menyertakan offset-nya. Console selalu mengirim UTC.
+- Pengecualian yang disebut di tempatnya: rentang hari admin (`from`/`to` berformat `Y-m-d`) adalah hari penuh WIB, dan `timezone` jadwal hanya menentukan cara membaca ekspresi cron.
+
 ## Agent deployment reports
 
 Endpoint machine agent berada di `/api/agent/v1` dan memakai `Authorization: Bearer <agent-token>` serta `X-Agent-Id`. Hanya agent yang tercatat sebagai `agent_node_id` pada command yang berstatus `Claimed` atau `Running` yang boleh melaporkan data:

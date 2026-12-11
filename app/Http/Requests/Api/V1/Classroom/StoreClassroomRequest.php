@@ -27,7 +27,7 @@ class StoreClassroomRequest extends FormRequest
         return [
             /** Up to 120 characters. */
             'name' => ['required', 'string', 'max:'.ClassroomRules::NAME_MAX_LENGTH],
-            /** When the class ends, ISO 8601 with an offset: in the future, at most 366 days ahead. */
+            /** When the class ends, ISO 8601: in the future, at most 366 days ahead. Stored in UTC; without an offset the time is read as UTC. */
             'ends_at' => ['required', 'date', 'after:now', 'before:+'.ClassroomRules::MAX_DURATION_DAYS.' days'],
             /** Days participant data is kept after the class ends, 7 to 90. Default 30. */
             'archive_days' => ['sometimes', 'integer', 'between:'.ClassroomRules::MIN_ARCHIVE_DAYS.','.ClassroomRules::MAX_ARCHIVE_DAYS],
@@ -44,7 +44,7 @@ class StoreClassroomRequest extends FormRequest
 
         return new ClassroomSettingsData(
             name: $this->has('name') ? trim((string) $this->validated('name')) : null,
-            endsAt: $endsAt === null ? null : CarbonImmutable::parse((string) $endsAt),
+            endsAt: $endsAt === null ? null : CarbonImmutable::parse((string) $endsAt)->utc(),
             archiveDays: $archiveDays === null ? null : (int) $archiveDays,
             asksStudentNumber: $asks === null ? null : filter_var($asks, FILTER_VALIDATE_BOOLEAN),
         );
