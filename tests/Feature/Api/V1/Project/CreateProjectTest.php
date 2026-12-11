@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\GithubInstallationStatus;
 use App\Models\GithubInstallation;
 use App\Models\OAuthAccount;
+use App\Models\Project;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -304,4 +305,19 @@ test('project creation rejects a repository outside the user installation scope'
             'repository_id' => 123,
         ],
     ])->assertForbidden();
+});
+
+test('a branch Git would refuse is refused on branch', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user, 'web')
+        ->postJson('/api/v1/app/projects', [
+            'name' => 'Ichikiwir',
+            'repository_url' => 'https://github.com/Ngab-Rio/ichikiwir',
+            'branch' => 'feature/../main',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['branch']);
+
+    expect(Project::query()->count())->toBe(0);
 });

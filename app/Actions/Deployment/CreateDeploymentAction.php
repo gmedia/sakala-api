@@ -30,6 +30,7 @@ use App\Exceptions\Runtime\WorkerContainerLimitExceededException;
 use App\Exceptions\Valkey\ValkeyNodeMismatchException;
 use App\Jobs\Deployment\SimulatedDeploymentJob;
 use App\Models\AgentCommand;
+use App\Models\AuditEvent;
 use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\Project;
@@ -47,6 +48,7 @@ use App\Services\Valkey\ValkeyConnectionEnvironment;
 use App\Support\Database\TransactionRetry;
 use App\Support\Deployment\DeploymentRollbackEligibility;
 use App\Support\GitHub\CommitMessage;
+use App\Support\GitHub\CommitReference;
 use App\Support\Project\DeploymentConfigFingerprint;
 use App\Support\Project\DeploymentConfigSnapshot;
 use Illuminate\Support\Facades\Crypt;
@@ -62,6 +64,9 @@ final class CreateDeploymentAction
 
     /** Usage signal scope of the limits that count across the seats of a class (ADR-026). */
     private const CLASSROOM_SCOPE = 'classroom';
+
+    /** Audit action of a deployment of a commit a member named (`commit_sha`). */
+    public const COMMIT_REQUESTED_AUDIT_ACTION = 'deployment.commit_requested';
 
     private function findExistingDeployment(
         Project $project,
@@ -86,7 +91,8 @@ final class CreateDeploymentAction
 
         if ($existing->branch !== $data->branch
             || $existing->requested_resources !== $requestedResources
-            || $existing->rollback_target_deployment_id !== $data->rollbackTarget?->id) {
+            || $existing->rollback_target_deployment_id !== $data->rollbackTarget?->id
+            || ($data->requestedCommit !== null && ! CommitReference::matches($data->requestedCommit, $existing->commit_sha))) {
             throw new ConflictHttpException(
                 'Idempotency key ini sudah dipakai untuk deployment lain. Pakai key baru.'
             );
@@ -151,6 +157,36 @@ final class CreateDeploymentAction
         }
     }
 
+    /**
+     * A commit a member named, checked on the branch (GithubBranchService::getCommitOnBranch()).
+     * While GitHub rate limits us, a commit this project already deployed from
+     * the branch is accepted without asking: it was on the branch then, and
+     * if a force push took it off the branch since, GitHub may still serve it
+     * by SHA, so it can be deployed again (docs/API_CONVENTIONS.md).
+     *
+     * @return array{sha: string, message: string|null}
+     */
+    private function resolveRequestedCommit(Project $project, string $branch, string $commit): array
+    {
+        try {
+            return $this->githubBranchService->getCommitOnBranch($project, $branch, $commit);
+        } catch (GithubRateLimitedException $exception) {
+            $known = Deployment::query()
+                ->where('project_id', $project->id)
+                ->where('branch', $branch)
+                ->where('commit_sha', 'like', $commit.'%')
+                ->orderByDesc('sequence')
+                ->get(['commit_sha', 'commit_message']);
+
+            // An abbreviation that names two known commits is not a safe guess.
+            if ($known->isEmpty() || $known->pluck('commit_sha')->unique()->count() > 1) {
+                throw $exception;
+            }
+
+            return ['sha' => (string) $known->first()->commit_sha, 'message' => $known->first()->commit_message];
+        }
+    }
+
     public function handle(
         Project $project,
         User $user,
@@ -188,11 +224,13 @@ final class CreateDeploymentAction
             throw new RepositoryAccessRevokedException;
         }
 
-        // A push webhook already names the commit; only a manual deployment has
-        // to ask GitHub for the branch head.
-        $commit = $data->commit_sha !== null
-            ? ['sha' => $data->commit_sha, 'message' => $data->commit_message]
-            : $this->resolveBranchHead($project, $data->branch);
+        // A push webhook already names the commit; a manual deployment asks
+        // GitHub for the branch head, or checks the commit the member named.
+        $commit = match (true) {
+            $data->commit_sha !== null => ['sha' => $data->commit_sha, 'message' => $data->commit_message],
+            $data->requestedCommit !== null => $this->resolveRequestedCommit($project, $data->branch, $data->requestedCommit),
+            default => $this->resolveBranchHead($project, $data->branch),
+        };
 
         $created = false;
 
@@ -385,6 +423,7 @@ final class CreateDeploymentAction
                     'branch' => $data->branch,
                     'commit_sha' => $commit['sha'],
                     'commit_message' => CommitMessage::subject($commit['message']),
+                    'commit_pinned' => $data->pinsCommit(),
                     // Fixed at creation: a later port change only affects the next
                     // deployment. While the inspection that may find the port is
                     // still running, the command is held and gets the port then.
@@ -492,6 +531,10 @@ final class CreateDeploymentAction
                     $this->recordRollback->handle($lockedProject, $deployment, $data->rollbackTarget, $user);
                 }
 
+                if ($data->requestedCommit !== null) {
+                    $this->auditRequestedCommit($lockedProject, $deployment, $user);
+                }
+
                 return $deployment;
             }, TransactionRetry::ATTEMPTS);
 
@@ -570,5 +613,29 @@ final class CreateDeploymentAction
 
             throw $e;
         }
+    }
+
+    /**
+     * Who deployed a commit other than the head, and how: an older commit can
+     * bring back code a later commit fixed, so it is on the record like a
+     * rollback. Auto-deploy is left as it is (docs/API_CONVENTIONS.md).
+     */
+    private function auditRequestedCommit(Project $lockedProject, Deployment $deployment, User $user): void
+    {
+        AuditEvent::create([
+            'actor_type' => User::class,
+            'actor_id' => (string) $user->id,
+            'action' => self::COMMIT_REQUESTED_AUDIT_ACTION,
+            'subject_type' => Deployment::class,
+            'subject_id' => $deployment->id,
+            'ip_address' => request()->ip(),
+            'user_agent' => request()->userAgent(),
+            'metadata' => [
+                'project_id' => $lockedProject->id,
+                'branch' => $deployment->branch,
+                'commit_sha' => $deployment->commit_sha,
+                'build_mode' => $deployment->build_mode->value,
+            ],
+        ]);
     }
 }

@@ -262,7 +262,8 @@ final class CreatePushDeploymentsAction
      * no root directory, when a changed path is in its folder or shared, and
      * whenever its running version may lack an earlier change: no successful
      * deployment yet, the latest deployment failed, was cancelled, is of
-     * another branch, or is a rollback (it runs an older commit), or a push was
+     * another branch, or runs a pinned commit (a rollback, a chosen commit, or
+     * a redeploy of either: it may run an older commit), or a push was
      * skipped for a limit or held by a paused auto-deploy since then.
      */
     private function baselineIfUnconcerned(Project $project, ?MonorepoPathOwnership $ownership, PushChangedPaths $changes, string $branch): ?Deployment
@@ -277,7 +278,7 @@ final class CreatePushDeploymentsAction
 
         if ($latest === null
             || $latest->branch !== $branch
-            || $latest->trigger === DeploymentTrigger::Rollback
+            || $latest->runsPinnedCommit()
             || in_array($latest->status, [DeploymentStatus::Failed, DeploymentStatus::Cancelled], true)) {
             return null;
         }
