@@ -32,6 +32,7 @@ use App\Http\Controllers\Api\V1\Project\ProjectController;
 use App\Http\Controllers\Api\V1\Project\ProjectMetricsController;
 use App\Http\Controllers\Api\V1\Project\ProjectMoveController;
 use App\Http\Controllers\Api\V1\Project\ProjectProcessController;
+use App\Http\Controllers\Api\V1\Project\ProjectRuntimeLogController;
 use App\Http\Controllers\Api\V1\Project\SkippedPushController;
 use App\Http\Controllers\Api\V1\Runtime\PilotLimitsController;
 use App\Http\Controllers\Api\V1\Runtime\RegionController;
@@ -92,6 +93,11 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
     // or not the feature is on, so the way out must stay open too.
     Route::post('projects/{project}/move-to-personal', ProjectMoveController::class)
         ->name('api.v1.app.projects.move-to-personal');
+
+    // Runtime log search; 404 while SAKALA_RUNTIME_LOG_SEARCH_ENABLED is off.
+    Route::get('projects/{project}/runtime-logs', ProjectRuntimeLogController::class)
+        ->middleware([EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::RUNTIME_LOG_SEARCH, 'throttle:log-search'])
+        ->name('api.v1.app.projects.runtime-logs.index');
 
     // Environment variable routes
     Route::scopeBindings()->group(function (): void {

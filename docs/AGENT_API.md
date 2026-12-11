@@ -597,6 +597,16 @@ Payload mengikuti `DeployProjectPayload` protocol v4:
   `release_command`, `root_directory`, dan `container_port` yang tercatat di
   deployment tujuan, bukan nilai project saat ini. Lihat
   [Image rollback](#image-rollback).
+- `log_bounds.runtime_max_bytes_per_day` adalah field opsional tambahan (revisi
+  protocol tetap 4): byte log runtime yang boleh disimpan project per hari UTC
+  (`SAKALA_RUNTIME_LOG_DAILY_BYTES`, default 4194304). API hanya mengirimnya
+  selama `SAKALA_RUNTIME_LOG_SEARCH_ENABLED` menyala, ke node mana pun. Agent
+  dengan capability `runtime-log-window` memberi setiap follower log reporter
+  sendiri untuk command id yang sama, tanpa batas `max_total_bytes` seumur
+  command dan dengan penjaga hari UTC lokal; baris build dan rilis tetap memakai
+  `max_total_bytes`. Agent tanpa field ini, atau yang tidak mengenalnya,
+  berperilaku seperti sebelumnya. `RunJob` tidak membawanya. Lihat
+  [Log Runtime](API_CONVENTIONS.md#log-runtime).
 - `domain` adalah `projects.default_domain` saat deployment dibuat, yaitu
   `<slug>.<SAKALA_PROJECT_DEFAULT_DOMAIN>` (hosted: `<slug>.sakala.app`,
   staging: `<slug>.staging.sakala.app`). Agent hanya menerima domain satu label
@@ -1046,6 +1056,20 @@ identitas command deploy, juga setelah agent restart. Budget kumulatif
 `Cancelled`, atau `Expired`, dan command lain yang terminal, menolak log
 dengan `409`.
 
+**Awalan `[runtime] ` adalah kontrak wire.** API menandai baris sebagai log
+runtime (`deployment_logs.runtime`) bila command-nya `DeployProject`, `process`
+bukan `job`, dan `message` diawali tepat `[runtime] ` (dengan satu spasi).
+Follower agent wajib mempertahankan awalan itu; test agent mengunci bentuknya.
+Selama `SAKALA_RUNTIME_LOG_SEARCH_ENABLED` menyala, baris runtime tidak memakai
+`max_total_bytes` command, melainkan budget harian project: baris di atas budget
+dijawab `200` dengan `accepted_count == jumlah item` tetapi tidak disimpan,
+`first_sequence`/`last_sequence` diambil dari baris yang disimpan (atau
+`sequence` terakhir deployment bila tidak ada), tanpa field acknowledgement
+baru, dan tidak pernah `422` karena budget. Sekali per project per hari UTC API
+menyimpan satu baris `system` runtime sebagai tanda batas tercapai. Baris build
+dalam batch yang sama tetap bisa membuat batch ditolak `422` oleh budget
+command.
+
 ### Complete dan fail
 
 - `complete`: body `{ "result": <json|null> }`. `Claimed`/`Running` → `Succeeded`
@@ -1295,6 +1319,11 @@ sebelum ada tag rilis; periksa ulang terhadap tag rilis. Test membandingkan key 
 tipe payload keenam command Valkey serta field `valkey` `DeployProject` dan `RunJob`
 dengan contoh agent, mereplay heartbeat Valkey, dan memetakan setiap body di
 `valkey-failures.json` ke penanganan API.
+`commands/deploy-project-runtime-log-window.json` dan
+`reports/runtime-logs-batch.json` ditulis dari skema wire desain log runtime
+(5 Desember 2026) sebelum sisi agent ada; ganti dengan `examples/` rilis agent
+pertama yang mengiklankan `runtime-log-window`. Test mereplay poll command itu
+dan batch follower-nya.
 
 ## Belum tersedia pada API
 
@@ -1395,3 +1424,14 @@ tidak mengirim apa pun, dan tanpa node `managed-valkey` pembuatan store dijawab
     setelah pembacaan baru, keenam command di [Perintah Valkey](#perintah-valkey-adr-023),
     dan field `valkey` di `DeployProject` dan `RunJob`. Agent tidak boleh diturunkan
     ke versi tanpa peran Valkey selama ada store di node.
+
+Tambahan untuk pencarian log runtime (opsional; selama
+`SAKALA_RUNTIME_LOG_SEARCH_ENABLED` mati API tidak mengirim apa pun dan budget
+log tetap seperti sebelumnya):
+
+14. Iklankan capability `runtime-log-window`, beri setiap follower log reporter
+    sendiri untuk command id yang sama bila `log_bounds.runtime_max_bytes_per_day`
+    ada (tanpa batas seumur command, dengan penjaga hari UTC lokal), pertahankan
+    awalan `[runtime] ` pada setiap baris follower, dan sambungkan ulang follower
+    container yang berjalan tanpa follower hidup memakai `--since <StartedAt>`
+    (wake, restart, pemulihan replika, dan restart policy Docker).
