@@ -13,7 +13,8 @@ namespace App\Models\Concerns;
 trait StoresDatesInUtc
 {
     /**
-     * Like Eloquent's own, which an empty value leaves empty (stored as null).
+     * Unlike Eloquent's own, which passes an empty value through as it is,
+     * an empty value becomes null: `''` is never a valid timestamp.
      *
      * @param  mixed  $value
      * @return string|null
