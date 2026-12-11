@@ -29,7 +29,7 @@ Endpoint machine agent berada di `/api/agent/v1` dan memakai `Authorization: Bea
 - `POST /commands/{command}/events` menerima payload event tunggal yang kompatibel dengan agent saat ini, atau batch `{ "events": [...] }`.
 - `POST /commands/{command}/logs` menerima payload log tunggal yang kompatibel dengan agent saat ini, atau batch `{ "logs": [...] }`.
 
-Batch dibatasi oleh `pilot_limits.log_bounds`. `max_request_bytes` membatasi ukuran body setiap request dan ditolak dengan `413`; `max_line_length` dihitung dalam byte; `max_total_bytes` adalah budget kumulatif log untuk satu command. Field protocol yang tidak valid atau budget command yang habis ditolak dengan `422`. Server menetapkan `sequence` secara monotonik per deployment dan tidak menyediakan endpoint update/delete untuk record append-only ini.
+Batch dibatasi oleh `pilot_limits.log_bounds`. `max_request_bytes` membatasi ukuran body setiap request dan ditolak dengan `413`; `max_line_length` dihitung dalam byte; `max_total_bytes` adalah budget kumulatif log untuk satu command. Field protocol yang tidak valid atau budget command yang habis ditolak dengan `422`. Saat pencarian log runtime menyala, baris runtime memakai budget harian project, bukan budget command, dan baris di atas budget itu diterima lalu dibuang tanpa `422`; lihat [Log Runtime](#log-runtime). Server menetapkan `sequence` secara monotonik per deployment dan tidak menyediakan endpoint update/delete untuk record append-only ini.
 
 Header `Idempotency-Key` bersifat opsional. Tanpa header, setiap request dianggap report baru dan append-only. Bila dikirim, key berlaku untuk command, jenis report, dan index item dalam batch. Retry dengan key dan payload logical yang sama mengembalikan range sequence yang sama dan menandai item sebagai duplicate; penggunaan key yang sama untuk payload logical berbeda menghasilkan `409`. Payload logical untuk idempotency dihitung sebelum redaction, sedangkan payload yang disimpan selalu diredaksi. Replay identik dengan key tetap dapat mengembalikan acknowledgement setelah command terminal; report baru pada command terminal tetap menghasilkan `409`.
 
@@ -97,6 +97,7 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `AVATAR_STORAGE_UNAVAILABLE` | `503` | Foto profil tidak bisa disimpan karena penyimpanan tidak tersedia. | - |
 | `EMAIL_DELIVERY_UNAVAILABLE` | `503` | Endpoint yang tugasnya mengirim email dipanggil saat pengiriman email mati. Lihat [Autentikasi](AUTHENTICATION.md#pengiriman-email). | - |
 | `REPOSITORY_ACCESS_REVOKED` | `409` | Deploy project GitHub App saat orang yang menjadi sandaran aksesnya tidak lagi punya akses ke repository atau sudah keluar dari tim. Lihat [Akses GitHub untuk project tim](#akses-github-untuk-project-tim). | - |
+| `LOG_SEARCH_TOO_BROAD` | `422` | Pencarian log runtime berjalan lebih lama dari `SAKALA_LOG_SEARCH_TIMEOUT_MS` dan dihentikan. Persempit rentang waktu atau pakai `q` yang lebih khas. Lihat [Log Runtime](#log-runtime). | `suggested_window_hours` (integer, 24) |
 | `invalid_reset_token` | `422` | Token reset kata sandi salah atau kedaluwarsa, atau emailnya tidak dikenal. | - |
 | `email_not_verified` | `403` | Login dengan kata sandi benar, tetapi email belum diverifikasi. Lihat [Autentikasi](AUTHENTICATION.md). | - |
 | `LEGAL_ACCEPTANCE_REQUIRED` | `403` | Membuat proyek, membuat bucket atau Valkey, inspeksi ulang, deploy, rollback, atau restart sebelum menyetujui versi terbaru. Lihat [Persetujuan Dokumen](AUTHENTICATION.md#persetujuan-dokumen). | - |
@@ -206,6 +207,8 @@ Owner mengikuti aturan GitHub (huruf, angka, dan `-`, tidak diawali `-`, paling 
 
 Alamat halaman branch (`.../tree/<branch>`) mengisi `branch` bila request tidak mengirim `branch` atau mengirimnya kosong. Branch dibaca dari semua segmen setelah `tree` (`.../tree/feat/login` menjadi `feat/login`), jadi untuk alamat folder di dalam branch, kirim `branch` sendiri. `branch` yang dikirim selalu menang. Nama yang tidak mungkin jadi nama branch git (misalnya berisi `..`) diabaikan.
 
+`branch` pada pembuatan dan `PATCH` project harus nama branch yang diterima Git (`GitBranchName`, aturan `git check-ref-format --branch`): tidak ada komponen yang diawali `.` atau diakhiri `.lock`, tanpa `..`, `//`, `@{`, bukan `@` saja, tidak diawali `/` atau `-`, tidak diakhiri `/` atau `.`, dan tanpa spasi, karakter kontrol, `~ ^ : ? * [ \`; paling panjang 255 karakter. Yang lain dijawab `422` pada `branch`. Branch buatan GitHub selalu memenuhi aturan ini. Branch yang tersimpan sebelum aturan ini tidak dimigrasi; ia hanya ditolak saat dipakai di path URL GitHub (deploy commit tertentu).
+
 ### Push di Monorepo
 
 Beberapa project di satu workspace boleh memakai repository dan branch yang sama, masing-masing dengan `root_directory` sendiri (misalnya `apps/web`, `apps/api`, `apps/landing`). Push hanya men-deploy project yang terkena perubahan, supaya perubahan di satu folder tidak mengantrekan build semua aplikasi. Belum ada setelan untuk aturan ini; daftar path yang diawasi (watch paths) sengaja ditunda.
@@ -219,7 +222,7 @@ Aturannya:
 - Project ber-`auto_deploy` di-deploy bila ada file yang berubah di foldernya sendiri atau ada file bersama yang berubah.
 - Project tanpa `root_directory` (null, kosong, atau `.`) membangun seluruh repository: selalu di-deploy, dan tidak memiliki folder, jadi tidak membuat file lain berhenti menjadi file bersama.
 
-Kalau ragu, push di-deploy seperti sebelumnya (fail-open). Itu berlaku untuk seluruh push bila `forced` atau `created` bernilai `true`, `commits` tidak ada atau kosong, jumlah `commits` mencapai 2048 (GitHub menulis bahwa array itu memuat paling banyak 2048 commit), satu commit mencapai 3000 file di `added`, `removed`, dan `modified` (batas file per commit yang ditulis GitHub), ada commit tanpa salah satu daftar file itu, isinya bukan daftar string, atau tidak ada file yang berubah sama sekali (commit kosong yang sering dipakai untuk memicu deploy). Push juga di-deploy untuk satu project bila project itu belum pernah punya deployment `succeeded`, deployment terbarunya `failed`, `cancelled`, berasal dari branch lain, atau sebuah rollback (`trigger` `rollback`, yang menjalankan commit lama), atau ada push yang dilewati karena batas (`project.auto_deploy_skipped`) atau ditahan jeda auto-deploy (`reason` `auto_deploy_paused`) sejak deployment terbarunya, karena versi yang berjalan mungkin belum memuat perubahan sebelumnya. Deploy manual, redeploy, dan trigger lain tidak terpengaruh.
+Kalau ragu, push di-deploy seperti sebelumnya (fail-open). Itu berlaku untuk seluruh push bila `forced` atau `created` bernilai `true`, `commits` tidak ada atau kosong, jumlah `commits` mencapai 2048 (GitHub menulis bahwa array itu memuat paling banyak 2048 commit), satu commit mencapai 3000 file di `added`, `removed`, dan `modified` (batas file per commit yang ditulis GitHub), ada commit tanpa salah satu daftar file itu, isinya bukan daftar string, atau tidak ada file yang berubah sama sekali (commit kosong yang sering dipakai untuk memicu deploy). Push juga di-deploy untuk satu project bila project itu belum pernah punya deployment `succeeded`, deployment terbarunya `failed`, `cancelled`, berasal dari branch lain, atau menjalankan commit yang dipilih, bukan head branch saat itu (`deployments.commit_pinned`: rollback, [deploy commit tertentu](#deploy-commit-tertentu), dan redeploy rotasi password atau secret key yang mempertahankan commit salah satunya; rollback dari sebelum kolom itu dikenali dari `trigger` `rollback`), karena deployment seperti itu bisa tertinggal dari branch, atau ada push yang dilewati karena batas (`project.auto_deploy_skipped`) atau ditahan jeda auto-deploy (`reason` `auto_deploy_paused`) sejak deployment terbarunya, karena versi yang berjalan mungkin belum memuat perubahan sebelumnya. Deploy manual, redeploy, dan trigger lain tidak terpengaruh.
 
 Push yang dilewati karena aturan ini dicatat sebagai audit event `project.push_skipped` (actor `github_app`, subjek project) di transaksi yang sama dengan catatan delivery, jadi pengiriman ulang dengan `X-GitHub-Delivery` yang sama tidak mencatatnya dua kali. Catatan itu bukan deployment: tidak memakai nomor urut, tidak dihitung dalam batas build per jam atau batas deployment aktif, tidak masuk metrik, tidak mengubah deployment terbaru project, dan tidak mengirim notifikasi atau email. Webhook tetap `200`.
 
@@ -327,18 +330,45 @@ Rollback dicatat sebagai audit event `deployment.rollback_requested` (actor user
 | `auto_deploy_pause.deployment_sequence` | integer atau `null` | `sequence` deployment itu, dengan aturan `null` yang sama. |
 | `auto_deploy_pause.held_push_count` | integer ≥ 0 | Push yang dicatat dengan `reason` `auto_deploy_paused` sejak `paused_at`. Push itu bisa dibaca di `GET .../skipped-pushes`. |
 
-Jeda berakhir lewat `PATCH /api/v1/app/projects/{project}` dengan `auto_deploy` (hak `update`: owner, member, admin): `true` menyalakan lagi auto-deploy, `false` membiarkannya mati tanpa jeda. Field lain tidak pernah menyentuh jeda, dan menyalakan lagi tidak men-deploy apa pun; push berikutnya yang men-deploy (dengan aturan monorepo di atas: selama deployment terbaru masih rollback, atau ada push yang tertahan sejak deployment terbaru, push di-deploy walaupun hanya mengubah folder project lain). Deploy manual selama jeda tetap boleh dan men-deploy head branch; jedanya tetap.
+Jeda berakhir lewat `PATCH /api/v1/app/projects/{project}` dengan `auto_deploy` (hak `update`: owner, member, admin): `true` menyalakan lagi auto-deploy, `false` membiarkannya mati tanpa jeda. Field lain tidak pernah menyentuh jeda, dan menyalakan lagi tidak men-deploy apa pun; push berikutnya yang men-deploy (dengan aturan monorepo di atas: selama deployment terbaru masih menjalankan commit yang dipilih (rollback atau deploy commit tertentu), atau ada push yang tertahan sejak deployment terbaru, push di-deploy walaupun hanya mengubah folder project lain). Deploy manual selama jeda tetap boleh dan men-deploy head branch, atau commit yang dipilih (lihat [Deploy commit tertentu](#deploy-commit-tertentu)); jedanya tetap.
+
+### Deploy commit tertentu
+
+`POST /api/v1/app/projects/{project}/deployments` menerima `commit_sha` (opsional) untuk men-deploy commit itu, bukan head branch. Otorisasi, `branch` (tetap wajib dan harus branch project), batas, `Idempotency-Key`, dan `force_build` sama dengan deploy biasa; `trigger` tetap `manual` dan `triggered_by` menyebut anggota yang meminta.
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `commit_sha` | string atau `null`, opsional | SHA Git, 7 sampai 40 karakter heksadesimal (`CommitReference::PATTERN`); huruf besar dan spasi di ujung dinormalkan. `null` atau tidak dikirim berarti head branch, seperti sebelumnya. Response `commit_sha` selalu SHA lengkap 40 karakter huruf kecil, satu-satunya bentuk yang di-fetch agent. |
+
+Sebelum deployment dibuat, API bertanya ke GitHub `GET /repos/{owner}/{repo}/compare/{branch}...{commit_sha}` (alur publik lewat `GithubPublicReader` tanpa cache segar, project GitHub App dengan token installation). Commit diterima hanya bila `status` `identical` (head branch) atau `behind` (leluhur head), jadi commit yang ada di repository tetapi tidak pernah masuk branch, misalnya commit pull request dari fork yang tetap bisa di-fetch dengan SHA, ditolak. SHA lengkap dan subjek pesan commit diambil dari `merge_base_commit`.
+
+| Kondisi | Jawaban |
+| --- | --- |
+| Format salah (bukan string, kurang dari 7 atau lebih dari 40 karakter, bukan heksadesimal) | `422` pada `commit_sha`, sebelum GitHub ditanya. |
+| Branch project bukan nama branch Git yang sah (`GitBranchName`, hanya mungkin untuk branch yang disimpan sebelum aturan itu) | `422` pada `branch`, sebelum GitHub ditanya. |
+| GitHub menjawab `404` atau `422` (commit tidak dikenal, atau branch hilang) | `422` pada `commit_sha`: "Commit ... tidak ditemukan di repository." Di project GitHub App, `404` dicek sekali lagi dengan `GET /repos/{owner}/{repo}`: bila repository itu juga `404`, aksesnya dicabut dan jawabannya `409` seperti deploy biasa. |
+| `status` `ahead` atau `diverged` | `422` pada `commit_sha`: "Commit ... bukan bagian dari branch ...". |
+| GitHub gagal | `503 GITHUB_UNAVAILABLE`. |
+| GitHub membatasi | Di alur publik, jawaban tersimpan `GithubPublicReader` (sampai 24 jam) dipakai bila ada; alur GitHub App tidak punya cache. Tanpa jawaban tersimpan, commit diterima hanya bila sama dengan, atau singkatan unik dari, commit yang pernah di-deploy project ini dari branch yang sama (pesannya diambil dari deployment itu). Selain itu `503 GITHUB_RATE_LIMITED`. |
+
+Pemeriksaan ini terjadi saat deployment dibuat. Bila commit hilang dari branch setelahnya (force push), agent tetap mencoba mengambil SHA itu. GitHub masih bisa menyajikan objek yang tidak lagi terjangkau dari branch mana pun lewat SHA-nya, jadi fetch itu tidak pasti gagal. Risiko yang tercatat: selama GitHub membatasi, commit yang dulu pernah di-deploy project ini dari branch yang sama diterima tanpa bertanya, dan di alur publik jawaban compare yang tersimpan sampai 24 jam juga bisa dipakai, sehingga commit yang sudah di-force-push keluar dari branch masih bisa ter-deploy. Bila GitHub tidak lagi menyajikannya, deployment gagal di tahap `cloning` dengan kategori `checkout`.
+
+Image dipakai ulang dengan aturan [Redeploy tanpa build](#redeploy-tanpa-build): commit yang sedang live memakai image deployment aktif, dan commit deployment `previous` (lihat `previous_active_deployment_id` di atas) memakai image yang disimpan node sebagai `previous`, keduanya hanya bila build fingerprint dengan pengaturan project sekarang sama. Commit lain di-build dan diperiksa terhadap batas build per jam seperti biasa. Berbeda dengan rollback, deployment ini memakai pengaturan project sekarang (bukan pengaturan tercatat), dan **tidak mengubah auto-deploy**: bila auto-deploy menyala, push berikutnya men-deploy head branch seperti biasa; bila sedang dijeda setelah rollback, jedanya tetap.
+
+`Idempotency-Key` yang sama dengan `commit_sha` yang tidak cocok dengan commit deployment yang sudah ada (perbandingan awalan, jadi SHA lengkap dan singkatannya dianggap sama) dijawab `409`. Tanpa `commit_sha`, key yang sama tetap mengembalikan deployment yang ada.
+
+Setiap deployment dengan `commit_sha` dicatat sebagai audit event `deployment.commit_requested` (actor user, subjek deployment baru) dengan `project_id`, `branch`, `commit_sha` (lengkap), dan `build_mode`. Deploy head branch tidak diaudit, sama seperti sebelumnya.
 
 ### Redeploy tanpa build
 
-Deployment yang hanya mengubah konfigurasi runtime tidak perlu mem-build ulang image. `POST /api/v1/app/projects/{project}/deployments` menerima `force_build` (boolean, opsional, default `false`; nilai selain boolean dijawab `422` pada `force_build`, otorisasinya sama dengan deploy biasa sehingga viewer tetap `403`). `true` selalu mem-build. Tanpa itu, deployment baru memakai ulang image deployment aktif project bila **semua** syarat ini terpenuhi (`PlanDeploymentBuildAction`, satu-satunya tempat keputusan ini dibuat, di bawah row lock project):
+Deployment yang hanya mengubah konfigurasi runtime tidak perlu mem-build ulang image. `POST /api/v1/app/projects/{project}/deployments` menerima `force_build` (boolean, opsional, default `false`; nilai selain boolean dijawab `422` pada `force_build`, otorisasinya sama dengan deploy biasa sehingga viewer tetap `403`). `true` selalu mem-build. Itu bukan "hapus cache build": setiap build agent memang sudah tanpa layer cache (`docker buildx build --no-cache --pull`, demi isolasi antar project), dan yang tetap dipakai antar build satu project hanya cache mount milik project itu (`cache-key` Railpack dan `BUILDKIT_CACHE_MOUNT_NS` Dockerfile, misalnya cache npm atau pip). `force_build` tidak mengosongkan cache mount itu. Tanpa itu, deployment baru memakai ulang image deployment aktif project bila **semua** syarat ini terpenuhi (`PlanDeploymentBuildAction`, satu-satunya tempat keputusan ini dibuat, di bawah row lock project):
 
 1. `force_build` tidak `true`;
-2. project punya deployment aktif (`active_deployment_id`), apa pun status runtime-nya: melayani, tidur, atau crash, image-nya masih ada di node;
-3. `commit_sha` deployment aktif sama dengan commit deployment baru;
-4. build fingerprint deployment aktif ada dan sama dengan yang baru (lihat di bawah);
-5. deployment baru dipin ke node deployment aktif, dan node itu mengiklankan capability `image-reuse`;
-6. deployment yang mem-build image itu diketahui: deployment aktif sendiri, atau sumbernya bila deployment aktif juga memakai ulang image, sehingga rantai pakai ulang selalu menunjuk deployment yang mem-build.
+2. project punya deployment aktif (`active_deployment_id`), apa pun status runtime-nya: melayani, tidur, atau crash, image-nya masih ada di node. Bila commit deployment aktif berbeda dari commit deployment baru tetapi commit deployment `previous` (`previous_active_deployment_id`) sama, dan node yang dipilih punya capability `image-rollback` (yang menyimpan image itu), deployment `previous` yang menjadi kandidat untuk syarat 3 sampai 6. Ini yang membuat [Deploy commit tertentu](#deploy-commit-tertentu) ke versi sebelumnya tanpa build;
+3. `commit_sha` kandidat sama dengan commit deployment baru;
+4. build fingerprint kandidat ada dan sama dengan yang baru (lihat di bawah);
+5. deployment baru dipin ke node kandidat, dan node itu mengiklankan capability `image-reuse`;
+6. deployment yang mem-build image itu diketahui: kandidat sendiri, atau sumbernya bila kandidat juga memakai ulang image, sehingga rantai pakai ulang selalu menunjuk deployment yang mem-build.
 
 Selain itu deployment di-build seperti biasa. Jadi deploy ulang setelah rotasi password database (`database_password_rotated`), setelah memasang atau melepas database, setelah mengubah variabel runtime server biasa, dan tombol Redeploy selagi head branch masih commit yang live, memakai ulang image. Commit baru, perubahan yang memengaruhi build, atau `force_build: true` mem-build. Pemanggil lain (deploy ulang setelah rotasi, webhook `push`) tidak mengirim `force_build` dan ikut keputusan otomatis ini.
 
@@ -435,6 +465,73 @@ Broadcast `deployment.log.created` membawa `sequence` untuk urutan semua event r
 
 Setiap baris, di endpoint maupun broadcast, membawa `process`: nama worker untuk output container worker, `job` untuk output run jadwal (yang disimpan di log deployment live), dan `null` untuk baris deployment sendiri.
 
+## Log Runtime
+
+Log runtime adalah output container yang sedang berjalan: baris yang dikirim follower log agent di bawah command `DeployProject`, dengan pesan berawalan `[runtime] ` dan `process` selain `job` (awalan itu kontrak wire, lihat [Agent API](AGENT_API.md)). Setiap baris log menyimpan `project_id` dan `runtime` sejak migrasi ini, baik fitur menyala maupun mati; baris lama tidak diisi ulang, jadi tidak pernah muncul di pencarian.
+
+Fitur ini dikendalikan `SAKALA_RUNTIME_LOG_SEARCH_ENABLED` (default mati). Saat mati, endpoint di bawah menjawab `404`, budget dan retensi log persis seperti sebelumnya, dan `DeployProject` tidak membawa `log_bounds.runtime_max_bytes_per_day`. `pilot-limits.runtime_log_search` (`enabled`, `retention_days`, `daily_bytes`, `max_window_days`) selalu ada.
+
+### Budget harian
+
+Saat menyala, baris runtime dihitung terhadap budget project per hari UTC (`SAKALA_RUNTIME_LOG_DAILY_BYTES`, default 4 MB), bukan `reported_log_bytes` atau `process_log_bytes` command:
+
+- Baris yang melewati budget diterima tetapi tidak disimpan. Response tetap `200` dengan `accepted_count` sama dengan jumlah item; `first_sequence` dan `last_sequence` diambil dari baris yang disimpan, atau dari `sequence` terakhir deployment itu bila tidak ada yang disimpan. Acknowledgement tidak mendapat field baru, dan baris runtime tidak pernah ditolak `422` karena budget.
+- Begitu satu baris tidak muat, semua baris runtime project itu sampai akhir hari UTC (07.00 WIB) dibuang, dan sekali saja API menyimpan baris `system` runtime: "[sakala] Log runtime proyek ini mencapai batas 4 MB hari ini. Baris berikutnya tidak disimpan sampai 07.00 WIB."
+- Log build, perintah rilis, dan job tetap memakai budget command dan `422`-nya.
+- Pemakaian dicatat di `project_runtime_log_days` (lihat [Database](DATABASE.md)).
+
+`DeployProject.log_bounds.runtime_max_bytes_per_day` membawa budget yang sama ke agent, supaya agent dengan capability `runtime-log-window` memberi follower-nya reporter sendiri tanpa batas seumur command. `RunJob` tidak membawanya.
+
+### Pencarian
+
+`GET /api/v1/app/projects/{project}/runtime-logs` (owner, member, dan viewer workspace, serta admin; selain itu `403`). Limiter `log-search`: `SAKALA_LOG_SEARCH_RATE_LIMIT` (default 30) per menit per user; lewat dari itu `429` dengan `Retry-After`.
+
+| Query | Nilai | Default | Keterangan |
+| --- | --- | --- | --- |
+| `q` | string, di-trim, sampai 200 karakter | - | Substring tanpa membedakan huruf besar kecil. `%`, `_`, dan `\` dibaca apa adanya. Kosong sama dengan tidak dikirim: semua baris. |
+| `since` | ISO 8601 | `until` dikurangi 24 jam | Dimajukan ke batas retensi (sekarang dikurangi `retention_days`) bila lebih tua. Nilai efektifnya kembali di `meta.window.since`. |
+| `until` | ISO 8601, setelah `since` | sekarang | Rentang setelah `since` dimajukan paling lama `max_window_days` (7); lebih dari itu `422` pada `since`. |
+| `process` | `web` atau nama worker | semua | `web` berarti baris tanpa `process`. Nilai yang tidak sesuai pola nama proses `422`. |
+| `stream` | `stdout`, `stderr`, `system` | semua | |
+| `deployment_id` | uuid | semua | Deployment project lain menghasilkan daftar kosong. |
+| `include_probes` | boolean | `false` | Saat `false`, baris yang memuat `sakala-uptime` (User-Agent probe uptime) tidak ikut. |
+| `per_page` | 1 sampai 200 | 100 | |
+| `cursor` | string | - | Dari `meta.next_cursor`, dengan filter yang sama. Keyset pada `recorded_at desc, id desc`. |
+
+Response:
+
+```json
+{
+  "data": [
+    {
+      "id": 812345,
+      "deployment_id": "0193a9c2-5d1e-7a40-9c11-2f6a8b3e4d51",
+      "deployment_sequence": 12,
+      "sequence": 4410,
+      "stream": "stderr",
+      "process": null,
+      "message": "[runtime] Error: connect ECONNREFUSED 10.0.0.5:5432",
+      "recorded_at": "2026-12-05T08:00:02.000000Z"
+    }
+  ],
+  "meta": {
+    "per_page": 100,
+    "next_cursor": null,
+    "window": { "since": "2026-12-04T08:10:00.000000Z", "until": "2026-12-05T08:10:00.000000Z" },
+    "retention_days": 7,
+    "today": { "day": "2026-12-05", "limit_bytes": 4194304, "used_bytes": 120394, "dropped_lines": 0 }
+  }
+}
+```
+
+Baris diurutkan dari yang terbaru. `deployment_sequence` adalah nomor deployment di riwayat project, dan `sequence` posisi baris di log deployment itu (untuk tautan `#L{sequence}`). `meta.today` menunjukkan budget hari UTC ini: `dropped_lines` adalah baris yang diterima tetapi dibuang. Angka ini perkiraan, karena retry batch yang barisnya dibuang menghitungnya lagi (baris yang dibuang tidak disimpan, jadi tidak dikenali sebagai duplikat).
+
+Query berjalan di dalam transaksi dengan `SET LOCAL statement_timeout` (`SAKALA_LOG_SEARCH_TIMEOUT_MS`, default 5000) dan dibatasi project serta rentang waktu (index `deployment_logs_runtime_search_idx`). Bila timeout tercapai (SQLSTATE `57014`), API menjawab `422 LOG_SEARCH_TOO_BROAD` dengan `suggested_window_hours: 24`; error ini tidak dilaporkan sebagai kegagalan.
+
+### Retensi log runtime
+
+Saat menyala, baris runtime disimpan bergulir selama retensi log (`SAKALA_LOG_RETENTION_DAYS`, default 7 hari) dihitung dari `recorded_at`, juga untuk deployment yang masih live, dan aturan deployment terminal tidak lagi menghapusnya. Lihat [Pilot Log Retention Policy](LOG_RETENTION.md#31-log-runtime-saat-pencarian-log-runtime-menyala).
+
 ## Membatalkan Deployment
 
 `POST /api/v1/app/projects/{project}/deployments/{deployment}/cancel` (owner atau member workspace, atau admin; tetap boleh saat project ditangguhkan, karena hanya menghentikan pekerjaan).
@@ -449,6 +546,8 @@ Setiap baris, di endpoint maupun broadcast, membawa `process`: nama worker untuk
 Mengulang saat `202` tetap `202` dengan `cancel_requested_at` pertama. `202` bukan janji: agent yang sudah melewati cutover route boleh tetap menyelesaikan deployment menjadi `succeeded`, dan console harus mengikuti `status`. Bila node mati setelah diminta batal, deployment berakhir `cancelled` saat lease habis.
 
 `queue_state` hanya terisi selama `status = queued`: `waiting_for_inspection` berarti deployment menunggu inspeksi project (lihat di bawah); `waiting_for_node` berarti belum ada node yang bisa mengambilnya, entah belum ada target atau targetnya sedang offline atau draining, dan deployment menunggu tanpa batas waktu; `assigned` berarti node yang siap sudah memegangnya. `waiting_for_inspection` didahulukan dari keduanya. Console memakai ini untuk menjelaskan antrean dan menawarkan pembatalan. Klien lama yang belum mengenal `waiting_for_inspection` boleh memperlakukannya seperti `queued` biasa.
+
+`queue_position` (integer atau `null`, selalu ada) adalah perkiraan tempat deployment di antrean build node yang memegangnya, hanya selama `queue_state` `assigned`; selain itu `null`. `1` berarti tidak ada build lain di node itu yang di depannya, `2` berarti satu (build yang sedang berjalan ikut dihitung), dan seterusnya. Yang dihitung di depan: deployment akun mana pun yang dipasang ke node yang sama, dibuat lebih dulu (waktu sama diurutkan menurut ID, yang berurutan waktu), membangun image (bukan `build.mode` `reused`), tidak sedang menunggu inspeksi, dan belum selesai build (`queued`, `cloning`, `analyzing`, `building`). Angka ini perkiraan, bukan janji: node mengambil command dari yang paling lama, tetapi menjalankan beberapa sekaligus (`SAKALA_MAX_CONCURRENT_COMMANDS`) dan membangun `SAKALA_MAX_CONCURRENT_BUILDS` sekaligus (default 1), yang tidak diketahui API, dan deployment di depan bisa memakai ulang image atau dibatalkan. Angkanya bisa turun dan, bila deployment lain dipindah ke node ini, naik. Daftar deployment menghitung semua baris dalam satu query (`DeploymentQueuePosition`), dan tidak ada query tambahan bila tidak ada baris yang antre. `LatestDeploymentResource` di `ProjectResource` belum memuatnya. Risiko yang diterima (review #237, 1 Desember 2026): karena angkanya agregat semua akun di node itu, anggota workspace bisa memperkirakan berapa build akun lain yang sedang antre atau berjalan di node yang sama. Tidak ada ID, nama, atau proyek yang terbuka, dan node bersama memang sudah terlihat dari lamanya deploy.
 
 ### Deployment yang menunggu inspeksi
 
@@ -490,6 +589,7 @@ Rollback tidak pernah ditahan, begitu juga redeploy setelah rotasi password data
 | `latest_deployment` | object atau `null` | Deployment dengan `sequence` terbesar, apa pun hasilnya, atau `null` bila belum pernah ada. Bisa berbeda dari `active_deployment_id`. Ada juga di `GET /api/v1/app/projects`, jadi daftar project tidak perlu request per kartu. Lihat tabel di bawah. |
 | `suspension` | object atau `null` | Terisi selama `status` bernilai `suspended`, dan `null` di luar itu, termasuk setelah penangguhan dibuka. Ada juga di `GET /api/v1/app/projects`. Lihat "Pemberitahuan dan Membuka Penangguhan". |
 | `redeploy_required` | boolean | `true` bila deployment aktif dibuat dengan konfigurasi yang relevan untuk deploy yang berbeda dari sekarang: `branch`, port (`effective_port`), konfigurasi build (`build_command`, `start_command`, `release_command`, `root_directory`), `replicas`, environment variable (key dan nilai), atau database terpasang (pasang, lepas, dan password yang dirotasi). Mengembalikan nilainya seperti semula membuatnya `false` lagi. `name`, `thumbnail_url`, `auto_deploy`, `region`, dan `is_secret` tidak pernah membuatnya `true`. Selalu `false` bila tidak ada deployment aktif. |
+| `pending_changes` | object atau `null` | Apa yang akan diterapkan redeploy, menurut nama dan jenis, tanpa nilai. `null` selama `redeploy_required` bernilai `false`, bila deployment aktif dibuat sebelum rilis fitur ini, dan bila tidak ada daftar yang berisi. Hanya di resource satu project (`GET`, `POST`, dan `PATCH` project), tidak di daftar. Lihat [Perubahan yang menunggu deploy](#perubahan-yang-menunggu-deploy). |
 | `stack` | object atau `null` | Lihat "Inspeksi". |
 | `variable_changes` | object | Apakah perubahan variabel project membuat redeploy berikutnya mem-build, dan kenapa. Selalu ada. Lihat [Variabel yang memengaruhi build](#variabel-yang-memengaruhi-build). |
 | `databases` | array | Database terkelola yang terpasang, paling banyak satu: `id`, `name`, `status`, `region`, `variables` (nama variabel yang diterima deployment berikutnya dari database itu, tanpa nilai), dan `overridden_variables` (nama yang di-set proyek sendiri, sehingga nilai proyek yang dipakai; Console sebaiknya memperingatkannya). `[]` tanpa database. Daftar project (`GET /api/v1/app/projects`) memuat versi ringan dengan `id`, `name`, dan `status` saja, supaya dialog pemasangan bisa menandai proyek yang sudah memakai database. Lihat [Database](#database). |
@@ -523,6 +623,36 @@ Nilai `runtime_status` dan yang menuliskannya:
 Mengganti port tidak mengubah workload yang sedang berjalan: `PORT` dan route baru berlaku pada deployment berikutnya, dan `redeploy_required` menandainya sampai saat itu. Ini termasuk port baru yang ditemukan inspeksi selama `configured_port` kosong, karena `effective_port` ikut berubah. Aplikasi harus membaca `PORT`. Bila project sendiri punya environment variable `PORT` dengan nilai lain, deployment gagal dengan `runtime_port_conflict`.
 
 Field konfigurasi diterima pada `POST` dan `PATCH /api/v1/app/projects`. Pada `PATCH`, field yang tidak dikirim tidak berubah dan `null` mengosongkannya. `thumbnail_url` belum punya generator, jadi console memakai gambar cadangannya bila kosong.
+
+### Perubahan yang menunggu deploy
+
+`pending_changes` menyebut apa yang berbeda antara konfigurasi project sekarang dan konfigurasi saat deployment aktif dibuat, supaya Console bisa menulis "2 variabel diubah, 1 database dipasang sejak deployment #6" alih-alih hanya "perlu redeploy". Setiap deployment menyimpan `config_snapshot`: bagian-bagian konfigurasi yang sama dengan `config_fingerprint`, satu per satu. Setiap variabel dan setiap proses worker disimpan sebagai HMAC-SHA256 berkunci `APP_KEY` yang juga mengikat ID project, jadi variabel dengan key dan nilai yang sama di dua project menghasilkan HMAC yang berbeda. Pengaturan disimpan apa adanya karena bukan secret dan sudah terbaca di resource project, sedangkan resource terpasang disimpan sebagai `id` dan fingerprint-nya. Perbandingannya per bagian, jadi perubahan yang dikembalikan ke nilai semula tidak lagi disebut, sama seperti `redeploy_required`.
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `deployment_id` | UUID | Deployment aktif yang menjadi pembanding, sama dengan `active_deployment_id`. |
+| `deployment_sequence` | integer | Nomor urut deployment itu, untuk "sejak deployment #6". |
+| `variables` | object | `added`, `changed`, `removed`: array nama variabel project, urut menurut nama. Tidak pernah memuat nilai, termasuk untuk variabel secret. Mengubah `is_secret` saja tidak dihitung. Variabel koneksi dari database, bucket, atau Valkey tidak ada di sini; perubahannya tampil di `resources`. |
+| `settings` | array string | Pengaturan yang berbeda, dalam urutan tetap: `branch`, `port` (`effective_port`, termasuk port baru dari inspeksi selama `configured_port` kosong), `build_command`, `start_command`, `release_command`, `root_directory`, `replicas`. |
+| `processes` | object | `added`, `changed`, `removed`: nama proses worker. Selalu tiga array kosong selama `SAKALA_WORKERS_ENABLED` mati. |
+| `resources` | array object | `{type, change}` per resource yang berubah, urut database, bucket, Valkey. `type`: `database`, `bucket`, `valkey` (hanya selama `SAKALA_VALKEY_ENABLED` menyala). `change`: `attached` (dipasang), `detached` (dilepas), `replaced` (resource lain sejenis yang terpasang sekarang), `updated` (resource yang sama dengan password atau key yang dirotasi, atau Valkey yang alamatnya berubah). |
+
+Contoh, setelah satu variabel ditambah, `TOKEN` diubah, dan database dipasang:
+
+```json
+{
+  "deployment_id": "0193f0c2-5b7a-7c1e-9a51-3f2d8e6b4a10",
+  "deployment_sequence": 6,
+  "variables": { "added": ["MAIL_FROM"], "changed": ["TOKEN"], "removed": [] },
+  "settings": [],
+  "processes": { "added": [], "changed": [], "removed": [] },
+  "resources": [{ "type": "database", "change": "attached" }]
+}
+```
+
+`null` dalam empat keadaan: `redeploy_required` bernilai `false`; tidak ada deployment aktif; deployment aktif dibuat sebelum rilis fitur ini, sehingga tidak punya `config_snapshot` versi yang sekarang; atau tidak ada satu pun daftar yang berisi. Keadaan terakhir terjadi bila `SAKALA_WORKERS_ENABLED` atau `SAKALA_VALKEY_ENABLED` dimatikan setelah deployment yang membawa proses worker atau Valkey: `redeploy_required` tetap `true` karena fingerprint-nya berbeda, tetapi tidak ada yang bisa disebut. Pada tiga keadaan terakhir Console menampilkan pemberitahuan biasa; untuk deployment lama, deployment berikutnya mengisi snapshot-nya. Mengganti `APP_KEY` mengubah HMAC variabel dan proses worker, sehingga semua variabel dan proses disebut `changed` satu kali, sama seperti anjuran redeploy yang tidak perlu dari `environment_fingerprint`. Pengaturan dan resource tidak ikut disebut karena keduanya tidak ditandatangani ulang dengan kunci baru.
+
+Snapshot mencatat konfigurasi project saat deployment dibuat, juga untuk rollback, sama seperti `config_fingerprint`. Penyimpanannya dijelaskan di [DATABASE.md](DATABASE.md#concurrency-dan-idempotensi).
 
 ### Replika
 
@@ -594,6 +724,8 @@ Sleep yang gagal tidak langsung diminta lagi. Kegagalan beruntun dihitung per de
 Domain project yang tidur menampilkan halaman 503 dari node yang memanggil endpoint bangun publik lalu memuat ulang tiap 3 detik. Domain project yang ditangguhkan menampilkan halaman statis bahwa project tidak tersedia, yang tidak meminta bangun: API meminta `page: unavailable` pada sleep karena suspend ke node ber-capability `idle-sleep` (lihat [SleepProject](AGENT_API.md#sleepproject)), dan agent v0.7.1 ke atas melayaninya. Agent v0.7.0 belum mengenal field itu dan tetap menampilkan halaman bangun. Project yang tidur tidak dihitung sebagai container berjalan untuk kuota, sehingga membangunkannya, atau men-deploy ulang, memerlukan slot lagi.
 
 `POST /api/v1/public/projects/{slug}/wake` dipanggil tanpa login, tanpa sesi, tanpa cookie, dan tanpa token CSRF, apa pun origin-nya, sebagai POST lintas origin sederhana (`mode: 'no-cors'`) yang tidak membaca jawabannya. Body tidak diperlukan. Jawabannya selalu `202` dengan body kosong, juga untuk slug yang tidak ada, project yang tidak tidur, project yang ditangguhkan atau dihapus, dan project yang tidak punya deployment di node, supaya jawabannya tidak membuka apa pun tentang project, termasuk alasan suspend. Pengecualiannya `409 PROJECT_WAKE_LIMIT_EXCEEDED` tanpa angka kuota dan `429` dari `SAKALA_PROJECT_WAKE_RATE_LIMIT` per IP dan slug. Domain project tidak boleh dimasukkan ke `SANCTUM_STATEFUL_DOMAINS`.
+
+Wake yang sudah diterima tetapi belum selesai memegang slot container: selama `WakeProject` proyek itu masih `Pending`, `Claimed`, atau `Running`, replika dan worker deployment yang dibangunkannya dihitung untuk `max_active_containers` dan `max_worker_containers` (dan batas kelas, `docs/LEARN.md`), walaupun `runtime_status` masih `sleeping`. Jadi bangun lalu bangun, atau bangun lalu deploy, tidak bisa sama-sama mengambil slot terakhir. Wake yang gagal, kedaluwarsa (lease habis), atau dibatalkan tidak lagi dihitung; wake yang berhasil dihitung lewat proyek yang berjalan, tidak dua kali. Wake yang menunggu node offline tetap memegang slotnya, sama seperti deployment yang menunggu node. Bangunkan dan deploy mengunci baris workspace (`FOR NO KEY UPDATE`) lebih dulu, jadi dua permintaan di workspace yang sama dihitung bergantian.
 
 `POST /api/v1/app/projects/{project}/wake` dipakai tombol Bangunkan di Console, dengan hak yang sama seperti deploy: owner dan member workspace, viewer `403`, admin boleh. Jawabannya `202` dengan `ProjectResource`; `runtime_status` tetap `sleeping` sampai node melapor. Project yang ditangguhkan dijawab `409 PROJECT_SUSPENDED` (anggota dan admin), project yang tidak tidur `409 PROJECT_NOT_SLEEPING`, dan kuota penuh `409 PROJECT_WAKE_LIMIT_EXCEEDED` dengan `limit` dan `current`.
 
@@ -669,6 +801,60 @@ Restart yang diminta anggota lewat [Restart](#restart) dan sukses dihitung satu 
 Hanya deployment aktif yang dicatat (aturan yang sama dengan trafik), jadi selama deploy bergulir hanya versi yang sedang melayani yang terlihat. Replika deployment baru memakai indeks yang sama dengan replika yang ia gantikan di `per_replica`.
 
 Retensi: baris per menit disimpan `SAKALA_METRICS_MINUTE_RETENTION_HOURS` (default 24, paling kecil 2) dan rollup per jam `SAKALA_METRICS_HOURLY_RETENTION_DAYS` (default 30). Nilai yang lebih kecil dari panjang range membuat awal range kosong. Lihat [Database](DATABASE.md#metrik-project) untuk tabel dan perkiraan volumenya.
+
+### Uptime
+
+Fitur ini dikendalikan `SAKALA_UPTIME_ALERTS_ENABLED` (default mati). Saat mati, pemeriksaan di heartbeat divalidasi lalu diabaikan dan endpoint di bawah menjawab `404`. `pilot-limits.uptime` (`enabled`, `failures_before_alert`, `successes_before_recovery`) selalu ada.
+
+Node ber-capability `workload-probes` membuka `GET /` setiap aplikasi web dari dalam node (lewat container router, User-Agent `sakala-uptime`) dengan aturan readiness deploy: status di bawah 500 berarti menjawab. Hasilnya dikirim di heartbeat (lihat [Agent API](AGENT_API.md#heartbeat)). Pemeriksaan ini tidak dihitung sebagai trafik, jadi aplikasi tetap bisa tidur, dan aplikasi yang tidur tidak diperiksa.
+
+Aturan, per project:
+
+- Hanya pemeriksaan dari node yang melayani deployment aktif, untuk deployment itu, yang dihitung, dan hanya selama project `active`, `runtime_status` `running`, dan tidak ada deployment yang sedang berjalan. Selain itu status menjadi `not_monitored` dan insiden terbuka ditutup (`ended_reason` `not_monitored`) tanpa email.
+- Putaran dengan sedikitnya 4 pemeriksaan yang separuhnya atau lebih gagal diabaikan seluruhnya (penjaga platform), karena yang bermasalah kemungkinan node atau router-nya.
+- Setiap pemeriksaan gagal menambah `consecutive_failures` dan mengosongkan hitungan berhasil. Pada `SAKALA_UPTIME_FAILURES_BEFORE_ALERT` (default 3) kegagalan berturut-turut, status `up` atau `unknown` menjadi `down`, insiden dibuka sejak pemeriksaan gagal pertama, lonceng `project_uptime` dikirim ke owner dan member, dan email `app_unreachable` ke owner dan peminta deployment, kecuali email crash deployment itu sudah terkirim. Email ikut penggabungan 30 menit.
+- Setiap pemeriksaan berhasil mengosongkan hitungan gagal. Pada `SAKALA_UPTIME_SUCCESSES_BEFORE_RECOVERY` (default 2) keberhasilan berturut-turut, status `down` menjadi `up`, insiden ditutup `recovered`, lonceng dikirim, dan email `app_recovered` hanya bila email `app_unreachable` insiden itu terkirim. Pemeriksaan berhasil pertama setelah `unknown` atau `not_monitored` langsung menjadi `up` tanpa kabar.
+- Dalam keadaan tetap `last_checked_at` ditulis paling sering setiap 5 menit. `uptime:sweep` (setiap menit) membuat status yang tidak mendapat pemeriksaan selama `SAKALA_UPTIME_STALE_AFTER_SECONDS` (default 300; untuk `up` ditambah 5 menit karena waktunya ditulis jarang) menjadi `not_monitored` dan menutup insidennya tanpa email. Batas ini harus sedikitnya 2,5 kali interval pemeriksaan agent (`SAKALA_WORKLOAD_PROBE_INTERVAL_SECONDS`, paling besar 120 detik), jadi nilai di bawah 300 dinaikkan menjadi 300. `uptime:prune` (harian) menghapus insiden yang berakhir lebih dari `SAKALA_UPTIME_INCIDENT_RETENTION_DAYS` (default 30) hari lalu.
+
+`GET /api/v1/app/projects/{project}/uptime` (owner, member, dan viewer workspace, serta admin; selain itu `403`):
+
+```json
+{
+  "data": {
+    "status": "down",
+    "not_monitored_reason": null,
+    "status_since": "2026-12-05T07:02:00.000000Z",
+    "last_checked_at": "2026-12-05T07:11:00.000000Z",
+    "consecutive_failures": 10,
+    "last_failure": { "reason": "http_5xx", "status_code": 502, "checked_at": "2026-12-05T07:11:00.000000Z" },
+    "downtime_seconds_7d": 540,
+    "incidents": [
+      {
+        "id": "0193a9c2-5d1e-7a40-9c11-2f6a8b3e4d51",
+        "deployment_id": "0193a9c2-5d1e-7a40-9c11-2f6a8b3e4d52",
+        "started_at": "2026-12-05T07:02:00.000000Z",
+        "ended_at": null,
+        "reason": "http_5xx",
+        "status_code": 502,
+        "ended_reason": null,
+        "notified": true
+      }
+    ],
+    "policy": { "failures_before_alert": 3, "successes_before_recovery": 2 }
+  }
+}
+```
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `status` | `unknown`, `up`, `down`, `not_monitored` | `unknown` sampai ada pemeriksaan yang cukup. |
+| `not_monitored_reason` | `sleeping`, `stopped`, `deploying`, `suspended`, `node_unsupported`, `no_recent_checks`, atau `null` | Diturunkan saat dibaca, keadaan project lebih dulu: ditangguhkan, tidur, deployment berjalan, lalu tidak berjalan (`stopped`, juga untuk crash, gagal, dan belum pernah di-deploy), lalu node tanpa capability `workload-probes`, lalu `no_recent_checks`. `null` kecuali `status` `not_monitored`. |
+| `status_since`, `last_checked_at` | ISO 8601 atau `null` | `null` sebelum pemeriksaan pertama. |
+| `consecutive_failures` | integer | |
+| `last_failure` | objek atau `null` | Pemeriksaan gagal terakhir: `reason`, `status_code` (integer atau `null`), `checked_at`. |
+| `downtime_seconds_7d` | integer | Jumlah detik insiden dalam 7 hari terakhir, termasuk yang masih terbuka; insiden yang mulai sebelum jendela hanya dihitung bagian di dalamnya. |
+| `incidents` | array | Insiden 7 hari terakhir (masih terbuka, atau berakhir di dalam jendela), terbaru dulu, paling banyak 20. `notified` berarti email tidak menjawabnya terkirim. |
+| `policy` | objek | Ambang turun dan naik yang berlaku. |
 
 ### Inspeksi
 
@@ -1530,7 +1716,7 @@ Setiap jadwal menyimpan 100 run terbaru (`SAKALA_SCHEDULE_RUNS_KEPT`). Run `fail
 
 ## Notifikasi
 
-Notifikasi in-app memakai database notification Laravel; sebagian juga dikirim lewat email (lihat [Email notifikasi](#email-notifikasi)). Kategori: `deployment_success`, `deployment_failure`, `project_issue` (workload crash, auto-deploy dilewati, database yang diminta untuk deploy proyek gagal dibuat), `account_security` (kata sandi dan email), dan `workspace` (tim). `GET` dan `PATCH /notification-preferences` ikut punya `workspace`, default `true`.
+Notifikasi in-app memakai database notification Laravel; sebagian juga dikirim lewat email (lihat [Email notifikasi](#email-notifikasi)). Kategori: `deployment_success`, `deployment_failure`, `project_issue` (workload crash, auto-deploy dilewati, database yang diminta untuk deploy proyek gagal dibuat, custom domain bermasalah), `account_security` (kata sandi dan email), `workspace` (tim), dan `project_uptime` (aplikasi yang berjalan tidak menjawab pemeriksaan uptime, lalu menjawab lagi; lihat [Uptime](#uptime)). `GET` dan `PATCH /notification-preferences` ikut punya `workspace` dan `project_uptime`, default `true`.
 
 Kategori `workspace` dikirim untuk:
 
@@ -1572,10 +1758,12 @@ Preferensi ada di respons `GET` dan `PATCH /api/v1/app/notification-preferences`
     "project_issue": true,
     "account_security": true,
     "workspace": true,
+    "project_uptime": true,
     "email": {
       "deployment_success": false,
       "deployment_failure": true,
-      "project_issue": true
+      "project_issue": true,
+      "project_uptime": true
     }
   }
 }
@@ -1584,12 +1772,13 @@ Preferensi ada di respons `GET` dan `PATCH /api/v1/app/notification-preferences`
 | Field | Tipe | Default | Isi |
 | --- | --- | --- | --- |
 | `email.deployment_failure` | boolean, selalu ada | `true` | Deployment gagal. |
-| `email.project_issue` | boolean, selalu ada | `true` | Aplikasi yang sedang berjalan berhenti sendiri (crash), dan push yang tidak di-deploy auto-deploy (batas workspace, build per jam, akses repository, proyek ditangguhkan, dan sebab lain di `project.auto_deploy_skipped`). |
+| `email.project_issue` | boolean, selalu ada | `true` | Aplikasi yang sedang berjalan berhenti sendiri (crash), push yang tidak di-deploy auto-deploy (batas workspace, build per jam, akses repository, proyek ditangguhkan, dan sebab lain di `project.auto_deploy_skipped`), dan custom domain yang bermasalah (lihat [Custom domain](CUSTOM_DOMAINS.md#notifikasi)). |
+| `email.project_uptime` | boolean, selalu ada | `true` | Aplikasi yang sedang berjalan tidak menjawab pemeriksaan uptime (`app_unreachable`), dan jawabannya lagi (`app_recovered`), hanya bila email tidak menjawabnya terkirim. |
 | `email.deployment_success` | boolean, selalu ada | `false` | Deployment berhasil. Mati secara default karena hanya kabar baik yang cukup dilihat di lonceng. |
 
 `account_security` dan `workspace` tidak punya preferensi email dan tidak muncul di `email`. Email yang penting untuk keduanya sudah dikirim tanpa melihat preferensi (ganti email ke alamat lama, undangan ke alamat yang diundang). Nilai `null` di database berarti default di atas.
 
-`PATCH` menerima flat boolean untuk lonceng dan `email` untuk email, boleh sebagian, boleh keduanya dalam satu request, misalnya `{ "email": { "deployment_success": true } }`. Respons selalu berisi semua field. `email` harus objek; kunci selain tiga di atas (misalnya `email.workspace`) dan nilai yang bukan boolean dijawab `422` dengan error di `email` atau `email.<kategori>`, tanpa mengubah apa pun.
+`PATCH` menerima flat boolean untuk lonceng dan `email` untuk email, boleh sebagian, boleh keduanya dalam satu request, misalnya `{ "email": { "deployment_success": true } }`. Respons selalu berisi semua field. `email` harus objek; kunci selain empat di atas (misalnya `email.workspace`) dan nilai yang bukan boolean dijawab `422` dengan error di `email` atau `email.<kategori>`, tanpa mengubah apa pun.
 
 Siapa yang dikirimi email:
 
@@ -1598,12 +1787,14 @@ Siapa yang dikirimi email:
 - push dilewati: akun yang dipakai push untuk deploy (pembuat proyek selama masih bisa deploy, atau owner tertua), dan semua owner.
 - worker berhenti sendiri (`worker_crashed`, ADR-022): orang yang meminta deployment yang sedang berjalan, dengan syarat yang sama, dan semua owner;
 - jadwal mulai gagal (`schedule_failing`) atau dijeda setelah gagal berturut-turut (`schedule_paused`): semua owner. Ketiganya berkategori `project_issue`, dan pulihnya worker atau jadwal hanya diberitahukan di lonceng.
+- custom domain akan dinonaktifkan, dinonaktifkan, aktif lagi, atau dilepas ke proyek lain (`custom_domain_*`, ADR-024): semua owner, dan orang yang menambahkan domain selama ia masih owner atau member, juga berkategori `project_issue` (lihat [Custom domain](CUSTOM_DOMAINS.md#notifikasi)).
+- aplikasi tidak menjawab (`app_unreachable`) dan menjawab lagi (`app_recovered`), kategori `project_uptime`: orang yang meminta deployment yang sedang berjalan, dengan syarat yang sama, dan semua owner. Email tidak menjawab tidak dikirim bila email crash deployment itu sudah terkirim (`crash_notified_at`), dan email menjawab lagi hanya dikirim bila email tidak menjawab insiden itu terkirim ke sedikitnya satu penerima.
 
 Viewer tidak pernah dikirimi email. Di workspace pribadi semuanya berarti pemiliknya. Penerima dengan email kategori itu mati, atau alamat yang belum terverifikasi, dilewati. Tidak ada email sama sekali bila `sakala.email_delivery_enabled` mati. Penerima lonceng tidak berubah: kabar deployment ke peminta (atau semua owner dan member bila ia sudah tidak bisa mengelola proyek), crash dan push dilewati ke semua owner dan member.
 
 Email tetap dikirim walaupun peminta sedang membuka halaman deployment itu. API tidak tahu siapa yang sedang menonton, deployment bisa gagal beberapa menit setelah tab ditutup, dan penggabungan di bawah sudah membatasi jumlahnya.
 
-Penggabungan: untuk setiap penerima, project, dan jenis kabar (`deployment_failed`, `deployment_succeeded`, `app_crashed`, `auto_deploy_skipped`), email dikirim paling banyak sekali dalam `SAKALA_NOTIFICATION_EMAIL_COALESCE_MINUTES` menit (default 30). Kabar di dalam jendela itu tidak diemail, tetapi dihitung, dan email berikutnya setelah jendela lewat menyebut jumlahnya ("Ada 2 kegagalan lagi di proyek ini sejak email terakhir."). Jenisnya dipisah supaya push yang dilewati tidak menahan email crash. Lonceng tetap mendapat setiap kabar. Kalau tidak ada kabar lagi setelah jendela lewat, jumlah yang ditahan tidak dikirim tersendiri.
+Penggabungan: untuk setiap penerima, project, dan jenis kabar (`deployment_failed`, `deployment_succeeded`, `app_crashed`, `auto_deploy_skipped`, `app_unreachable`, `app_recovered`, dan seterusnya), email dikirim paling banyak sekali dalam `SAKALA_NOTIFICATION_EMAIL_COALESCE_MINUTES` menit (default 30). Kabar di dalam jendela itu tidak diemail, tetapi dihitung, dan email berikutnya setelah jendela lewat menyebut jumlahnya ("Ada 2 kegagalan lagi di proyek ini sejak email terakhir."). Jenisnya dipisah supaya push yang dilewati tidak menahan email crash. Lonceng tetap mendapat setiap kabar. Kalau tidak ada kabar lagi setelah jendela lewat, jumlah yang ditahan tidak dikirim tersendiri.
 
 Email dikirim lewat queue setelah transaksi commit. Isinya nama proyek, nomor deployment, tahap yang gagal, ringkasan dan saran dari classifier kegagalan (`failure.summary`, `failure.recovery_hint`), atau alasan push dilewati. Log dan `failure.detail` tidak pernah masuk email. Tombolnya membuka halaman deployment di Console (`/projects/{id}/deployments/{deploymentId}`), atau halaman proyek untuk push yang dilewati.
 
@@ -1774,7 +1965,7 @@ Hasil overview disimpan di cache 60 detik, dan `generated_at` menunjukkan kapan 
 
 `AdminAgentResource` menambah `agent_version` (dari heartbeat terakhir), `hostname`, `runtime_network` (nama network Docker di node, bukan alamat IP), `capabilities`, `registered_at`, `active_workload_count` (project yang deployment aktifnya ada di node ini, termasuk yang `sleeping` karena container-nya tetap disimpan di node), dan `open_commands_count` (`Pending`, `Claimed`, `Running`). Node yang belum pernah heartbeat punya `last_seen_at: null`; `never_seen=1` menampilkannya. Token dan hash-nya tidak pernah ada di response.
 
-Node juga punya `region`, `region_override`, `reported_region`, `edge_address`, `edge_address_override`, `reported_edge_address`, dan `capacity` (`memory_total_bytes`, `memory_available_bytes`, `active_workloads`, `maximum_active_workloads`, `free_workload_slots`, masing-masing `null` bila node tidak melaporkannya). Nilai efektif adalah override admin bila ada, selain itu laporan heartbeat. Override diatur dengan `php artisan agent:node-region {node} {region}` dan `agent:node-edge-address {node} {host:port}` (`--clear` untuk kembali ke laporan node, `--reason` dicatat di audit `agent_node.region_changed` atau `agent_node.edge_address_changed`). `GET /api/agent/v1/agents` dan detailnya juga menyertakan `region` dan `edge_address` efektif.
+Node juga punya `region`, `region_override`, `reported_region`, `edge_address`, `edge_address_override`, `reported_edge_address`, dan `capacity` (`memory_total_bytes`, `memory_available_bytes`, `active_workloads`, `maximum_active_workloads`, `free_workload_slots`, `cpu_total`, `cpu_load_1m`, `disk_total_bytes`, `disk_available_bytes`, `disk_minimum_free_bytes`, dan `reported_at`, masing-masing `null` bila node tidak melaporkannya; `null` tidak pernah berarti nol atau tanpa batas). Semua angka `capacity` dibaca dari heartbeat terakhir yang tersimpan di `metadata` node (`metadata.resources`, `metadata.workloads`, `metadata.disk_pressure.minimum_workspace_free_bytes`), jadi daftar node tidak menambah query per node. `reported_at` sama dengan `last_seen_at`: node yang offline tetap menampilkan laporan terakhirnya, dan Console wajib menandainya sebagai data lama. `cpu_load_1m` adalah load average satu menit host (proses yang siap jalan), sehingga nilai di atas `cpu_total` berarti ada pekerjaan yang menunggu CPU. `disk_*` adalah filesystem tempat workspace agent; di bawah `disk_minimum_free_bytes` (`SAKALA_MIN_WORKSPACE_FREE_MB` agent) agent menolak checkout dan build. `active_workloads` menghitung setiap container berjalan (replika dan worker), sedangkan `active_workload_count` menghitung project yang deployment aktifnya ada di node itu. Nilai efektif adalah override admin bila ada, selain itu laporan heartbeat. Override diatur dengan `php artisan agent:node-region {node} {region}` dan `agent:node-edge-address {node} {host:port}` (`--clear` untuk kembali ke laporan node, `--reason` dicatat di audit `agent_node.region_changed` atau `agent_node.edge_address_changed`). `GET /api/agent/v1/agents` dan detailnya juga menyertakan `region` dan `edge_address` efektif.
 
 `POST agents` memakai action yang sama dengan `artisan agent:provision`, yang dipanggil `provision-agent.sh` di repository deployment. Token hanya ada di response pembuatan atau rotate (`Cache-Control: no-store`); API hanya menyimpan HMAC-nya, jadi token yang hilang diganti dengan rotate. Command `DeployProject` melaporkan output sebagai log deployment, dibaca lewat `deployments/{deployment}/logs`; report command lain ada di detail command. Log proses `sakala-agent` sendiri tidak dikirim ke API dan tidak disimpan, jadi tidak ada endpoint untuknya. Restart agent juga tidak punya command; yang ada drain, resume, dan cleanup di `/api/agent/v1/agents/{agent}`.
 

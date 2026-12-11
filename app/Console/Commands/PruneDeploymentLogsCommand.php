@@ -53,14 +53,20 @@ final class PruneDeploymentLogsCommand extends Command
 
         $this->info("{$modeLabel}Prune completed for deployments older than {$result->retentionDays} days (cutoff: {$result->cutoffDate->toIso8601String()}).");
 
-        $this->table(
-            ['Metric', 'Count'],
-            [
-                ['Affected Deployments', (string) $result->affectedDeploymentsCount],
-                ['Deployment Logs '.($result->isDryRun ? 'Eligible' : 'Pruned'), (string) $result->prunedLogsCount],
-                ['Deployment Events '.($result->isDryRun ? 'Eligible' : 'Pruned'), (string) $result->prunedEventsCount],
-            ]
-        );
+        $verb = $result->isDryRun ? 'Eligible' : 'Pruned';
+        $rows = [
+            ['Affected Deployments', (string) $result->affectedDeploymentsCount],
+            ['Deployment Logs '.$verb, (string) $result->prunedLogsCount],
+            ['Deployment Events '.$verb, (string) $result->prunedEventsCount],
+        ];
+
+        // Only with runtime log search on, so the output is unchanged while it is off.
+        if ($result->runtimeRolling) {
+            $rows[] = ['Runtime Logs '.$verb, (string) $result->prunedRuntimeLogsCount];
+            $rows[] = ['Runtime Usage Days '.$verb, (string) $result->prunedRuntimeUsageDaysCount];
+        }
+
+        $this->table(['Metric', 'Count'], $rows);
 
         return self::SUCCESS;
     }

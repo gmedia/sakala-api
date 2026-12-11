@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Notifications\Project;
 
 use App\Data\Notification\ProjectAlertMailData;
+use App\Data\Notification\UptimeAlertMailData;
 use App\Enums\ProjectAlert;
 use App\Notifications\Messages\SakalaMailMessage;
 use App\Services\Auth\ConsoleAuthenticationRedirect;
 use App\Services\Notification\NotificationUnsubscribeLinks;
 use App\Services\Schedule\SchedulePolicy;
+use App\Services\Uptime\UptimePolicy;
+use Carbon\CarbonInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Notifications\Notification;
@@ -23,6 +26,12 @@ use LogicException;
 final class ProjectAlertMailNotification extends Notification implements ShouldQueueAfterCommit
 {
     use Queueable;
+
+    /** Units in the "down for" duration of the recovery email, for example "1 jam 5 menit". */
+    private const DURATION_PARTS = 2;
+
+    /** The language of that duration, like the rest of the mail. */
+    private const DURATION_LOCALE = 'id';
 
     /** @param  int  $heldBack  Alerts of the same kind on the project that were not emailed since the last email. */
     public function __construct(
@@ -60,6 +69,8 @@ final class ProjectAlertMailNotification extends Notification implements ShouldQ
             ProjectAlert::CustomDomainDisabled => $this->customDomainDisabled(),
             ProjectAlert::CustomDomainReactivated => $this->customDomainReactivated(),
             ProjectAlert::CustomDomainReleased => $this->customDomainReleased(),
+            ProjectAlert::AppUnreachable => $this->appUnreachable(),
+            ProjectAlert::AppRecovered => $this->appRecovered(),
         };
 
         return $message
@@ -270,6 +281,53 @@ final class ProjectAlertMailNotification extends Notification implements ShouldQ
             ->line("{$domain} sudah dinonaktifkan di proyek {$name}. Sekarang proyek lain membuktikan kepemilikan domain ini lewat record TXT-nya, jadi domain itu aktif di sana dan tidak bisa aktif lagi di proyek {$name}.")
             ->line('Kalau domain ini masih milikmu, periksa siapa yang bisa mengubah DNS-nya. Hapus domain ini dari daftar domain proyekmu.')
             ->action('Buka proyek', $this->console()->project($this->data->projectId));
+    }
+
+    private function appUnreachable(): SakalaMailMessage
+    {
+        $name = $this->data->projectName;
+        $uptime = $this->uptime();
+        $since = SakalaMailMessage::wibClock($uptime->since);
+        $message = (new SakalaMailMessage)
+            ->subject("Aplikasi {$name} di Sakala tidak menjawab")
+            ->preheader("Pemeriksaan Sakala gagal {$uptime->failures} kali berturut-turut sejak {$since}.")
+            ->headline("Aplikasi {$name} tidak menjawab")
+            ->line("Sakala membuka halaman utama aplikasimu (GET /) dari dalam server setiap menit. Sejak {$since}, {$uptime->failures} pemeriksaan berturut-turut gagal: {$uptime->reason->sentence($uptime->statusCode)}.")
+            ->line('Pengunjung kemungkinan melihat halaman error. Buka log runtime untuk melihat pesan terakhir aplikasimu, lalu restart atau deploy ulang. Sakala memberi tahu lagi saat aplikasinya menjawab.');
+
+        $this->heldBackLine($message, "Aplikasi ini berhenti menjawab {$this->heldBack} kali lagi sejak email terakhir.");
+
+        // The log search exists only while runtime log search is on.
+        return UptimePolicy::runtimeLogSearchEnabled()
+            ? $message->action('Lihat log', $this->console()->projectLogs(
+                $this->data->projectId,
+                $uptime->since->subMinutes(UptimePolicy::LOG_LINK_LEAD_MINUTES),
+            ))
+            : $message->action('Buka proyek', $this->console()->project($this->data->projectId));
+    }
+
+    private function appRecovered(): SakalaMailMessage
+    {
+        $name = $this->data->projectName;
+        $uptime = $this->uptime();
+        $recoveredAt = $uptime->recoveredAt ?? $uptime->since;
+        $duration = $uptime->since->diffForHumans($recoveredAt, [
+            'syntax' => CarbonInterface::DIFF_ABSOLUTE,
+            'parts' => self::DURATION_PARTS,
+            'locale' => self::DURATION_LOCALE,
+        ]);
+
+        return (new SakalaMailMessage)
+            ->subject("Aplikasi {$name} di Sakala menjawab lagi")
+            ->preheader("Tidak menjawab selama sekitar {$duration}.")
+            ->headline("Aplikasi {$name} menjawab lagi")
+            ->line('Aplikasi '.$name.' menjawab lagi pukul '.SakalaMailMessage::wibClock($recoveredAt).', setelah tidak menjawab sejak '.SakalaMailMessage::wibClock($uptime->since)." (sekitar {$duration}). Tidak ada yang perlu kamu lakukan.")
+            ->action('Buka proyek', $this->console()->project($this->data->projectId));
+    }
+
+    private function uptime(): UptimeAlertMailData
+    {
+        return $this->data->uptime ?? throw new LogicException('An uptime alert carries its incident.');
     }
 
     private function heldBackLine(SakalaMailMessage $message, string $sentence): void

@@ -14,6 +14,8 @@ use App\Enums\DeploymentStatus;
 use App\Exceptions\Bucket\BucketEndpointUnavailableException;
 use App\Exceptions\Bucket\BucketKeyRotatingException;
 use App\Exceptions\Bucket\BucketNotReadyException;
+use App\Exceptions\Classroom\ClassroomBuildLimitException;
+use App\Exceptions\Classroom\ClassroomContainerLimitException;
 use App\Exceptions\Database\DatabaseEndpointUnavailableException;
 use App\Exceptions\Database\DatabaseNotReadyException;
 use App\Exceptions\GitHub\GithubRateLimitedException;
@@ -46,9 +48,15 @@ final class DeploymentController extends Controller
     /**
      * Store a newly created resource in storage.
      *
+     * Deploys the branch head, or with `commit_sha` that commit once GitHub confirms it is in the branch's history
+     * (422 on `commit_sha` when it is unknown or not on the branch). The live or kept previous image of that commit
+     * is reused when nothing that affects the build changed, unless `force_build` is true.
+     *
      * @throws GithubUnavailableException
      * @throws GithubRateLimitedException
      * @throws BuildRateLimitExceededException
+     * @throws ClassroomContainerLimitException
+     * @throws ClassroomBuildLimitException
      * @throws DatabaseEndpointUnavailableException
      * @throws DatabaseNotReadyException
      * @throws BucketEndpointUnavailableException
@@ -95,6 +103,8 @@ final class DeploymentController extends Controller
      * @throws GithubUnavailableException
      * @throws GithubRateLimitedException
      * @throws BuildRateLimitExceededException
+     * @throws ClassroomContainerLimitException
+     * @throws ClassroomBuildLimitException
      * @throws DatabaseEndpointUnavailableException
      * @throws DatabaseNotReadyException
      * @throws BucketEndpointUnavailableException

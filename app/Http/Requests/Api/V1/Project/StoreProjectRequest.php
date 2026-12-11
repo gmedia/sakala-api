@@ -9,6 +9,7 @@ use App\Enums\GithubRepositorySource;
 use App\Http\Requests\Concerns\ValidatesBuildConfiguration;
 use App\Models\Project;
 use App\Models\Workspace;
+use App\Rules\GitBranchName;
 use App\Rules\GithubRepositoryUrl;
 use App\Support\GitHub\RepositoryParser;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -97,7 +98,7 @@ final class StoreProjectRequest extends FormRequest
             'repository.url' => ['bail', 'required_if:repository.type,public_url', 'prohibited_unless:repository.type,public_url', 'string', 'max:255', new GithubRepositoryUrl],
             'repository.installation_id' => ['required_if:repository.type,github_installation', 'prohibited_unless:repository.type,github_installation', 'uuid'],
             'repository.repository_id' => ['required_if:repository.type,github_installation', 'prohibited_unless:repository.type,github_installation', 'integer', 'min:1'],
-            'branch' => ['required', 'string', 'max:255'],
+            'branch' => ['required', 'string', 'max:255', new GitBranchName],
             // Optional: without it the project goes to the caller's personal workspace.
             'workspace_id' => ['sometimes', 'nullable', 'uuid', Rule::exists('workspaces', 'id')],
             ...$this->buildConfigurationRules(),

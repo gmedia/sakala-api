@@ -5,9 +5,11 @@ declare(strict_types=1);
 use App\Actions\Auth\DeleteAccountAction;
 use App\Actions\Edge\GetEdgeRouteTableAction;
 use App\Data\Notification\ProjectAlertMailData;
+use App\Data\Notification\UptimeAlertMailData;
 use App\Enums\DeploymentStatus;
 use App\Enums\NotificationCategory;
 use App\Enums\ProjectAlert;
+use App\Enums\UptimeFailureReason;
 use App\Enums\UserRole;
 use App\Models\Classroom;
 use App\Models\ClassroomEnrollment;
@@ -394,6 +396,75 @@ test('a failed deployment reaches its requester with the stage, the reason, the 
     expectWellFormedMail($email, $deploymentUrl, [(string) $owner->password], [$oneClick, $confirm, $settings]);
 });
 
+/** Emails an uptime alert of $project to its owner and returns the one email. */
+function sendUptimeMail(Project $project, ProjectAlert $alert, ?CarbonImmutable $recoveredAt = null): Email
+{
+    app(UserNotifier::class)->emailProject($project, new ProjectAlertMailData(
+        alert: $alert,
+        projectId: $project->id,
+        projectName: $project->name,
+        deploymentId: '019a0000-0000-7000-8000-0000000000bb',
+        deploymentSequence: 7,
+        uptime: new UptimeAlertMailData(
+            since: CarbonImmutable::parse('2026-12-05 07:02:00', 'UTC'),
+            failures: 3,
+            reason: UptimeFailureReason::Http5xx,
+            statusCode: 502,
+            recoveredAt: $recoveredAt,
+        ),
+    ), $project->user);
+
+    return onlyMailTo((string) $project->user?->email);
+}
+
+test('an app that stops answering reaches its owner with when, how often, why, and the runtime log', function (bool $logSearch): void {
+    config(['sakala.runtime_log_search.enabled' => $logSearch]);
+    $owner = User::factory()->create(['email' => 'rani@example.test']);
+    $project = Project::factory()->for($owner)->create(['name' => 'toko-kopi-web']);
+
+    $email = sendUptimeMail($project, ProjectAlert::AppUnreachable);
+    $text = (string) $email->getTextBody();
+    $link = $logSearch
+        ? MAIL_CONSOLE."/projects/{$project->id}/logs?since=2026-12-05T06%3A57%3A00Z"
+        : MAIL_CONSOLE."/projects/{$project->id}";
+    $links = app(NotificationUnsubscribeLinks::class);
+    $oneClick = $links->oneClick($owner->id, NotificationCategory::ProjectUptime);
+
+    expect($email->getSubject())->toBe('Aplikasi toko-kopi-web di Sakala tidak menjawab')
+        ->and((string) $email->getHtmlBody())->toContain('Pemeriksaan Sakala gagal 3 kali berturut-turut sejak 14.02 WIB.')
+        ->and($text)->toContain('Aplikasi toko-kopi-web tidak menjawab')
+        ->and($text)->toContain('Sakala membuka halaman utama aplikasimu (GET /) dari dalam server setiap menit. Sejak 14.02 WIB, 3 pemeriksaan berturut-turut gagal: aplikasi menjawab dengan error 502.')
+        ->and($text)->toContain('Pengunjung kemungkinan melihat halaman error. Buka log runtime untuk melihat pesan terakhir aplikasimu, lalu restart atau deploy ulang. Sakala memberi tahu lagi saat aplikasinya menjawab.')
+        ->and($text)->toContain(($logSearch ? 'Lihat log' : 'Buka proyek').': '.$link)
+        ->and($text)->toContain('Berhenti menerima email aplikasi tidak menjawab: ')
+        ->and(primaryLink($email))->toBe($link);
+
+    expectWellFormedMail($email, $link, [(string) $owner->password], [$oneClick, $links->confirmPage($oneClick), MAIL_CONSOLE.'/settings?tab=notifications']);
+})->with(['with log search' => true, 'without log search' => false]);
+
+test('each reason of a failed check reads as the design wrote it', function (UptimeFailureReason $reason, ?int $status, string $sentence): void {
+    expect($reason->sentence($status))->toBe($sentence);
+})->with([
+    [UptimeFailureReason::Http5xx, 503, 'aplikasi menjawab dengan error 503'],
+    [UptimeFailureReason::NoConnection, null, 'aplikasi tidak menerima koneksi'],
+    [UptimeFailureReason::Timeout, null, 'aplikasi tidak menjawab dalam 5 detik'],
+    [UptimeFailureReason::Unresolved, null, 'container aplikasi tidak ditemukan'],
+]);
+
+test('an app that answers again reaches its owner with when and for how long it did not', function (): void {
+    $owner = User::factory()->create(['email' => 'rani@example.test']);
+    $project = Project::factory()->for($owner)->create(['name' => 'toko-kopi-web']);
+
+    $email = sendUptimeMail($project, ProjectAlert::AppRecovered, CarbonImmutable::parse('2026-12-05 08:05:00', 'UTC'));
+    $text = (string) $email->getTextBody();
+    $link = MAIL_CONSOLE."/projects/{$project->id}";
+
+    expect($email->getSubject())->toBe('Aplikasi toko-kopi-web di Sakala menjawab lagi')
+        ->and((string) $email->getHtmlBody())->toContain('Tidak menjawab selama sekitar 1 jam 3 menit.')
+        ->and($text)->toContain('Aplikasi toko-kopi-web menjawab lagi pukul 15.05 WIB, setelah tidak menjawab sejak 14.02 WIB (sekitar 1 jam 3 menit). Tidak ada yang perlu kamu lakukan.')
+        ->and(primaryLink($email))->toBe($link);
+});
+
 test('an unhealthy Edge reaches every admin with why, what still works, and what to check, then its recovery', function (): void {
     $this->travelTo('2026-11-18 07:30:00');
     config(['sakala.edge.routes_cache_seconds' => 0, 'sakala.edge.stale_after_seconds' => 300]);
@@ -472,23 +543,23 @@ test('deleting the account confirms it to the old address, with nothing to click
 });
 
 test('a legal change reaches every verified account once, with the date, the changes, and the page', function (): void {
-    // The announcement day of privasi-v3, with the shipped configuration.
-    $this->travelTo(CarbonImmutable::parse('2026-11-30 10:00:00', 'Asia/Jakarta'));
+    // The proposed announcement day of privasi-v4, with the shipped configuration.
+    $this->travelTo(CarbonImmutable::parse('2026-12-07 10:00:00', 'Asia/Jakarta'));
     $user = User::factory()->create(['email' => 'rani@example.test', 'name' => 'Rani Lestari']);
 
-    $this->artisan('legal:announce-change', ['version' => 'privasi-v3', '--interval' => 0])->assertSuccessful();
+    $this->artisan('legal:announce-change', ['version' => 'privasi-v4', '--interval' => 0])->assertSuccessful();
 
     $email = onlyMailTo('rani@example.test');
     $html = (string) $email->getHtmlBody();
     $text = (string) $email->getTextBody();
 
-    expect($email->getSubject())->toBe('Pemberitahuan Privasi Sakala berubah mulai 7 Desember 2026')
+    expect($email->getSubject())->toBe('Pemberitahuan Privasi Sakala berubah mulai 14 Desember 2026')
         ->and(primaryLink($email))->toBe(MAIL_SITE.'/privasi')
         ->and($text)->toContain('Halo Rani Lestari,')
-        ->and($text)->toContain('Versi baru, privasi-v3, berlaku mulai 7 Desember 2026. Sampai tanggal itu, yang berlaku masih privasi-v2.')
-        ->and($text)->toContain('- Secret key bucket hanya bisa dibuka pemilik workspace dan admin Sakala')
+        ->and($text)->toContain('Versi baru, privasi-v4, berlaku mulai 14 Desember 2026. Sampai tanggal itu, yang berlaku masih privasi-v3.')
+        ->and($text)->toContain('- Ada bagian baru tentang custom domain. Untuk menerbitkan sertifikat TLS')
         ->and($text)->toContain('tidak meminta persetujuanmu')
-        ->and(substr_count($html, '<li'))->toBe(4);
+        ->and(substr_count($html, '<li'))->toBe(7);
 
     expectAddressLink($email, (string) config('sakala.contact.privacy_email'));
 
@@ -496,7 +567,7 @@ test('a legal change reaches every verified account once, with the date, the cha
     // gets no single link to count.
     expectWellFormedMail($email, null, [(string) $user->password]);
 
-    $this->artisan('legal:announce-change', ['version' => 'privasi-v3', '--interval' => 0])->assertSuccessful();
+    $this->artisan('legal:announce-change', ['version' => 'privasi-v4', '--interval' => 0])->assertSuccessful();
 
     expect(deliveredMail())->toHaveCount(1);
 });
@@ -527,9 +598,10 @@ const MAIL_NAMES = [
     'email-change-applied', 'workspace-invitation', 'workspace-invitation-owner', 'project-suspended', 'edge-unhealthy', 'edge-recovered',
     'project-deployment-failed', 'project-deployment-failed-repeated', 'project-deployment-succeeded',
     'project-app-crashed', 'project-auto-deploy-skipped', 'project-worker-crashed', 'project-schedule-failing', 'project-schedule-paused',
+    'project-app-unreachable', 'project-app-unreachable-repeated', 'project-app-recovered',
     'account-deleted', 'campus-verification-code', 'campus-email-in-use', 'campus-verification-reminder', 'campus-verification-grace',
     'campus-verification-released', 'campus-verification-expired', 'campus-verification-revoked', 'legal-document-changed',
-    'classroom-invitation',
+    'classroom-invitation', 'classroom-ending-soon', 'classroom-ended', 'classroom-purge-soon', 'classroom-participant-removed',
 ];
 
 dataset('catalog', MAIL_NAMES);

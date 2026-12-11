@@ -10,6 +10,7 @@ use App\Data\Agent\DeploymentLogReportItemData;
 use App\Data\Agent\ReportDeploymentLogData;
 use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
+use App\Enums\LogStream;
 use App\Events\Deployment\DeploymentLogCreated;
 use App\Exceptions\Agent\CommandConflictException;
 use App\Exceptions\Agent\ReportIdempotencyConflictException;
@@ -21,6 +22,8 @@ use App\Services\Agent\AgentCommandProgressService;
 use App\Services\Agent\AgentCommandReportRecorder;
 use App\Services\Agent\AgentReportBoundsService;
 use App\Services\Agent\AgentReportIdempotencyService;
+use App\Services\Deployment\RuntimeLogBudget;
+use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Security\ProjectSecretValues;
 use App\Services\Security\SecretRedactionService;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +39,8 @@ final class ReportDeploymentLogAction
         private readonly AllocateDeploymentRealtimeSequenceAction $allocateRealtimeSequence,
         private readonly AgentCommandProgressService $progress,
         private readonly AgentCommandReportRecorder $commandReports,
+        private readonly RuntimeLogBudget $runtimeBudget,
+        private readonly RuntimeLogPolicy $runtimePolicy,
     ) {}
 
     public function handle(
@@ -72,6 +77,9 @@ final class ReportDeploymentLogAction
 
             $prepared = [];
             $keys = [];
+            // With runtime log search on, runtime lines have the project's
+            // daily budget instead of the command's (RuntimeLogBudget).
+            $dailyRuntimeBudget = RuntimeLogPolicy::enabled();
 
             foreach ($data->items as $index => $item) {
                 $rawPayload = $this->rawPayload($item);
@@ -82,6 +90,7 @@ final class ReportDeploymentLogAction
                     'raw' => $rawPayload,
                     'stored' => $this->storedPayload($rawPayload, $knownSecrets),
                     'key' => $key,
+                    'runtime' => RuntimeLogPolicy::isRuntimeLine($command, $item->process, $item->message),
                 ];
 
                 if ($key !== null) {
@@ -104,6 +113,8 @@ final class ReportDeploymentLogAction
             $newBytes = 0;
             /** @var array<string, int> $newProcessBytes */
             $newProcessBytes = [];
+            /** @var list<int> $runtimeSizes */
+            $runtimeSizes = [];
 
             foreach ($prepared as $report) {
                 /** @var DeploymentLogReportItemData $item */
@@ -114,6 +125,7 @@ final class ReportDeploymentLogAction
                 $storedPayload = $report['stored'];
                 /** @var string|null $key */
                 $key = $report['key'];
+                $runtime = $report['runtime'] === true;
                 $payloadHash = $key === null ? null : $this->idempotency->payloadHash($rawPayload);
                 $duplicate = $key === null ? null : ($existing[$key] ?? null);
 
@@ -128,7 +140,13 @@ final class ReportDeploymentLogAction
                     continue;
                 }
 
-                $newReports[] = [$item, $storedPayload, $key, $payloadHash];
+                $newReports[] = [$item, $storedPayload, $key, $payloadHash, $runtime];
+
+                if ($runtime && $dailyRuntimeBudget) {
+                    $runtimeSizes[] = strlen($item->message);
+
+                    continue;
+                }
 
                 // Each worker's lines (and a job's) have their own budget
                 // (ADR-022); the deployment's own lines keep the command's.
@@ -166,32 +184,57 @@ final class ReportDeploymentLogAction
 
             $this->progress->markRunning($command);
 
+            $admission = $runtimeSizes === []
+                ? null
+                : $this->runtimeBudget->admit($deployment->project_id, $runtimeSizes);
+            $runtimeIndex = 0;
+            $noticeDue = $admission !== null && $admission->noticeDue;
+
             $nextSequence = (int) $deployment->logs()->max('sequence') + 1;
 
-            foreach ($newReports as [$item, $payload, $key, $payloadHash]) {
+            foreach ($newReports as [$item, $payload, $key, $payloadHash, $runtime]) {
                 /** @var DeploymentLogReportItemData $item */
                 /** @var array<string, mixed> $payload */
                 /** @var string|null $key */
                 /** @var string|null $payloadHash */
-                $log = $deployment->logs()->create([
-                    'agent_command_id' => $command->id,
-                    'sequence' => $nextSequence,
+                /** @var bool $runtime */
+                if ($runtime && $admission !== null && ! $admission->admitted[$runtimeIndex++]) {
+                    // Over today's budget: acknowledged, not stored. The
+                    // first such line of the day leaves the notice instead.
+                    if ($noticeDue) {
+                        $this->storeLine($deployment, $command, $nextSequence++, [
+                            'stream' => LogStream::System,
+                            'message' => $this->runtimePolicy->capNotice(),
+                            'recorded_at' => now(),
+                            'runtime' => true,
+                        ]);
+                        $noticeDue = false;
+                    }
+
+                    continue;
+                }
+
+                $log = $this->storeLine($deployment, $command, $nextSequence, [
                     'stream' => $item->stream,
                     'process' => $item->process,
                     'message' => $payload['message'],
                     'recorded_at' => $item->recordedAt,
                     'idempotency_key' => $key,
                     'payload_hash' => $payloadHash,
+                    'runtime' => $runtime,
                 ]);
-
-                $realtimeSequence = $this->allocateRealtimeSequence->handle($deployment);
-                DeploymentLogCreated::dispatch($log, $realtimeSequence);
 
                 if ($key !== null) {
                     $existing[$key] = $log;
                 }
                 $sequences[] = $nextSequence;
                 $nextSequence++;
+            }
+
+            if ($sequences === []) {
+                // Every line was over the budget: acknowledge them at the
+                // current end of the log, which the agent only checks for order.
+                $sequences[] = $nextSequence - 1;
             }
 
             if ($newBytes > 0) {
@@ -208,6 +251,26 @@ final class ReportDeploymentLogAction
 
             return $this->acknowledgement($data->items, $duplicateCount, $sequences);
         });
+    }
+
+    /**
+     * Append one line to the deployment's log and announce it.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function storeLine(Deployment $deployment, AgentCommand $command, int $sequence, array $attributes): DeploymentLog
+    {
+        $log = $deployment->logs()->create([
+            ...$attributes,
+            'project_id' => $deployment->project_id,
+            'agent_command_id' => $command->id,
+            'sequence' => $sequence,
+        ]);
+
+        $realtimeSequence = $this->allocateRealtimeSequence->handle($deployment);
+        DeploymentLogCreated::dispatch($log, $realtimeSequence);
+
+        return $log;
     }
 
     /** @return array<string, mixed> */

@@ -42,11 +42,17 @@ final class DeleteValkeyAction
      * @throws ValkeyInUseException
      * @throws ValkeyBusyException
      */
-    public function handle(User $actor, ManagedValkey $valkey, ?string $reason = null): array
+    public function handle(User|string $actor, ManagedValkey $valkey, ?string $reason = null, ?string $expectedWorkspaceId = null): array
     {
-        return DB::transaction(function () use ($actor, $valkey, $reason): array {
+        return DB::transaction(function () use ($actor, $valkey, $reason, $expectedWorkspaceId): array {
             /** @var ManagedValkey $locked */
             $locked = ManagedValkey::query()->whereKey($valkey->id)->lockForUpdate()->firstOrFail();
+
+            // Emptying a workspace reads its resources without a lock; one a
+            // participant moved out of a class seat meanwhile (ADR-026) stays.
+            if ($expectedWorkspaceId !== null && $locked->workspace_id !== $expectedWorkspaceId) {
+                return ['valkey' => $locked, 'removed' => false];
+            }
 
             $projects = $locked->projects()->orderBy('name')->get();
 
@@ -81,7 +87,7 @@ final class DeleteValkeyAction
      *
      * @throws ValkeyBusyException
      */
-    private function cancelProvisioning(User $actor, ManagedValkey $valkey, ?string $reason): ManagedValkey
+    private function cancelProvisioning(User|string $actor, ManagedValkey $valkey, ?string $reason): ManagedValkey
     {
         $create = $valkey->openCommand(AgentCommandType::CreateValkey);
 

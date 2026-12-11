@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Support\Mail;
 
 use App\Data\Notification\ProjectAlertMailData;
+use App\Data\Notification\UptimeAlertMailData;
+use App\Enums\ClassroomNotice;
 use App\Enums\DeploymentStatus;
 use App\Enums\EdgeHealthReason;
 use App\Enums\ProjectAlert;
+use App\Enums\UptimeFailureReason;
 use App\Models\User;
 use App\Notifications\Account\AccountDeletedNotification;
 use App\Notifications\Auth\ConfirmEmailChangeNotification;
@@ -16,6 +19,7 @@ use App\Notifications\Auth\ExistingAccountRegistrationNotification;
 use App\Notifications\Auth\ResetPasswordNotification;
 use App\Notifications\Auth\VerifyEmailNotification;
 use App\Notifications\Classroom\ClassroomInvitationNotification;
+use App\Notifications\Classroom\ClassroomLifecycleNotification;
 use App\Notifications\Edge\EdgeRecoveredNotification;
 use App\Notifications\Edge\EdgeUnhealthyNotification;
 use App\Notifications\Institution\CampusEmailInUseNotification;
@@ -58,6 +62,7 @@ final class MailPreviewCatalog
         $newAddress = (new AnonymousNotifiable)->route('mail', 'rani.baru@example.test');
         $expiry = now()->addMinutes((int) config('auth.verification.expire', 60));
         $edgeUnhealthySince = CarbonImmutable::parse('2026-11-18 07:05:00', 'UTC');
+        $classEnd = CarbonImmutable::parse('2027-01-31 10:00:00', 'UTC');
         $campusAddress = (new AnonymousNotifiable)->route('mail', 'rani@mhs.kampus.ac.id');
         $campusUntil = CarbonImmutable::parse('2027-11-30 05:00:00', 'UTC');
         $projectId = '019a0000-0000-7000-8000-000000000003';
@@ -72,6 +77,20 @@ final class MailPreviewCatalog
             summary: 'Deployment gagal saat proses build aplikasi.',
             recoveryHint: 'Buka log deployment untuk melihat error-nya, perbaiki di repository (dependency, script build, atau Dockerfile), lalu commit dan deploy ulang.',
             previousVersionServing: true,
+        );
+        $unreachableSince = CarbonImmutable::parse('2026-12-05 07:02:00', 'UTC');
+        $unreachable = new ProjectAlertMailData(
+            alert: ProjectAlert::AppUnreachable,
+            projectId: $projectId,
+            projectName: 'toko-kopi-web',
+            deploymentId: $deploymentId,
+            deploymentSequence: 6,
+            uptime: new UptimeAlertMailData(
+                since: $unreachableSince,
+                failures: 3,
+                reason: UptimeFailureReason::Http5xx,
+                statusCode: 502,
+            ),
         );
 
         return [
@@ -238,6 +257,34 @@ final class MailPreviewCatalog
                 )),
                 'notifiable' => $user,
             ],
+            'project-app-unreachable' => [
+                'trigger' => 'Pemeriksaan uptime aplikasi yang berjalan gagal 3 kali berturut-turut',
+                'notification' => new ProjectAlertMailNotification($unreachable),
+                'notifiable' => $user,
+            ],
+            'project-app-unreachable-repeated' => [
+                'trigger' => 'Aplikasi tidak menjawab lagi setelah jendela penggabungan, dengan kejadian yang tidak dikirim di antaranya',
+                'notification' => new ProjectAlertMailNotification($unreachable, heldBack: 2),
+                'notifiable' => $user,
+            ],
+            'project-app-recovered' => [
+                'trigger' => 'Aplikasi yang dilaporkan tidak menjawab lewat email menjawab 2 pemeriksaan berturut-turut',
+                'notification' => new ProjectAlertMailNotification(new ProjectAlertMailData(
+                    alert: ProjectAlert::AppRecovered,
+                    projectId: $projectId,
+                    projectName: 'toko-kopi-web',
+                    deploymentId: $deploymentId,
+                    deploymentSequence: 6,
+                    uptime: new UptimeAlertMailData(
+                        since: $unreachableSince,
+                        failures: 3,
+                        reason: UptimeFailureReason::Http5xx,
+                        statusCode: 502,
+                        recoveredAt: $unreachableSince->addMinutes(17),
+                    ),
+                )),
+                'notifiable' => $user,
+            ],
             'account-deleted' => [
                 'trigger' => 'Pengguna menghapus akunnya',
                 'notification' => new AccountDeletedNotification,
@@ -281,8 +328,8 @@ final class MailPreviewCatalog
             'legal-document-changed' => [
                 'trigger' => 'Maintainer menjalankan legal:announce-change untuk versi dokumen hukum yang baru',
                 'notification' => new LegalDocumentChangedNotification(
-                    change: app(LegalChangeCatalog::class)->find('privasi-v3') ?? throw new LogicException('privasi-v3 has no summary.'),
-                    effectiveAt: CarbonImmutable::parse('2026-12-07 00:00:00', SakalaMailMessage::TIMEZONE),
+                    change: app(LegalChangeCatalog::class)->find('privasi-v4') ?? throw new LogicException('privasi-v4 has no summary.'),
+                    effectiveAt: CarbonImmutable::parse('2026-12-14 00:00:00', SakalaMailMessage::TIMEZONE),
                 ),
                 'notifiable' => $user,
             ],
@@ -296,6 +343,26 @@ final class MailPreviewCatalog
                     expiresAt: now()->addDays(ClassroomRules::INVITATION_TTL_DAYS),
                 ),
                 'notifiable' => $address,
+            ],
+            'classroom-ending-soon' => [
+                'trigger' => 'classrooms:sweep, 7 hari sebelum kelas selesai (ADR-026)',
+                'notification' => new ClassroomLifecycleNotification(ClassroomNotice::EndingSoon, '01938a6e-0000-7000-8000-000000000001', 'Pemrograman Web A', $classEnd->addDays(ClassroomRules::DEFAULT_ARCHIVE_DAYS), $classEnd),
+                'notifiable' => $user,
+            ],
+            'classroom-ended' => [
+                'trigger' => 'classrooms:sweep saat kelas selesai, atau pengajar mengakhiri kelas lebih awal (ADR-026)',
+                'notification' => new ClassroomLifecycleNotification(ClassroomNotice::Ended, '01938a6e-0000-7000-8000-000000000001', 'Pemrograman Web A', $classEnd->addDays(ClassroomRules::DEFAULT_ARCHIVE_DAYS)),
+                'notifiable' => $user,
+            ],
+            'classroom-purge-soon' => [
+                'trigger' => 'classrooms:sweep, 14 dan 3 hari sebelum ruang peserta dihapus (ADR-026)',
+                'notification' => new ClassroomLifecycleNotification(ClassroomNotice::PurgeSoon, '01938a6e-0000-7000-8000-000000000001', 'Pemrograman Web A', $classEnd->addDays(ClassroomRules::DEFAULT_ARCHIVE_DAYS)),
+                'notifiable' => $user,
+            ],
+            'classroom-participant-removed' => [
+                'trigger' => 'Pengajar mengeluarkan peserta dari kelas (ADR-026)',
+                'notification' => new ClassroomLifecycleNotification(ClassroomNotice::Removed, '01938a6e-0000-7000-8000-000000000001', 'Pemrograman Web A', $classEnd->subDays(ClassroomRules::DEFAULT_ARCHIVE_DAYS)->addDays(ClassroomRules::REMOVED_SEAT_RETENTION_DAYS)),
+                'notifiable' => $user,
             ],
         ];
     }

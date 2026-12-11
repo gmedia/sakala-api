@@ -17,6 +17,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Agent\AgentNodeSchedulerService;
+use App\Services\Learn\ClassSeatGate;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Valkey\ProjectValkeyAttacher;
 use App\Services\Valkey\ValkeyCommandService;
@@ -52,6 +53,7 @@ final class CreateValkeyAction
         private readonly ValkeyCommandService $commands,
         private readonly ValkeyQuotaPolicy $quotas,
         private readonly ProjectValkeyAttacher $attacher,
+        private readonly ClassSeatGate $classSeats,
     ) {}
 
     /**
@@ -73,6 +75,9 @@ final class CreateValkeyAction
         return DB::transaction(function () use ($actor, $workspace, $data, $project): ManagedValkey {
             /** @var Workspace $locked */
             $locked = Workspace::query()->whereKey($workspace->id)->lockForUpdate()->firstOrFail();
+
+            // A class seat whose class ended, or whose participant was removed, takes nothing new (ADR-026).
+            $this->classSeats->ensureOpen($locked);
 
             if ($project !== null) {
                 $this->attacher->ensureNoneAttached($this->attacher->attachmentOf($project));

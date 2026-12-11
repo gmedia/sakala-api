@@ -218,6 +218,50 @@ tidak ikut disimpan di `agent_nodes.metadata`, tetapi `detail_counts.metrics`
 tetap tersimpan. Hasilnya dibaca Console lewat
 [Metrik](API_CONVENTIONS.md#metrik).
 
+`metadata.workloads.probes` juga tambahan opsional di dalam revision 4, dikirim
+node ber-capability `workload-probes`: hasil satu putaran pemeriksaan uptime, satu
+item per deployment web yang dilayani node, hanya di heartbeat pertama setelah
+putaran itu. Agent membuka `GET /` aplikasi lewat container router dengan aturan
+yang sama seperti readiness deploy (status di bawah 500 berarti `up` bila salah
+satu replika menjawab begitu), User-Agent `sakala-uptime`, `Host: container:port`,
+timeout baca 5 detik. Putaran yang tidak meyakinkan tidak dikirim (`docker exec`
+gagal, tool atau router tidak ada, lock project dipegang, atau container mulai
+kurang dari 30 detik lalu). Batasnya 200 item, dan
+validasinya ketat, juga selama `SAKALA_UPTIME_ALERTS_ENABLED` mati. Berbeda dari
+daftar lain, daftar yang salah bentuk tidak membuat heartbeat ditolak: daftar itu
+(item dengan kunci lain, `deployment_id` ganda, integer yang dikirim sebagai string,
+lebih dari 200 item) beserta `detail_counts.probes`, juga `detail_counts.probes`
+yang salah, dibuang dari heartbeat itu saja dan dicatat `uptime.probes_dropped`
+dengan ID node dan jumlah error. Bagian heartbeat lainnya tetap diterima, supaya
+trafik, crash, dan metrik semua project di node itu tidak ikut hilang. Setiap item
+punya tepat kunci berikut:
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `project_id` | UUID, wajib | Project pemilik workload. Boleh muncul dua kali: selama container deployment lama masih berjalan (finalisasi tertunda), deployment lama dan baru project itu sama-sama diperiksa. Hanya item deployment aktif yang dihitung. |
+| `deployment_id` | UUID, wajib, unik dalam daftar | Deployment yang diperiksa. |
+| `checked_at` | RFC 3339, wajib | Kapan pemeriksaan selesai. |
+| `outcome` | `up` atau `down`, wajib | |
+| `status_code` | integer JSON 100 sampai 599 atau `null`, wajib ada | Status yang dijawab aplikasi; `null` bila tidak ada jawaban. |
+| `failure` | `http_5xx`, `no_connection`, `timeout`, `unresolved`, atau `null`, wajib ada | `null` tepat ketika `outcome` `up`. |
+| `duration_ms` | integer JSON ≥ 0, wajib | Lama pemeriksaan. |
+
+`metadata.detail_counts.probes` (integer ≥ 0, opsional) menyimpan jumlah sebelum
+dipotong. Daftar ini tidak pernah disimpan di `agent_nodes.metadata`. Selama
+`SAKALA_UPTIME_ALERTS_ENABLED` mati, daftar divalidasi lalu diabaikan. Saat
+menyala, API hanya menghitung pemeriksaan untuk deployment yang menjadi
+`active_deployment_id` project-nya dan berjalan di node pelapor (aturan yang sama
+dengan `traffic` dan `metrics`), hanya selama project `active`, `runtime_status`
+`running`, dan tidak ada deployment yang sedang berjalan; project lain menjadi
+`not_monitored` dan insiden terbukanya ditutup tanpa email. Pemeriksaan yang lebih
+tua dari `SAKALA_UPTIME_STALE_AFTER_SECONDS` dari jam API diabaikan (batas itu
+paling sedikit 300 detik, 2,5 kali interval agent terbesar, 120 detik), waktu di
+depan jam API dibaca sebagai sekarang, dan pemeriksaan yang tidak lebih baru dari
+yang sudah dihitung dilewati. Putaran dengan sedikitnya 4 item yang separuhnya
+atau lebih `down` dianggap masalah node atau router, bukan aplikasi: seluruh
+putaran diabaikan dan API mencatat `uptime.platform_guard`. Aturan naik dan
+turunnya status ada di [Uptime](API_CONVENTIONS.md#uptime).
+
 `metadata.runtime` juga tambahan opsional di dalam revision 4, untuk Sakala Edge
 dan region (ADR-019). Kedua kuncinya opsional dan boleh `null`; nilai yang tidak
 sesuai menolak seluruh heartbeat `422`, seperti daftar di atas:
@@ -597,6 +641,16 @@ Payload mengikuti `DeployProjectPayload` protocol v4:
   `release_command`, `root_directory`, dan `container_port` yang tercatat di
   deployment tujuan, bukan nilai project saat ini. Lihat
   [Image rollback](#image-rollback).
+- `log_bounds.runtime_max_bytes_per_day` adalah field opsional tambahan (revisi
+  protocol tetap 4): byte log runtime yang boleh disimpan project per hari UTC
+  (`SAKALA_RUNTIME_LOG_DAILY_BYTES`, default 4194304). API hanya mengirimnya
+  selama `SAKALA_RUNTIME_LOG_SEARCH_ENABLED` menyala, ke node mana pun. Agent
+  dengan capability `runtime-log-window` memberi setiap follower log reporter
+  sendiri untuk command id yang sama, tanpa batas `max_total_bytes` seumur
+  command dan dengan penjaga hari UTC lokal; baris build dan rilis tetap memakai
+  `max_total_bytes`. Agent tanpa field ini, atau yang tidak mengenalnya,
+  berperilaku seperti sebelumnya. `RunJob` tidak membawanya. Lihat
+  [Log Runtime](API_CONVENTIONS.md#log-runtime).
 - `domain` adalah `projects.default_domain` saat deployment dibuat, yaitu
   `<slug>.<SAKALA_PROJECT_DEFAULT_DOMAIN>` (hosted: `<slug>.sakala.app`,
   staging: `<slug>.staging.sakala.app`). Agent hanya menerima domain satu label
@@ -1046,6 +1100,20 @@ identitas command deploy, juga setelah agent restart. Budget kumulatif
 `Cancelled`, atau `Expired`, dan command lain yang terminal, menolak log
 dengan `409`.
 
+**Awalan `[runtime] ` adalah kontrak wire.** API menandai baris sebagai log
+runtime (`deployment_logs.runtime`) bila command-nya `DeployProject`, `process`
+bukan `job`, dan `message` diawali tepat `[runtime] ` (dengan satu spasi).
+Follower agent wajib mempertahankan awalan itu; test agent mengunci bentuknya.
+Selama `SAKALA_RUNTIME_LOG_SEARCH_ENABLED` menyala, baris runtime tidak memakai
+`max_total_bytes` command, melainkan budget harian project: baris di atas budget
+dijawab `200` dengan `accepted_count == jumlah item` tetapi tidak disimpan,
+`first_sequence`/`last_sequence` diambil dari baris yang disimpan (atau
+`sequence` terakhir deployment bila tidak ada), tanpa field acknowledgement
+baru, dan tidak pernah `422` karena budget. Sekali per project per hari UTC API
+menyimpan satu baris `system` runtime sebagai tanda batas tercapai. Baris build
+dalam batch yang sama tetap bisa membuat batch ditolak `422` oleh budget
+command.
+
 ### Complete dan fail
 
 - `complete`: body `{ "result": <json|null> }`. `Claimed`/`Running` → `Succeeded`
@@ -1295,6 +1363,18 @@ sebelum ada tag rilis; periksa ulang terhadap tag rilis. Test membandingkan key 
 tipe payload keenam command Valkey serta field `valkey` `DeployProject` dan `RunJob`
 dengan contoh agent, mereplay heartbeat Valkey, dan memetakan setiap body di
 `valkey-failures.json` ke penanganan API.
+`commands/deploy-project-runtime-log-window.json` dan
+`reports/runtime-logs-batch.json` ditulis dari skema wire desain log runtime
+(5 Desember 2026) sebelum sisi agent ada; ganti dengan `examples/` rilis agent
+pertama yang mengiklankan `runtime-log-window`. Test mereplay poll command itu
+dan batch follower-nya.
+
+`heartbeat/workload-probes.json` adalah heartbeat `docker-ready.json` dengan
+probe dari `examples/heartbeat/workload-probes.json` sakala-agent branch
+`feat/workload-probes` (`d536a0d`), sebelum ada tag rilis; periksa ulang terhadap
+tag rilis. Tiga dari empat probe-nya `down`, jadi putaran itu kena penjaga
+platform: test memakainya untuk bentuk wire dan penjaga, bukan untuk transisi
+status.
 
 ## Belum tersedia pada API
 
@@ -1395,3 +1475,25 @@ tidak mengirim apa pun, dan tanpa node `managed-valkey` pembuatan store dijawab
     setelah pembacaan baru, keenam command di [Perintah Valkey](#perintah-valkey-adr-023),
     dan field `valkey` di `DeployProject` dan `RunJob`. Agent tidak boleh diturunkan
     ke versi tanpa peran Valkey selama ada store di node.
+
+Tambahan untuk pencarian log runtime (opsional; selama
+`SAKALA_RUNTIME_LOG_SEARCH_ENABLED` mati API tidak mengirim apa pun dan budget
+log tetap seperti sebelumnya):
+
+14. Iklankan capability `runtime-log-window`, beri setiap follower log reporter
+    sendiri untuk command id yang sama bila `log_bounds.runtime_max_bytes_per_day`
+    ada (tanpa batas seumur command, dengan penjaga hari UTC lokal), pertahankan
+    awalan `[runtime] ` pada setiap baris follower, dan sambungkan ulang follower
+    container yang berjalan tanpa follower hidup memakai `--since <StartedAt>`
+    (wake, restart, pemulihan replika, dan restart policy Docker).
+
+Tambahan untuk notifikasi uptime (opsional; selama `SAKALA_UPTIME_ALERTS_ENABLED`
+mati API memvalidasi lalu mengabaikan daftar ini):
+
+15. Iklankan capability `workload-probes` bila
+    `SAKALA_WORKLOAD_PROBE_INTERVAL_SECONDS` lebih dari 0, jalankan satu putaran
+    pemeriksaan per interval (paling banyak 4 sekaligus, selesai dalam satu
+    interval), dan kirim `metadata.workloads.probes` beserta
+    `metadata.detail_counts.probes` hanya di heartbeat pertama setelah putaran
+    baru, dengan aturan di bagian Heartbeat. Pemeriksaan tidak dihitung sebagai
+    trafik untuk tidur otomatis.

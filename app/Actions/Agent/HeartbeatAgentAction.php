@@ -24,6 +24,7 @@ final class HeartbeatAgentAction
         private readonly RecordBucketSizesAction $recordBucketSizes,
         private readonly RecordWorkerCrashesAction $recordWorkerCrashes,
         private readonly RecordValkeyUsageAction $recordValkeyUsage,
+        private readonly RecordWorkloadProbesAction $recordWorkloadProbes,
     ) {}
 
     public function handle(
@@ -60,6 +61,12 @@ final class HeartbeatAgentAction
             if ($data->crashedWorkloads !== null) {
                 $this->reconcileCrashedWorkloads->handleWithinTransaction($agent, $data->crashedWorkloads);
                 $this->recordWorkerCrashes->handleWithinTransaction($agent, $data->crashedWorkloads);
+            }
+
+            // After the crash report: a crash email sent by this heartbeat
+            // already holds back the down email of the same deployment.
+            if ($data->workloadProbes !== null) {
+                $this->recordWorkloadProbes->handleWithinTransaction($agent, $data->workloadProbes);
             }
 
             if ($data->workloadTraffic !== null) {

@@ -91,6 +91,10 @@ test('the assignment migration refuses to roll back while assignments exist, and
     expect(Schema::hasTable('assignments'))->toBeTrue();
 
     Assignment::query()->delete();
+    // Newest first: the snapshots (slice A6) reference assignments, and the
+    // end-of-class migration (slice A5) adds a column to assignment_submissions.
+    $this->artisan('migrate:rollback', ['--path' => 'database/migrations/2026_12_01_000003_create_assignment_snapshots_and_learn_survey.php'])->assertSuccessful();
+    $this->artisan('migrate:rollback', ['--path' => 'database/migrations/2026_12_01_000002_add_classroom_lifecycle.php'])->assertSuccessful();
     $this->artisan('migrate:rollback', ['--path' => $path])->assertSuccessful();
 
     expect(Schema::hasTable('assignments'))->toBeFalse()

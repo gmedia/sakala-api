@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Auth;
 
 use BackedEnum;
+use Carbon\CarbonImmutable;
+use DateTimeInterface;
 
 final class ConsoleAuthenticationRedirect
 {
@@ -76,9 +78,23 @@ final class ConsoleAuthenticationRedirect
         return $this->url('/projects/'.rawurlencode($projectId).'/deployments/'.rawurlencode($deploymentId));
     }
 
+    /** The project's runtime log search, from `$since` (ISO 8601 UTC). */
+    public function projectLogs(string $projectId, DateTimeInterface $since): string
+    {
+        return $this->url('/projects/'.rawurlencode($projectId).'/logs', [
+            'since' => CarbonImmutable::instance($since)->utc()->toIso8601ZuluString(),
+        ]);
+    }
+
     public function notificationSettings(): string
     {
         return $this->url('/settings', ['tab' => 'notifications']);
+    }
+
+    /** A class's page (ADR-026): its assignments for a participant, its overview for staff. */
+    public function classroom(string $classroomId): string
+    {
+        return $this->url('/kelas/'.rawurlencode($classroomId));
     }
 
     /** The Kampus tab of the settings page (ADR-025). */
