@@ -194,6 +194,15 @@ class AppServiceProvider extends ServiceProvider
                 ->by('campus-verification:'.(string) $identifier);
         });
 
+        // Runtime log search, per user: each search scans up to 7 days of one
+        // project's lines.
+        RateLimiter::for('log-search', function (Request $request): Limit {
+            $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
+
+            return Limit::perMinute((int) config('sakala.rate_limits.log_search', 30))
+                ->by('log-search:'.(string) $identifier);
+        });
+
         RateLimiter::for('inspection', function (Request $request): Limit {
             $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
 

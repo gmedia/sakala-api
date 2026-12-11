@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Admin\AgentController;
+use App\Http\Controllers\Api\V1\Admin\AssignmentSnapshotController;
 use App\Http\Controllers\Api\V1\Admin\AuditEventController;
+use App\Http\Controllers\Api\V1\Admin\ClassroomController;
 use App\Http\Controllers\Api\V1\Admin\CustomDomainController;
 use App\Http\Controllers\Api\V1\Admin\DeploymentController;
 use App\Http\Controllers\Api\V1\Admin\EdgeController;
@@ -94,6 +96,22 @@ Route::prefix('admin')->middleware(['auth:web', 'can:admin'])->group(function ()
         Route::post('institution-domains', [InstitutionDomainController::class, 'store']);
         Route::patch('institution-domains/{institutionDomain}', [InstitutionDomainController::class, 'update'])->whereUuid('institutionDomain');
     });
+
+    // Sakala Learn classes and deadline snapshots (ADR-026, slice A6). Not
+    // behind SAKALA_LEARN_ENABLED: classes and their staff outlive the flag,
+    // and the last-teacher rule still holds on workspace and account paths
+    // while it is off, so admins must still be able to end a class or change
+    // its teachers then.
+    Route::get('classrooms', [ClassroomController::class, 'index']);
+    Route::get('classrooms/{classroom}', [ClassroomController::class, 'show'])->whereUuid('classroom');
+    Route::post('classrooms/{classroom}/end', [ClassroomController::class, 'end'])->whereUuid('classroom');
+    Route::post('classrooms/{classroom}/reopen', [ClassroomController::class, 'reopen'])->whereUuid('classroom');
+    Route::post('classrooms/{classroom}/teachers', [ClassroomController::class, 'appointTeacher'])->whereUuid('classroom');
+    Route::post('classrooms/{classroom}/staff/{staff}/revoke', [ClassroomController::class, 'revokeStaff'])
+        ->whereUuid(['classroom', 'staff'])
+        ->scopeBindings();
+    Route::get('assignment-snapshots', [AssignmentSnapshotController::class, 'index']);
+    Route::get('assignment-snapshots/totals', [AssignmentSnapshotController::class, 'totals']);
 
     // Sakala Edge instances and their health
     Route::get('edges', [EdgeController::class, 'index']);

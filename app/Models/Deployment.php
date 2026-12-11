@@ -34,6 +34,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $branch
  * @property string|null $commit_sha
  * @property string|null $commit_message
+ * @property bool $commit_pinned Runs a commit someone chose instead of the branch head of that moment: a chosen `commit_sha`, a rollback, or a redeploy that kept such a deployment's commit. False for rows from before the column; use runsPinnedCommit().
  * @property string|null $image_reference
  * @property DeploymentBuildMode $build_mode `reused` when planned to start an earlier deployment's image (PlanDeploymentBuildAction), `built` otherwise and after the agent fell back to a build.
  * @property string|null $image_source_deployment_id The deployment that built the image this one asked to reuse; kept after a fallback. Null when reuse was never planned, or once that deployment is deleted.
@@ -45,6 +46,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $replicas_desired Containers the node runs for it, from heartbeats. Null until reported.
  * @property int|null $replicas_ready Of those, how many pass the router's health check, from heartbeats. Null until reported.
  * @property string|null $config_fingerprint DeploymentConfigFingerprint::forProject() of the project when this deployment was created. Null for deployments created before it existed.
+ * @property array<string, mixed>|null $config_snapshot DeploymentConfigSnapshot::forProject() of the project when this deployment was created: the parts behind `config_fingerprint`, read through DeploymentConfigSnapshot::read(). Null for deployments created before it existed.
  * @property string|null $build_fingerprint DeploymentConfigFingerprint::forBuild() when this deployment was created, classified once the inspection lands when it was created without one (ClassifyFallbackBuildFingerprintsAction). Null for deployments created before image reuse, which are never reused.
  * @property string|null $idempotency_key
  * @property array{
@@ -101,6 +103,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'branch',
     'commit_sha',
     'commit_message',
+    'commit_pinned',
     'image_reference',
     'build_mode',
     'image_source_deployment_id',
@@ -112,6 +115,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'replicas_desired',
     'replicas_ready',
     'config_fingerprint',
+    'config_snapshot',
     'build_fingerprint',
     'requested_resources',
     'effective_resources',
@@ -129,7 +133,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'awaiting_inspection_until',
     'crash_notified_at',
 ])]
-#[Hidden(['config_fingerprint', 'build_fingerprint'])]
+#[Hidden(['config_fingerprint', 'config_snapshot', 'build_fingerprint'])]
 class Deployment extends Model
 {
     /** @use HasFactory<DeploymentFactory> */
@@ -156,6 +160,32 @@ class Deployment extends Model
         'worker_containers' => 0,
         'build_mode' => DeploymentBuildMode::Built->value,
     ];
+
+    /**
+     * `queue_position` of DeploymentResource once DeploymentQueuePosition
+     * counted it, so a list counts every row in one query. Not a column, and
+     * never saved or serialized.
+     */
+    private ?int $queuePosition = null;
+
+    private bool $queuePositionCounted = false;
+
+    /** Called by DeploymentQueuePosition only. */
+    public function rememberQueuePosition(?int $position): void
+    {
+        $this->queuePosition = $position;
+        $this->queuePositionCounted = true;
+    }
+
+    public function hasCountedQueuePosition(): bool
+    {
+        return $this->queuePositionCounted;
+    }
+
+    public function countedQueuePosition(): ?int
+    {
+        return $this->queuePosition;
+    }
 
     /** @return BelongsTo<Project, $this> */
     public function project(): BelongsTo
@@ -203,6 +233,15 @@ class Deployment extends Model
     public function settingsSource(): BelongsTo
     {
         return $this->belongsTo(self::class, 'settings_source_deployment_id');
+    }
+
+    /**
+     * Whether this deployment may lack changes already on its branch: it ran
+     * a commit someone chose, or it is a rollback (from before `commit_pinned`).
+     */
+    public function runsPinnedCommit(): bool
+    {
+        return $this->commit_pinned || $this->trigger === DeploymentTrigger::Rollback;
     }
 
     /**
@@ -260,6 +299,7 @@ class Deployment extends Model
             'status' => DeploymentStatus::class,
             'realtime_sequence' => 'integer',
             'trigger' => DeploymentTrigger::class,
+            'commit_pinned' => 'boolean',
             'build_mode' => DeploymentBuildMode::class,
             'build_fallback_reason' => DeploymentBuildFallbackReason::class,
             'container_port' => 'integer',
@@ -280,6 +320,7 @@ class Deployment extends Model
             'awaiting_inspection_until' => 'immutable_datetime',
             'crash_notified_at' => 'immutable_datetime',
             'crashed_processes' => 'array',
+            'config_snapshot' => 'array',
         ];
     }
 }

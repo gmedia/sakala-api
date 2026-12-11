@@ -78,6 +78,11 @@ final class AssignmentProgressResource extends JsonResource
             'submitted_commit_sha' => $progress->submittedCommitSha(),
             /** Whether `submitted_at` was after `due_at`; null before submitting. */
             'late' => $submission?->late,
+            /**
+             * When the participant moved the linked project to their personal workspace, which released the link
+             * (`status` `moved`); null otherwise. Linking another project clears it.
+             */
+            'project_moved_at' => $submission?->project_moved_at?->toAtomString(),
             /** The newest check of this submission, of any deployment; null before the first. */
             'last_check' => $progress->lastCheck === null ? null : new AssignmentCheckResource($progress->lastCheck),
         ];

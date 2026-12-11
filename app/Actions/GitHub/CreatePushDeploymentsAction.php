@@ -21,6 +21,11 @@ use App\Enums\WorkspaceRole;
 use App\Exceptions\Bucket\BucketEndpointUnavailableException;
 use App\Exceptions\Bucket\BucketKeyRotatingException;
 use App\Exceptions\Bucket\BucketNotReadyException;
+use App\Exceptions\Classroom\ClassroomArchivedException;
+use App\Exceptions\Classroom\ClassroomBuildLimitException;
+use App\Exceptions\Classroom\ClassroomContainerLimitException;
+use App\Exceptions\Classroom\ClassroomParticipantRemovedException;
+use App\Exceptions\Classroom\ProjectMovedException;
 use App\Exceptions\Database\DatabaseEndpointUnavailableException;
 use App\Exceptions\Database\DatabaseNotReadyException;
 use App\Exceptions\Runtime\ActiveContainerLimitExceededException;
@@ -90,6 +95,15 @@ final class CreatePushDeploymentsAction
 
     /** Audit reason of a push skipped because no node runs the project's worker processes. */
     private const SKIP_WORKER_PROCESSES_UNSUPPORTED = 'worker_processes_unsupported';
+
+    /** Audit reason of a push to a class seat whose class has ended (ADR-026, slice A5). */
+    private const SKIP_CLASSROOM_ARCHIVED = 'classroom_archived';
+
+    /** Audit reason of a push to a class seat whose participant a teacher removed (ADR-026, slice A5). */
+    private const SKIP_CLASSROOM_PARTICIPANT_REMOVED = 'classroom_participant_removed';
+
+    /** Audit reason of a push that arrived while the project moved to another workspace (ADR-026, slice A5). */
+    private const SKIP_PROJECT_MOVED = 'project_moved';
 
     /** Audit reason of a push skipped because the attached database's node has not reported its endpoint. */
     public const SKIP_DATABASE_ENDPOINT_UNAVAILABLE = 'database_endpoint_unavailable';
@@ -248,7 +262,8 @@ final class CreatePushDeploymentsAction
      * no root directory, when a changed path is in its folder or shared, and
      * whenever its running version may lack an earlier change: no successful
      * deployment yet, the latest deployment failed, was cancelled, is of
-     * another branch, or is a rollback (it runs an older commit), or a push was
+     * another branch, or runs a pinned commit (a rollback, a chosen commit, or
+     * a redeploy of either: it may run an older commit), or a push was
      * skipped for a limit or held by a paused auto-deploy since then.
      */
     private function baselineIfUnconcerned(Project $project, ?MonorepoPathOwnership $ownership, PushChangedPaths $changes, string $branch): ?Deployment
@@ -263,7 +278,7 @@ final class CreatePushDeploymentsAction
 
         if ($latest === null
             || $latest->branch !== $branch
-            || $latest->trigger === DeploymentTrigger::Rollback
+            || $latest->runsPinnedCommit()
             || in_array($latest->status, [DeploymentStatus::Failed, DeploymentStatus::Cancelled], true)) {
             return null;
         }
@@ -336,6 +351,11 @@ final class CreatePushDeploymentsAction
             $this->skip($project, $actor, 'active_container_limit', $commit, 'Workspace ini sudah menjalankan proyek sebanyak batasnya, jadi push terbaru tidak di-deploy.');
         } catch (BuildRateLimitExceededException $e) {
             $this->skip($project, $actor, self::SKIP_BUILD_RATE_LIMIT, $commit, "Workspace ini sudah mencapai batas {$e->limit} build per jam, jadi push terbaru tidak di-deploy. Deploy manual atau push ulang {$e->retryHint()}.");
+        } catch (ClassroomContainerLimitException $e) {
+            // A class seat's class limits (ADR-026) keep the reasons of the workspace limits.
+            $this->skip($project, $actor, 'active_container_limit', $commit, "Kelas ini sedang menjalankan {$e->inUse} dari {$e->limit} aplikasi, jadi push terbaru tidak di-deploy. Deploy manual beberapa menit lagi.");
+        } catch (ClassroomBuildLimitException $e) {
+            $this->skip($project, $actor, self::SKIP_BUILD_RATE_LIMIT, $commit, "Kelas ini sudah mencapai batas {$e->limit} build per jam, jadi push terbaru tidak di-deploy. Deploy manual atau push ulang ".BuildRateLimitExceededException::retryHintFor($e->retryAfter).'.');
         } catch (RepositoryAccessRevokedException) {
             $this->skip($project, $actor, 'repository_access_revoked', $commit, 'Pembuat proyek tidak lagi punya akses ke repository ini di GitHub atau sudah keluar dari workspace, jadi push terbaru tidak di-deploy.');
         } catch (ProjectSuspendedException) {
@@ -370,6 +390,12 @@ final class CreatePushDeploymentsAction
             $this->skip($project, $actor, self::SKIP_WORKER_CONTAINER_LIMIT, $commit, "Workspace ini sudah menjalankan worker sebanyak batasnya ({$e->limit}), jadi push terbaru tidak di-deploy. Kurangi replika worker atau tunggu proyek lain yang punya worker tidur, lalu deploy manual.");
         } catch (ProjectWorkerProcessesUnsupportedException) {
             $this->skip($project, $actor, self::SKIP_WORKER_PROCESSES_UNSUPPORTED, $commit, 'Node yang menjalankan proyek ini belum mendukung worker, jadi push terbaru tidak di-deploy. Hapus worker di pengaturan proyek, atau tunggu operator memperbarui agent, lalu deploy manual.');
+        } catch (ClassroomArchivedException) {
+            $this->skip($project, $actor, self::SKIP_CLASSROOM_ARCHIVED, $commit, 'Kelas untuk ruang peserta ini sudah selesai, jadi push terbaru tidak di-deploy. Pindahkan proyek ke workspace pribadimu kalau ingin terus men-deploy-nya.');
+        } catch (ClassroomParticipantRemovedException) {
+            $this->skip($project, $actor, self::SKIP_CLASSROOM_PARTICIPANT_REMOVED, $commit, 'Kamu sudah dikeluarkan dari kelas ini, jadi push terbaru tidak di-deploy. Pindahkan proyek ke workspace pribadimu kalau ingin terus men-deploy-nya.');
+        } catch (ProjectMovedException) {
+            $this->skip($project, $actor, self::SKIP_PROJECT_MOVED, $commit, 'Proyek ini sedang dipindahkan ke workspace lain saat push tiba, jadi push terbaru tidak di-deploy. Deploy manual sekarang.');
         }
     }
 

@@ -44,8 +44,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $max_classrooms Classes a team under this profile may hold, active and archived (ADR-026). Null follows `SAKALA_CLASSROOM_DEFAULT_MAX_COUNT` (0); only team workspaces host classes.
  * @property int|null $max_classroom_participants Active participants per class of such a host. Null follows `SAKALA_CLASSROOM_DEFAULT_MAX_PARTICIPANTS`.
  * @property string|null $classroom_seat_limit_profile_id Profile attached to every class seat made in such a host's classes; null leaves seats on the class seat defaults.
- * @property int|null $max_classroom_active_containers Running containers of all seats of one class together. Stored; enforced from a later release.
- * @property int|null $max_classroom_builds_per_hour Builds of all seats of one class per rolling hour. Stored; enforced from a later release.
+ * @property int|null $max_classroom_active_containers Running containers of all seats of one class together (ClassroomCapacity). Null follows `SAKALA_CLASSROOM_DEFAULT_MAX_ACTIVE_CONTAINERS`, else 3; 0 lets no seat container run.
+ * @property int|null $max_classroom_builds_per_hour Builds of all seats of one class per rolling hour (ClassroomCapacity). Null follows `SAKALA_CLASSROOM_DEFAULT_MAX_BUILDS_PER_HOUR`, else 20; 0 turns the class limit off.
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */

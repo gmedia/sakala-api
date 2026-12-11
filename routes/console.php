@@ -22,7 +22,9 @@ use App\Console\Commands\PurgeDeletedProjectsCommand;
 use App\Console\Commands\RollUpProjectMetricsCommand;
 use App\Console\Commands\SettleInspectionHoldsCommand;
 use App\Console\Commands\SleepIdleProjectsCommand;
+use App\Console\Commands\SweepClassroomsCommand;
 use App\Console\Commands\SweepInstitutionVerificationsCommand;
+use App\Console\Commands\TakeAssignmentSnapshotsCommand;
 use App\Console\Commands\UptimeSweepCommand;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -106,6 +108,16 @@ Schedule::command(SweepInstitutionVerificationsCommand::class)
     ->withoutOverlapping()
     ->onOneServer();
 
+// Sakala Learn deadline snapshots (ADR-026, slice A6): counts only, once
+// per assignment per deadline. Every minute, so the counts are taken within
+// about a minute of `due_at`, before late deploys change them much. Runs even
+// while SAKALA_LEARN_ENABLED is off: the end-of-class sweep keeps running
+// then too, and a deadline that passes unseen cannot be counted later.
+Schedule::command(TakeAssignmentSnapshotsCommand::class)
+    ->everyMinute()
+    ->withoutOverlapping()
+    ->onOneServer();
+
 // Recomputes the previous and current hour, so every five minutes keeps the
 // 7d and 30d ranges at most five minutes behind.
 Schedule::command(RollUpProjectMetricsCommand::class)
@@ -147,6 +159,16 @@ Schedule::command(PruneWorkspaceInvitationsCommand::class)
 // addresses, and student numbers (ADR-026). Runs whether or not
 // SAKALA_LEARN_ENABLED is on: it only deletes personal data past retention.
 Schedule::command(PruneClassroomInvitationsCommand::class)
+    ->hourly()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// The end of classes (ADR-026): reminders, archive with projects asleep,
+// purge reminders, purge, and seats of removed participants. Each step is
+// recorded on the class or enrollment, so hourly keeps the dates within an
+// hour and a repeated run does nothing twice. Runs whether or not
+// SAKALA_LEARN_ENABLED is on: the retention participants were told must hold.
+Schedule::command(SweepClassroomsCommand::class)
     ->hourly()
     ->withoutOverlapping()
     ->onOneServer();

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Resources\Api\V1\Workspace;
 
+use App\Enums\ClassroomEnrollmentStatus;
 use App\Enums\ClassroomStatus;
+use App\Models\ClassroomEnrollment;
 use App\Models\Workspace;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use Illuminate\Http\Request;
@@ -64,7 +66,11 @@ final class WorkspaceResource extends JsonResource
              * For a class seat (`type` `class_seat`, ADR-026): the class it belongs to, so its participant and the
              * class staff find the class from the seat. `id` opens `GET app/classrooms/{classroom}/me/assignments` for
              * the participant and the class pages for staff; `status` and `ends_at` are the class's, and writing to an
-             * ended class answers `409 CLASSROOM_ARCHIVED`. Always present; null for every other type. Only members of
+             * ended class answers `409 CLASSROOM_ARCHIVED`. `purge_at` is when the class's participant data is
+             * deleted, null while the class runs. `seat_status` is `active`, or `removed` once a teacher removed the
+             * participant (deploys then answer `409 CLASSROOM_PARTICIPANT_REMOVED`). `seat_deletes_at` is when this
+             * seat and its projects are deleted unless moved out first (`POST app/projects/{project}/move-to-personal`),
+             * null while the seat is not going anywhere. Always present; null for every other type. Only members of
              * the seat (its participant and the class staff as viewers) ever receive this resource.
              */
             'classroom' => $this->classroom(),
@@ -72,17 +78,31 @@ final class WorkspaceResource extends JsonResource
         ];
     }
 
-    /** @return array{id: string, name: string, status: ClassroomStatus, ends_at: string}|null */
+    /** @return array{id: string, name: string, status: ClassroomStatus, ends_at: string, purge_at: string|null, seat_status: ClassroomEnrollmentStatus, seat_deletes_at: string|null}|null */
     private function classroom(): ?array
     {
         // Lists load it for their class seats up front (Workspace::loadSeatClassrooms()); a single seat loads it here.
         $classroom = $this->resource->isClassSeat() ? $this->resource->seatClassroom : null;
 
-        return $classroom === null ? null : [
+        if ($classroom === null) {
+            return null;
+        }
+
+        // The enrollment that owns the seat, from the columns seatClassroom() selects with the class.
+        $enrollment = (new ClassroomEnrollment)->forceFill([
+            'seat_workspace_id' => $this->resource->id,
+            'status' => $classroom->getAttribute(Workspace::SEAT_STATUS_ATTRIBUTE),
+            'removed_at' => $classroom->getAttribute(Workspace::SEAT_REMOVED_AT_ATTRIBUTE),
+        ])->setRelation('classroom', $classroom);
+
+        return [
             'id' => $classroom->id,
             'name' => $classroom->name,
             'status' => $classroom->status,
             'ends_at' => $classroom->ends_at->toAtomString(),
+            'purge_at' => $classroom->purge_at?->toAtomString(),
+            'seat_status' => $enrollment->status,
+            'seat_deletes_at' => $enrollment->seatDeletesAt()?->toAtomString(),
         ];
     }
 }

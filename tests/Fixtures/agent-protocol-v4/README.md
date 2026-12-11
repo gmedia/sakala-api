@@ -66,6 +66,18 @@ replace them from the new tag and adjust the API.
   `sakala-edge` example (`docs/EDGE.md`, "Custom domain"); tests compare the
   API's table with its shape and field types.
 
+- `commands/deploy-project-runtime-log-window.json`,
+  `reports/runtime-logs-batch.json` — runtime log search (design
+  `DESIGN_LOG_UPTIME_2026-12-05`, section 3.4 a), **written from the design's
+  wire schema before the agent side exists**; replace them byte for byte from
+  `examples/` of the first sakala-agent release with the `runtime-log-window`
+  capability. The command is `deploy-project.json` with
+  `log_bounds.runtime_max_bytes_per_day`, sent only while
+  `SAKALA_RUNTIME_LOG_SEARCH_ENABLED` is on. The batch is what a log follower
+  ships under the deploy command's id: every message starts with the
+  `[runtime] ` prefix, a worker's lines carry `process`, and one line is an
+  access log entry of the `sakala-uptime` probe.
+
 - `heartbeat/workload-probes.json` — uptime checks: the full `docker-ready.json`
   heartbeat with the `capabilities`, `metadata.workloads.probes`, and
   `metadata.detail_counts.probes` of `examples/heartbeat/workload-probes.json`

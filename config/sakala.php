@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Actions\Edge\EvaluateEdgeHealthAction;
 use App\Services\Bucket\BucketQuotaPolicy;
 use App\Services\CustomDomain\CustomDomainPolicy;
+use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Schedule\SchedulePolicy;
 use App\Services\Uptime\UptimePolicy;
@@ -74,6 +75,9 @@ return [
         // GET to a participant's application, so they stay rare.
         'assignment_recheck' => (int) env('SAKALA_ASSIGNMENT_RECHECK_RATE_LIMIT', 1),
         'assignment_recheck_round' => (int) env('SAKALA_ASSIGNMENT_RECHECK_ROUND_RATE_LIMIT', 1),
+        // Per minute per user: searching a project's runtime logs. Each search
+        // scans up to 7 days of one project's lines.
+        'log_search' => (int) env('SAKALA_LOG_SEARCH_RATE_LIMIT', 30),
     ],
 
     // Current versions of the published documents, stored per user on acceptance.
@@ -87,13 +91,15 @@ return [
         'versions' => [
             'terms' => env('SAKALA_LEGAL_TERMS_VERSION', 'syarat-v1'),
             'acceptable_use' => env('SAKALA_LEGAL_ACCEPTABLE_USE_VERSION', 'penggunaan-wajar-v1'),
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_VERSION', 'privasi-v3'),
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_VERSION', 'privasi-v4'),
         ],
         'effective_at' => [
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_EFFECTIVE_AT', '2026-12-07T00:00:00+07:00'),
+            // privasi-v4 is announced on 7 December 2026 and in force from
+            // 14 December 2026 00:00 WIB; privasi-v3 applies until then.
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_EFFECTIVE_AT', '2026-12-14T00:00:00+07:00'),
         ],
         'previous_versions' => [
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_PREVIOUS_VERSION', 'privasi-v2'),
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_PREVIOUS_VERSION', 'privasi-v3'),
         ],
     ],
 
@@ -366,6 +372,14 @@ return [
         // `max_classroom_participants` null. Empty means
         // ClassroomRules::DEFAULT_MAX_PARTICIPANTS.
         'default_max_participants' => env('SAKALA_CLASSROOM_DEFAULT_MAX_PARTICIPANTS'),
+        // Running containers of all seats of one class together, and their
+        // builds per rolling hour, when the host profile leaves
+        // `max_classroom_active_containers` or `max_classroom_builds_per_hour`
+        // null. Empty means ClassroomRules::DEFAULT_MAX_ACTIVE_CONTAINERS (3)
+        // and DEFAULT_MAX_BUILDS_PER_HOUR (20). 0 lets no seat container run,
+        // and turns the class build limit off.
+        'default_max_active_containers' => env('SAKALA_CLASSROOM_DEFAULT_MAX_ACTIVE_CONTAINERS'),
+        'default_max_builds_per_hour' => env('SAKALA_CLASSROOM_DEFAULT_MAX_BUILDS_PER_HOUR'),
         // Daily limits on class invitation emails (ClassroomInviteThrottle),
         // apart from the quota password resets share. Empty means the
         // ClassroomRules::DEFAULT_INVITATION_EMAILS_* values (300, 200, 3).
@@ -377,6 +391,26 @@ return [
         // install unchanged; hosted uses `learn-checks` with a worker on
         // `--queue=default,learn-checks`, so email always goes first.
         'check_queue' => env('SAKALA_LEARN_CHECK_QUEUE', 'default'),
+        // Emergency switch: classrooms:sweep skips deleting seats (the class
+        // purge and seats of removed participants) and logs a warning each
+        // run. Reminders and the archive still run. Data then outlives the
+        // retention participants were told, so turn it back off soon.
+        'purge_paused' => (bool) env('SAKALA_CLASSROOM_PURGE_PAUSED', false),
+    ],
+
+    // Runtime log search: what a project's running containers printed in the
+    // last days, searchable per project. Off by default, so an installation
+    // changes nothing until an operator turns it on: the endpoint answers 404,
+    // retention and log budgets stay as before, and DeployProject carries no
+    // `log_bounds.runtime_max_bytes_per_day`. Production stays off until the
+    // privacy notice that covers it is in force.
+    'runtime_log_search' => [
+        'enabled' => (bool) env('SAKALA_RUNTIME_LOG_SEARCH_ENABLED', false),
+        // Runtime bytes one project may store per UTC day. Lines over it are
+        // acknowledged and dropped; build logs keep their own budget.
+        'daily_bytes' => env('SAKALA_RUNTIME_LOG_DAILY_BYTES', RuntimeLogPolicy::DEFAULT_DAILY_BYTES),
+        // How long one search may run before it answers LOG_SEARCH_TOO_BROAD.
+        'timeout_ms' => env('SAKALA_LOG_SEARCH_TIMEOUT_MS', RuntimeLogPolicy::DEFAULT_SEARCH_TIMEOUT_MS),
     ],
 
     // Uptime alerts: the agent probes each running app (GET / through the

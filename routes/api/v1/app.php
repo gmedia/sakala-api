@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Bucket\BucketAttachmentController;
 use App\Http\Controllers\Api\V1\Bucket\BucketController;
 use App\Http\Controllers\Api\V1\Classroom\AssignmentController;
 use App\Http\Controllers\Api\V1\Classroom\AssignmentProgressController;
+use App\Http\Controllers\Api\V1\Classroom\AssignmentSnapshotController;
 use App\Http\Controllers\Api\V1\Classroom\ClassroomController;
 use App\Http\Controllers\Api\V1\Classroom\ClassroomInvitationController;
 use App\Http\Controllers\Api\V1\Classroom\ClassroomInviteController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\Api\V1\Classroom\ClassroomJoinLinkController;
 use App\Http\Controllers\Api\V1\Classroom\ClassroomParticipantController;
 use App\Http\Controllers\Api\V1\Classroom\ClassroomRosterController;
 use App\Http\Controllers\Api\V1\Classroom\ClassroomStaffController;
+use App\Http\Controllers\Api\V1\Classroom\ClassroomSurveyController;
 use App\Http\Controllers\Api\V1\Classroom\ParticipantAssignmentController;
 use App\Http\Controllers\Api\V1\CustomDomain\ProjectDomainController;
 use App\Http\Controllers\Api\V1\Database\DatabaseAttachmentController;
@@ -28,7 +30,9 @@ use App\Http\Controllers\Api\V1\Project\DomainPreviewController;
 use App\Http\Controllers\Api\V1\Project\EnvironmentVariableController;
 use App\Http\Controllers\Api\V1\Project\ProjectController;
 use App\Http\Controllers\Api\V1\Project\ProjectMetricsController;
+use App\Http\Controllers\Api\V1\Project\ProjectMoveController;
 use App\Http\Controllers\Api\V1\Project\ProjectProcessController;
+use App\Http\Controllers\Api\V1\Project\ProjectRuntimeLogController;
 use App\Http\Controllers\Api\V1\Project\SkippedPushController;
 use App\Http\Controllers\Api\V1\Runtime\PilotLimitsController;
 use App\Http\Controllers\Api\V1\Runtime\RegionController;
@@ -85,6 +89,17 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
         ->name('api.v1.app.projects.metrics');
     Route::get('projects/{project}/skipped-pushes', SkippedPushController::class)
         ->name('api.v1.app.projects.skipped-pushes.index');
+    // Out of a class seat into the participant's personal workspace (ADR-026).
+    // Not behind SAKALA_LEARN_ENABLED: classrooms:sweep deletes seats whether
+    // or not the feature is on, so the way out must stay open too.
+    Route::post('projects/{project}/move-to-personal', ProjectMoveController::class)
+        ->name('api.v1.app.projects.move-to-personal');
+
+    // Runtime log search; 404 while SAKALA_RUNTIME_LOG_SEARCH_ENABLED is off.
+    Route::get('projects/{project}/runtime-logs', ProjectRuntimeLogController::class)
+        ->middleware([EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::RUNTIME_LOG_SEARCH, 'throttle:log-search'])
+        ->name('api.v1.app.projects.runtime-logs.index');
+
     // Uptime of a project's app; 404 while SAKALA_UPTIME_ALERTS_ENABLED is off.
     Route::get('projects/{project}/uptime', ProjectUptimeController::class)
         ->middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::UPTIME)
@@ -377,6 +392,10 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
             Route::get('/classrooms/{classroom}/participants', [ClassroomParticipantController::class, 'index'])
                 ->name('api.v1.app.classrooms.participants.index');
 
+            // End now (slice A5); a later `ends_at` (PATCH) brings it back.
+            Route::post('/classrooms/{classroom}/end', [ClassroomController::class, 'end'])
+                ->name('api.v1.app.classrooms.end');
+
             // A CSV roster: checked, then invited by email (multipart upload).
             Route::post('/classrooms/{classroom}/roster/preview', [ClassroomRosterController::class, 'preview'])
                 ->middleware('throttle:classroom-roster')
@@ -393,7 +412,7 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
             // {staff} and {invitation} are found through the class (scoped
             // bindings), so an ID of another class is a 404; {invitation}
             // only matches rows not yet accepted (Classroom::invitations()).
-            Route::scopeBindings()->whereUuid(['staff', 'invitation'])->group(function (): void {
+            Route::scopeBindings()->whereUuid(['staff', 'invitation', 'enrollment'])->group(function (): void {
                 Route::patch('/classrooms/{classroom}/staff/{staff}', [ClassroomStaffController::class, 'update'])
                     ->name('api.v1.app.classrooms.staff.update');
                 Route::delete('/classrooms/{classroom}/staff/{staff}', [ClassroomStaffController::class, 'destroy'])
@@ -405,6 +424,12 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
                 Route::delete('/classrooms/{classroom}/invitations/{invitation}', [ClassroomInvitationController::class, 'destroy'])
                     ->middleware('throttle:classroom-roster')
                     ->name('api.v1.app.classrooms.invitations.destroy');
+
+                // Remove a participant (slice A5); {enrollment} goes through
+                // Classroom::enrollments(), and only an active one is removed.
+                Route::delete('/classrooms/{classroom}/participants/{enrollment}', [ClassroomParticipantController::class, 'destroy'])
+                    ->middleware('throttle:classroom-roster')
+                    ->name('api.v1.app.classrooms.participants.destroy');
             });
         });
 
@@ -422,6 +447,15 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
                 ->name('api.v1.app.classrooms.assignments.order');
             Route::get('/classrooms/{classroom}/me/assignments', [ParticipantAssignmentController::class, 'index'])
                 ->name('api.v1.app.classrooms.me.assignments.index');
+
+            // Pilot metrics (slice A6): deadline snapshots for staff, counts
+            // only; the end-of-class survey for teachers.
+            Route::get('/classrooms/{classroom}/assignment-snapshots', [AssignmentSnapshotController::class, 'index'])
+                ->name('api.v1.app.classrooms.assignment-snapshots.index');
+            Route::get('/classrooms/{classroom}/survey', [ClassroomSurveyController::class, 'show'])
+                ->name('api.v1.app.classrooms.survey.show');
+            Route::put('/classrooms/{classroom}/survey', [ClassroomSurveyController::class, 'update'])
+                ->name('api.v1.app.classrooms.survey.update');
         });
 
         Route::whereUuid(['assignment', 'enrollment'])->group(function (): void {

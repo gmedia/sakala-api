@@ -25,7 +25,18 @@ final readonly class CreateDeploymentData
         public ?Deployment $rollbackTarget = null,
         // Run with what this deployment recorded instead of the project's settings (DeploymentSettingsData::recordedBy()).
         public ?Deployment $settingsSource = null,
+        // A commit a member named (CommitReference, possibly abbreviated), checked on
+        // the branch through GitHub before it becomes `commit_sha`. Null deploys the head.
+        public ?string $requestedCommit = null,
+        // The kept commit was pinned by the deployment it came from (a redeploy of a chosen commit or a rollback).
+        public bool $keepsPinnedCommit = false,
     ) {}
+
+    /** Whether the deployment runs a commit someone chose instead of the branch head (`deployments.commit_pinned`). */
+    public function pinsCommit(): bool
+    {
+        return $this->requestedCommit !== null || $this->rollbackTarget !== null || $this->keepsPinnedCommit;
+    }
 
     /**
      * A rollback to `$target`: its branch and commit, its recorded settings,

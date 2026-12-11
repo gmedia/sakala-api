@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Runtime;
 
 use App\Services\CustomDomain\CustomDomainPolicy;
+use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Institution\CampusVerificationPolicy;
 use App\Services\Learn\ClassroomRules;
 use App\Services\Uptime\UptimePolicy;
@@ -14,7 +15,9 @@ use App\Services\Uptime\UptimePolicy;
  * changes nothing until an operator turns them on (`SAKALA_WORKERS_ENABLED`,
  * `SAKALA_SCHEDULES_ENABLED`, `SAKALA_VALKEY_ENABLED`,
  * `SAKALA_CUSTOM_DOMAINS_ENABLED`, `SAKALA_CAMPUS_VERIFICATION_ENABLED`,
- * `SAKALA_LEARN_ENABLED`), and uptime alerts (`SAKALA_UPTIME_ALERTS_ENABLED`).
+ * `SAKALA_LEARN_ENABLED`), runtime log search
+ * (`SAKALA_RUNTIME_LOG_SEARCH_ENABLED`), and uptime alerts
+ * (`SAKALA_UPTIME_ALERTS_ENABLED`).
  */
 final class RuntimeFeatures
 {
@@ -35,6 +38,9 @@ final class RuntimeFeatures
 
     /** Route middleware parameter of EnsureRuntimeFeatureEnabled for Sakala Learn (ADR-026). */
     public const LEARN = 'learn';
+
+    /** Route middleware parameter of EnsureRuntimeFeatureEnabled for runtime log search. */
+    public const RUNTIME_LOG_SEARCH = 'runtime-log-search';
 
     /** Route middleware parameter of EnsureRuntimeFeatureEnabled for uptime alerts. */
     public const UPTIME = 'uptime';
@@ -69,6 +75,11 @@ final class RuntimeFeatures
         return ClassroomRules::enabled();
     }
 
+    public static function runtimeLogSearchEnabled(): bool
+    {
+        return RuntimeLogPolicy::enabled();
+    }
+
     public static function uptimeEnabled(): bool
     {
         return UptimePolicy::enabled();
@@ -83,6 +94,7 @@ final class RuntimeFeatures
             self::CUSTOM_DOMAINS => self::customDomainsEnabled(),
             self::CAMPUS_VERIFICATION => self::campusVerificationEnabled(),
             self::LEARN => self::learnEnabled(),
+            self::RUNTIME_LOG_SEARCH => self::runtimeLogSearchEnabled(),
             self::UPTIME => self::uptimeEnabled(),
             default => false,
         };
