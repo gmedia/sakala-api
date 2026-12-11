@@ -9,6 +9,7 @@ use App\Enums\WorkspaceType;
 use App\Models\AssignmentSubmission;
 use App\Models\Classroom;
 use App\Models\ClassroomEnrollment;
+use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Workspace\WorkspaceContentEraser;
 use App\Support\Learn\ClassroomAudit;
@@ -17,8 +18,10 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Deletes one participant's class seat and what the class kept about them
- * (ADR-026, slice A5): at the class's `purge_at`, or 14 days after a teacher
- * removed the participant. The seat goes the way a personal workspace goes
+ * (ADR-026, slice A5): at the class's `purge_at`, 14 days after a teacher
+ * removed the participant, or when a teacher deletes the class and the
+ * removed participant's seat is already empty (DeleteClassroomAction). The
+ * seat goes the way a personal workspace goes
  * with its account (WorkspaceContentEraser): projects through the normal
  * delete path (soft delete, purged after 30 days like any project, secrets
  * erased now), databases, buckets, and Valkey stores dropped on their nodes.
@@ -45,12 +48,18 @@ final class ClassSeatEraser
     /** Audit `reason`: the participant was removed 14 days ago. */
     public const REASON_PARTICIPANT_REMOVED = 'participant_removed';
 
+    /** Audit `reason`: a teacher deleted the class while the removed participant's seat was already empty. */
+    public const REASON_CLASSROOM_DELETED = 'classroom_deleted';
+
     public function __construct(
         private readonly WorkspaceContentEraser $eraser,
     ) {}
 
-    /** @return bool Whether the seat is gone and the enrollment cleared. */
-    public function erase(ClassroomEnrollment $enrollment, string $reason): bool
+    /**
+     * @param  User|null  $actor  Who caused it (a teacher deleting the class); null for the sweep.
+     * @return bool Whether the seat is gone and the enrollment cleared.
+     */
+    public function erase(ClassroomEnrollment $enrollment, string $reason, ?User $actor = null): bool
     {
         $seatId = $enrollment->seat_workspace_id;
 
@@ -60,7 +69,7 @@ final class ClassSeatEraser
             $this->eraser->requestDeletion([$seatId], self::ACTOR_ID, $reason);
         }
 
-        return DB::transaction(function () use ($enrollment, $seatId, $reason): bool {
+        return DB::transaction(function () use ($enrollment, $seatId, $reason, $actor): bool {
             /** @var Workspace|null $seat */
             $seat = $seatId === null ? null : Workspace::query()->whereKey($seatId)->where('type', WorkspaceType::ClassSeat)->lockForUpdate()->first();
             /** @var ClassroomEnrollment|null $locked */
@@ -94,7 +103,7 @@ final class ClassSeatEraser
             $classroom = Classroom::query()->find($locked->classroom_id);
 
             if ($classroom !== null) {
-                ClassroomAudit::record(null, 'classroom.seat_deleted', $classroom, [
+                ClassroomAudit::record($actor, 'classroom.seat_deleted', $classroom, [
                     'enrollment_id' => $locked->id,
                     'seat_workspace_id' => $seatId,
                     'reason' => $reason,
@@ -102,7 +111,7 @@ final class ClassSeatEraser
             }
 
             if ($seat !== null) {
-                WorkspaceAudit::record(null, 'workspace.deleted', $seat, ['reason' => $reason, 'type' => WorkspaceType::ClassSeat->value]);
+                WorkspaceAudit::record($actor, 'workspace.deleted', $seat, ['reason' => $reason, 'type' => WorkspaceType::ClassSeat->value]);
                 $seat->delete();
             }
 

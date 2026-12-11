@@ -703,7 +703,7 @@ test('the OpenAPI document describes the Learn endpoints, their codes, and their
         ->and($codesOf($show[404]))->toContain('CLASSROOM_INVITE_INVALID')
         ->and($codesOf($show[409]))->toContain('CLASSROOM_ARCHIVED')
         ->and($codesOf($link['get']['responses'][404]))->toContain('CLASSROOM_JOIN_LINK_MISSING')
-        ->and($codesOf($paths['/v1/app/classrooms/{classroom}']['delete']['responses'][409]))->toContain('CLASSROOM_NOT_EMPTY')
+        ->and($codesOf($paths['/v1/app/classrooms/{classroom}']['delete']['responses'][409]))->toContain('CLASSROOM_NOT_EMPTY', 'CLASSROOM_REMOVED_SEATS_PENDING')
         ->and($codesOf($create[422]))->toContain('CLASSROOM_LIMIT_REACHED')
         ->and($codesOf($link['post']['responses'][409]))->toContain('CLASSROOM_ARCHIVED')
         ->and($link['delete']['responses'])->toHaveKey(204);
