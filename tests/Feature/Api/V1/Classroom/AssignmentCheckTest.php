@@ -16,6 +16,7 @@ use App\Models\ClassroomEnrollment;
 use App\Models\Deployment;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\Learn\AssignmentRules;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\Response as PsrResponse;
@@ -426,4 +427,128 @@ test('the check job goes to the configured queue and its timeout fits the 10-sec
 
     Queue::assertPushedOn('learn-checks', RunAssignmentCheckJob::class);
     expect((new RunAssignmentCheckJob('a', 'b', AssignmentCheckTrigger::Deploy))->timeout)->toBe(15);
+});
+
+// ─── Tries again while a new project is not routed yet ──────────────────────
+// Staging, 11 December 2026: the first deploy of a new project succeeded
+// about 1.5 seconds before the Edge served its route, so the check after it
+// always recorded 404.
+
+test('a check after a deploy that answers 404, 502, or 503 tries again and records only the answer once routed', function (): void {
+    Http::fakeSequence(CHECK_URL)
+        ->push('not routed', 404)
+        ->push('bad gateway', 502)
+        ->push('starting', 503)
+        ->push('ok', 200);
+
+    $deployment = succeedDeployment($this->project, 1);
+
+    Http::assertSentCount(4);
+    expect(AssignmentCheck::query()->sole())
+        ->deployment_id->toBe($deployment->id)
+        ->trigger->toBe(AssignmentCheckTrigger::Deploy)
+        ->result->value->toBe('passed')
+        ->http_status->toBe(200);
+});
+
+test('each try is queued again with the next delay, and nothing is recorded meanwhile', function (int $attempt, int $delay): void {
+    Http::fake([CHECK_URL => Http::response('not routed', 404)]);
+    $deployment = learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    Queue::fake([RunAssignmentCheckJob::class]);
+
+    $check = app(RunAssignmentCheckAction::class)->handle($this->submission->id, $deployment->id, AssignmentCheckTrigger::Deploy, $attempt);
+
+    expect($check)->toBeNull()
+        ->and(AssignmentCheck::query()->count())->toBe(0);
+    Queue::assertPushed(RunAssignmentCheckJob::class, fn (RunAssignmentCheckJob $job): bool => $job->submissionId === $this->submission->id
+        && $job->deploymentId === $deployment->id
+        && $job->trigger === AssignmentCheckTrigger::Deploy
+        && $job->attempt === $attempt + 1
+        && $job->delay === $delay);
+    Queue::assertPushed(RunAssignmentCheckJob::class, 1);
+})->with([
+    'first try' => [0, 2],
+    'second try' => [1, 4],
+    'third try' => [2, 8],
+    'fourth try' => [3, 16],
+]);
+
+test('the tries stay within about 30 seconds and the last one is recorded whatever it answers', function (): void {
+    expect(array_sum(AssignmentRules::DEPLOY_CHECK_RETRY_DELAYS_SECONDS))->toBeLessThanOrEqual(30);
+
+    Http::fake([CHECK_URL => Http::response('not found', 404)]);
+    $deployment = learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    Queue::fake([RunAssignmentCheckJob::class]);
+
+    app(RunAssignmentCheckAction::class)->handle($this->submission->id, $deployment->id, AssignmentCheckTrigger::Deploy, count(AssignmentRules::DEPLOY_CHECK_RETRY_DELAYS_SECONDS));
+
+    Queue::assertNothingPushed();
+    expect(AssignmentCheck::query()->sole())->result->value->toBe('failed')->http_status->toBe(404);
+});
+
+test('a path that really answers 404 is recorded as failed after the tries', function (): void {
+    Http::fake([CHECK_URL => Http::response('not found', 404)]);
+
+    succeedDeployment($this->project, 1);
+
+    Http::assertSentCount(count(AssignmentRules::DEPLOY_CHECK_RETRY_DELAYS_SECONDS) + 1);
+    expect(AssignmentCheck::query()->sole())->result->value->toBe('failed')->http_status->toBe(404);
+});
+
+test('other answers, and checks asked for by staff, are recorded at once', function (AssignmentCheckTrigger $trigger, int $status): void {
+    Http::fake([CHECK_URL => Http::response('', $status)]);
+    $deployment = learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    Queue::fake([RunAssignmentCheckJob::class]);
+
+    app(RunAssignmentCheckAction::class)->handle($this->submission->id, $deployment->id, $trigger);
+
+    Queue::assertNothingPushed();
+    expect(AssignmentCheck::query()->sole())->http_status->toBe($status);
+})->with([
+    'deploy, 200' => [AssignmentCheckTrigger::Deploy, 200],
+    'deploy, 500' => [AssignmentCheckTrigger::Deploy, 500],
+    'deploy, 401' => [AssignmentCheckTrigger::Deploy, 401],
+    'manual, 404' => [AssignmentCheckTrigger::Manual, 404],
+    'manual, 503' => [AssignmentCheckTrigger::Manual, 503],
+]);
+
+test('a try queued for a deployment that no longer serves the project stops without a request', function (): void {
+    Http::fake([CHECK_URL => Http::response('ok', 200)]);
+    $old = learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    learnDeployment($this->project, DeploymentStatus::Succeeded, 2);
+
+    (new RunAssignmentCheckJob($this->submission->id, $old->id, AssignmentCheckTrigger::Deploy, 2))->handle(app(RunAssignmentCheckAction::class));
+
+    Http::assertNothingSent();
+    expect(AssignmentCheck::query()->count())->toBe(0);
+});
+
+test('a job queued before tries existed runs as the first try', function (): void {
+    Http::fake([CHECK_URL => Http::response('ok', 200)]);
+    $deployment = learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    // The previous release serialized these four keys and no `attempt`.
+    $old = sprintf(
+        'O:36:"App\\Jobs\\Learn\\RunAssignmentCheckJob":4:{s:12:"submissionId";s:36:"%s";s:12:"deploymentId";s:36:"%s";s:7:"trigger";E:39:"App\\Enums\\AssignmentCheckTrigger:Deploy";s:5:"queue";s:7:"default";}',
+        $this->submission->id,
+        $deployment->id,
+    );
+
+    $job = unserialize($old);
+    expect($job)->toBeInstanceOf(RunAssignmentCheckJob::class)
+        ->and(unserialize(serialize(new RunAssignmentCheckJob('a', 'b', AssignmentCheckTrigger::Deploy, 3)))->attempt)->toBe(3);
+
+    expect($job->attempt)->toBe(0);
+    $job->handle(app(RunAssignmentCheckAction::class));
+    expect(AssignmentCheck::query()->sole()->http_status)->toBe(200);
+});
+
+test('a try queued for a project that went to sleep stops without a request', function (): void {
+    Http::fake([CHECK_URL => Http::response('ok', 200)]);
+    $deployment = learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    $this->project->update(['runtime_status' => RuntimeStatus::Sleeping]);
+
+    (new RunAssignmentCheckJob($this->submission->id, $deployment->id, AssignmentCheckTrigger::Deploy, 2))->handle(app(RunAssignmentCheckAction::class));
+
+    Http::assertNothingSent();
+    expect(AssignmentCheck::query()->count())->toBe(0);
 });

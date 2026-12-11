@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Learn;
 
+use App\Enums\AssignmentCheckTrigger;
+
 /**
  * The fixed rules of Learn assignments (ADR-026, slice A3, decisions 8 and
  * 9 of 30 November 2026). The check path rules are in AssignmentCheckPath.
@@ -29,6 +31,30 @@ final class AssignmentRules
 
     /** The User-Agent of a check, so a participant can tell it apart in their logs. */
     public const CHECK_USER_AGENT = 'Sakala-Learn-Check/1';
+
+    /**
+     * Answers a check after a deploy asks again instead of recording: the
+     * Edge has not routed a new project yet (404, it polls its route table
+     * every few seconds), or the app behind it is not taking requests yet
+     * (502, 503). Any other answer, and the last try, is the result.
+     */
+    public const DEPLOY_CHECK_RETRY_STATUSES = [404, 502, 503];
+
+    /**
+     * The wait before each further try of a check after a deploy, in
+     * seconds: four more tries over 30 seconds, then the answer counts.
+     */
+    public const DEPLOY_CHECK_RETRY_DELAYS_SECONDS = [2, 4, 8, 16];
+
+    /** Seconds to wait before try $attempt + 1 of a check, or null when this answer is the result. */
+    public static function deployCheckRetryDelay(AssignmentCheckTrigger $trigger, ?int $httpStatus, int $attempt): ?int
+    {
+        if ($trigger !== AssignmentCheckTrigger::Deploy || ! in_array($httpStatus, self::DEPLOY_CHECK_RETRY_STATUSES, true)) {
+            return null;
+        }
+
+        return self::DEPLOY_CHECK_RETRY_DELAYS_SECONDS[$attempt] ?? null;
+    }
 
     /** "Periksa ulang" for one project: requests per window (design section 12: 1 per project per minute). */
     public const DEFAULT_RECHECK_PER_PROJECT = 1;
