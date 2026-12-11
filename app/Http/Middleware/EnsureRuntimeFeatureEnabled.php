@@ -11,13 +11,13 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Answers 404 for the endpoints of an ADR-022 to ADR-026 feature, or of
- * runtime log search,
+ * runtime log search or uptime alerts,
  * while it is off (RuntimeFeatures), as if they did not exist, so an
  * installation that has not turned it on behaves exactly as before. The
  * parameter is RuntimeFeatures::WORKERS, RuntimeFeatures::SCHEDULES,
  * RuntimeFeatures::VALKEY, RuntimeFeatures::CUSTOM_DOMAINS,
- * RuntimeFeatures::CAMPUS_VERIFICATION, RuntimeFeatures::LEARN, or
- * RuntimeFeatures::RUNTIME_LOG_SEARCH.
+ * RuntimeFeatures::CAMPUS_VERIFICATION, RuntimeFeatures::LEARN,
+ * RuntimeFeatures::RUNTIME_LOG_SEARCH, or RuntimeFeatures::UPTIME.
  */
 final class EnsureRuntimeFeatureEnabled
 {

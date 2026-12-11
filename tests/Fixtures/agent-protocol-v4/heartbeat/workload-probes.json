@@ -1,0 +1,116 @@
+{
+  "status": "ready",
+  "hostname": "runtime-01",
+  "runtime_network": "sakala-runtime",
+  "capabilities": [
+    "docker-runtime",
+    "project-inspection",
+    "dockerfile-build",
+    "railpack-info",
+    "railpack-build",
+    "caddy-file-routing",
+    "idle-sleep",
+    "workload-probes"
+  ],
+  "metadata": {
+    "version": "0.2.0",
+    "protocol_version": 4,
+    "runtime_driver": "docker",
+    "lifecycle_state": "active",
+    "uptime_seconds": 86400,
+    "detail_counts": {
+      "unhealthy_details": 0,
+      "recovered_workloads": 0,
+      "orphans": 0,
+      "stale_routes": 0,
+      "stale_images": 0,
+      "compatibility_issues": 0,
+      "probes": 4
+    },
+    "resources": {
+      "cpu_total": 4,
+      "cpu_load_1m": 0.42,
+      "memory_total_bytes": 8589934592,
+      "memory_available_bytes": 4294967296,
+      "disk_total_bytes": 107374182400,
+      "disk_available_bytes": 53687091200,
+      "workspace_used_bytes": 104857600
+    },
+    "workloads": {
+      "active": 2,
+      "starting": 0,
+      "unhealthy": 0,
+      "stopped": 1,
+      "unhealthy_details": [],
+      "probes": [
+        {
+          "project_id": "ff66ed4a-6303-4be6-8ef4-63c28b112680",
+          "deployment_id": "4f1f21ef-730d-42d5-a46d-d965353cb993",
+          "checked_at": "2026-12-05T03:00:01.204Z",
+          "outcome": "up",
+          "status_code": 200,
+          "failure": null,
+          "duration_ms": 38
+        },
+        {
+          "project_id": "11111111-1111-4111-8111-111111111111",
+          "deployment_id": "22222222-2222-4222-8222-222222222222",
+          "checked_at": "2026-12-05T03:00:01.209Z",
+          "outcome": "down",
+          "status_code": 503,
+          "failure": "http_5xx",
+          "duration_ms": 41
+        },
+        {
+          "project_id": "33333333-3333-4333-8333-333333333333",
+          "deployment_id": "44444444-4444-4444-8444-444444444444",
+          "checked_at": "2026-12-05T03:00:01.215Z",
+          "outcome": "down",
+          "status_code": null,
+          "failure": "no_connection",
+          "duration_ms": 12
+        },
+        {
+          "project_id": "55555555-5555-4555-8555-555555555555",
+          "deployment_id": "66666666-6666-4666-8666-666666666666",
+          "checked_at": "2026-12-05T03:00:01.221Z",
+          "outcome": "down",
+          "status_code": null,
+          "failure": "timeout",
+          "duration_ms": 5003
+        }
+      ]
+    },
+    "disk_pressure": {
+      "state": "normal",
+      "minimum_workspace_free_bytes": 2147483648,
+      "available_workspace_bytes": 53687091200
+    },
+    "runtime_dependencies": {
+      "git": "git version 2.47.0",
+      "docker": "27.3.1",
+      "buildx": "github.com/docker/buildx v0.17.1",
+      "railpack": "railpack 0.23.0"
+    },
+    "execution": {
+      "active_commands": 1,
+      "queued_local_commands": 0,
+      "capacity_waiting_commands": 1,
+      "active_builds": 1,
+      "maximum_concurrent_builds": 2
+    },
+    "startup_reconciliation": {
+      "captured_at": "2026-06-23T07:59:58Z",
+      "inspected_containers": 2,
+      "cleaned_workspaces": 0,
+      "reattached_log_followers": 1,
+      "recovered_execution_records": 2,
+      "recovered_workloads": [],
+      "orphans": [],
+      "stale_routes": [],
+      "stale_images": [],
+      "compatibility_issues": []
+    }
+  },
+  "sent_at": "2026-06-23T08:00:00Z"
+}

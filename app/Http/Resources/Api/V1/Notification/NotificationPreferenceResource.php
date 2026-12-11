@@ -15,7 +15,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 final class NotificationPreferenceResource extends JsonResource
 {
     /**
-     * @return array{deployment_success: bool, deployment_failure: bool, project_issue: bool, account_security: bool, workspace: bool, email: array{deployment_success: bool, deployment_failure: bool, project_issue: bool}}
+     * @return array{deployment_success: bool, deployment_failure: bool, project_issue: bool, account_security: bool, workspace: bool, project_uptime: bool, email: array{deployment_success: bool, deployment_failure: bool, project_issue: bool, project_uptime: bool}}
      */
     public function toArray(Request $request): array
     {
@@ -37,6 +37,12 @@ final class NotificationPreferenceResource extends JsonResource
              */
             'workspace' => $preferences[NotificationCategory::Workspace->value],
             /**
+             * A running app stopped answering its uptime checks, or answered again. Default true.
+             *
+             * @var bool
+             */
+            'project_uptime' => $preferences[NotificationCategory::ProjectUptime->value],
+            /**
              * Email, independent of the in-app switch above. Only categories that can be emailed are listed:
              * `account_security` and `workspace` have no email preference.
              */
@@ -47,6 +53,12 @@ final class NotificationPreferenceResource extends JsonResource
                 'deployment_failure' => $email[NotificationCategory::DeploymentFailure->value],
                 /** Default true. A crash of the running app, or a push that auto-deploy skipped. */
                 'project_issue' => $email[NotificationCategory::ProjectIssue->value],
+                /**
+                 * Default true. A running app that stopped answering, and its recovery when the first was emailed.
+                 *
+                 * @var bool
+                 */
+                'project_uptime' => $email[NotificationCategory::ProjectUptime->value],
             ],
         ];
     }

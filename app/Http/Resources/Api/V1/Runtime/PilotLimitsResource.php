@@ -9,6 +9,7 @@ use App\Models\ManagedValkey;
 use App\Services\CustomDomain\CustomDomainPolicy;
 use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Schedule\SchedulePolicy;
+use App\Services\Uptime\UptimePolicy;
 use App\Support\Runtime\RuntimeFeatures;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -77,6 +78,7 @@ final class PilotLimitsResource extends JsonResource
     {
         $limits = $this->resource->limits;
         $runtimeLogs = app(RuntimeLogPolicy::class);
+        $uptime = app(UptimePolicy::class);
 
         return [
             /** The workspace these quotas and maximums belong to. */
@@ -312,6 +314,19 @@ final class PilotLimitsResource extends JsonResource
                 'retention_days' => $runtimeLogs->retentionDays(),
                 'daily_bytes' => $runtimeLogs->dailyBytes(),
                 'max_window_days' => RuntimeLogPolicy::MAX_WINDOW_DAYS,
+            ],
+            /**
+             * Uptime alerts on this installation. `enabled` follows `SAKALA_UPTIME_ALERTS_ENABLED`; while it is false
+             * `projects/{project}/uptime` answers 404 and the Console hides the uptime card. An app is down after
+             * `failures_before_alert` failed checks in a row and up again after `successes_before_recovery` answered
+             * ones.
+             *
+             * @var array{enabled: bool, failures_before_alert: int, successes_before_recovery: int}
+             */
+            'uptime' => [
+                'enabled' => RuntimeFeatures::uptimeEnabled(),
+                'failures_before_alert' => $uptime->failuresBeforeAlert(),
+                'successes_before_recovery' => $uptime->successesBeforeRecovery(),
             ],
         ];
     }

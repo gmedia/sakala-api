@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Support\Mail;
 
 use App\Data\Notification\ProjectAlertMailData;
+use App\Data\Notification\UptimeAlertMailData;
 use App\Enums\ClassroomNotice;
 use App\Enums\DeploymentStatus;
 use App\Enums\EdgeHealthReason;
 use App\Enums\ProjectAlert;
+use App\Enums\UptimeFailureReason;
 use App\Models\User;
 use App\Notifications\Account\AccountDeletedNotification;
 use App\Notifications\Auth\ConfirmEmailChangeNotification;
@@ -75,6 +77,20 @@ final class MailPreviewCatalog
             summary: 'Deployment gagal saat proses build aplikasi.',
             recoveryHint: 'Buka log deployment untuk melihat error-nya, perbaiki di repository (dependency, script build, atau Dockerfile), lalu commit dan deploy ulang.',
             previousVersionServing: true,
+        );
+        $unreachableSince = CarbonImmutable::parse('2026-12-05 07:02:00', 'UTC');
+        $unreachable = new ProjectAlertMailData(
+            alert: ProjectAlert::AppUnreachable,
+            projectId: $projectId,
+            projectName: 'toko-kopi-web',
+            deploymentId: $deploymentId,
+            deploymentSequence: 6,
+            uptime: new UptimeAlertMailData(
+                since: $unreachableSince,
+                failures: 3,
+                reason: UptimeFailureReason::Http5xx,
+                statusCode: 502,
+            ),
         );
 
         return [
@@ -238,6 +254,34 @@ final class MailPreviewCatalog
                     projectId: $projectId,
                     projectName: 'toko-kopi-web',
                     summary: 'laporan-harian',
+                )),
+                'notifiable' => $user,
+            ],
+            'project-app-unreachable' => [
+                'trigger' => 'Pemeriksaan uptime aplikasi yang berjalan gagal 3 kali berturut-turut',
+                'notification' => new ProjectAlertMailNotification($unreachable),
+                'notifiable' => $user,
+            ],
+            'project-app-unreachable-repeated' => [
+                'trigger' => 'Aplikasi tidak menjawab lagi setelah jendela penggabungan, dengan kejadian yang tidak dikirim di antaranya',
+                'notification' => new ProjectAlertMailNotification($unreachable, heldBack: 2),
+                'notifiable' => $user,
+            ],
+            'project-app-recovered' => [
+                'trigger' => 'Aplikasi yang dilaporkan tidak menjawab lewat email menjawab 2 pemeriksaan berturut-turut',
+                'notification' => new ProjectAlertMailNotification(new ProjectAlertMailData(
+                    alert: ProjectAlert::AppRecovered,
+                    projectId: $projectId,
+                    projectName: 'toko-kopi-web',
+                    deploymentId: $deploymentId,
+                    deploymentSequence: 6,
+                    uptime: new UptimeAlertMailData(
+                        since: $unreachableSince,
+                        failures: 3,
+                        reason: UptimeFailureReason::Http5xx,
+                        statusCode: 502,
+                        recoveredAt: $unreachableSince->addMinutes(17),
+                    ),
                 )),
                 'notifiable' => $user,
             ],

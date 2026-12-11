@@ -29,6 +29,10 @@ enum ProjectAlert: string
     case CustomDomainReactivated = 'custom_domain_reactivated';
     /** Another project verified the name of a disabled custom domain; `summary` is the hostname. */
     case CustomDomainReleased = 'custom_domain_released';
+    /** A running app failed its uptime checks UptimePolicy::failuresBeforeAlert() times in a row. */
+    case AppUnreachable = 'app_unreachable';
+    /** An app that was reported unreachable answers its checks again; only after an AppUnreachable email. */
+    case AppRecovered = 'app_recovered';
 
     public function category(): NotificationCategory
     {
@@ -44,6 +48,8 @@ enum ProjectAlert: string
             self::CustomDomainDisabled,
             self::CustomDomainReactivated,
             self::CustomDomainReleased => NotificationCategory::ProjectIssue,
+            self::AppUnreachable,
+            self::AppRecovered => NotificationCategory::ProjectUptime,
         };
     }
 }
