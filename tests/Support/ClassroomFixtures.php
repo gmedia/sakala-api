@@ -7,12 +7,15 @@ use App\Actions\Classroom\CreateClassroomAction;
 use App\Actions\Classroom\CreateClassroomJoinLinkAction;
 use App\Actions\Classroom\ImportClassroomRosterAction;
 use App\Actions\Classroom\JoinClassroomAction;
+use App\Actions\Classroom\SweepClassroomsAction;
 use App\Data\Classroom\ClassroomSettingsData;
+use App\Data\Classroom\ClassroomSweepData;
 use App\Data\Learn\AssignmentSettingsData;
 use App\Enums\ClassroomStaffRole;
 use App\Enums\DeploymentStatus;
 use App\Enums\ProjectStatus;
 use App\Enums\RuntimeStatus;
+use App\Models\AgentNode;
 use App\Models\Assignment;
 use App\Models\Classroom;
 use App\Models\ClassroomStaff;
@@ -152,6 +155,24 @@ function learnDeployment(Project $project, DeploymentStatus $status, int $sequen
     }
 
     return $deployment;
+}
+
+/**
+ * A project in $seat that runs: its succeeded deployment sits on a node, as
+ * the agent leaves it, so it can be put to sleep (slice A5).
+ */
+function learnRunningProject(Workspace $seat, User $owner, array $attributes = []): Project
+{
+    $project = Project::factory()->inWorkspace($seat, $owner)->create($attributes);
+    learnDeployment($project, DeploymentStatus::Succeeded, 1, ['agent_node_id' => AgentNode::factory()->create()->id]);
+
+    return $project->refresh();
+}
+
+/** Runs classrooms:sweep the way the scheduler does and returns what it did. */
+function learnSweep(): ClassroomSweepData
+{
+    return app(SweepClassroomsAction::class)->handle();
 }
 
 /** Projects live at https://<slug>.sakala.app, as on hosted Sakala, whatever the local .env says. */

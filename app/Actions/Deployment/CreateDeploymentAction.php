@@ -15,6 +15,9 @@ use App\Enums\RepositoryAccess;
 use App\Enums\RepositoryAccessState;
 use App\Enums\RollbackIneligibleReason;
 use App\Enums\UsageSignalType;
+use App\Exceptions\Classroom\ClassroomBuildLimitException;
+use App\Exceptions\Classroom\ClassroomContainerLimitException;
+use App\Exceptions\Classroom\ProjectMovedException;
 use App\Exceptions\GitHub\GithubRateLimitedException;
 use App\Exceptions\Runtime\ActiveContainerLimitExceededException;
 use App\Exceptions\Runtime\ActiveDeploymentLimitExceededException;
@@ -27,23 +30,27 @@ use App\Exceptions\Runtime\WorkerContainerLimitExceededException;
 use App\Exceptions\Valkey\ValkeyNodeMismatchException;
 use App\Jobs\Deployment\SimulatedDeploymentJob;
 use App\Models\AgentCommand;
+use App\Models\AuditEvent;
 use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\Project;
 use App\Models\User;
-use App\Models\Workspace;
 use App\Services\Agent\AgentNodeSchedulerService;
 use App\Services\Bucket\BucketConnectionEnvironment;
 use App\Services\Database\DatabaseConnectionEnvironment;
 use App\Services\Deployment\DeploymentInspectionHold;
 use App\Services\GitHub\GithubBranchService;
 use App\Services\GitHub\GithubRepositoryAccessService;
+use App\Services\Learn\ClassSeatGate;
+use App\Services\Runtime\ContainerSlotLock;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Valkey\ValkeyConnectionEnvironment;
 use App\Support\Database\TransactionRetry;
 use App\Support\Deployment\DeploymentRollbackEligibility;
 use App\Support\GitHub\CommitMessage;
+use App\Support\GitHub\CommitReference;
 use App\Support\Project\DeploymentConfigFingerprint;
+use App\Support\Project\DeploymentConfigSnapshot;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -54,6 +61,12 @@ final class CreateDeploymentAction
 {
     /** Usage signal scope of the limits that count across a workspace. */
     private const WORKSPACE_SCOPE = 'workspace';
+
+    /** Usage signal scope of the limits that count across the seats of a class (ADR-026). */
+    private const CLASSROOM_SCOPE = 'classroom';
+
+    /** Audit action of a deployment of a commit a member named (`commit_sha`). */
+    public const COMMIT_REQUESTED_AUDIT_ACTION = 'deployment.commit_requested';
 
     private function findExistingDeployment(
         Project $project,
@@ -78,7 +91,8 @@ final class CreateDeploymentAction
 
         if ($existing->branch !== $data->branch
             || $existing->requested_resources !== $requestedResources
-            || $existing->rollback_target_deployment_id !== $data->rollbackTarget?->id) {
+            || $existing->rollback_target_deployment_id !== $data->rollbackTarget?->id
+            || ($data->requestedCommit !== null && ! CommitReference::matches($data->requestedCommit, $existing->commit_sha))) {
             throw new ConflictHttpException(
                 'Idempotency key ini sudah dipakai untuk deployment lain. Pakai key baru.'
             );
@@ -112,6 +126,8 @@ final class CreateDeploymentAction
         private readonly PlanDeploymentBuildAction $planBuild,
         private readonly RecordRollbackAction $recordRollback,
         private readonly DeploymentInspectionHold $inspectionHold,
+        private readonly ContainerSlotLock $slotLock,
+        private readonly ClassSeatGate $classSeats,
     ) {}
 
     /**
@@ -138,6 +154,36 @@ final class CreateDeploymentAction
             }
 
             return ['sha' => (string) $known->commit_sha, 'message' => $known->commit_message];
+        }
+    }
+
+    /**
+     * A commit a member named, checked on the branch (GithubBranchService::getCommitOnBranch()).
+     * While GitHub rate limits us, a commit this project already deployed from
+     * the branch is accepted without asking: it was on the branch then, and
+     * if a force push took it off the branch since, GitHub may still serve it
+     * by SHA, so it can be deployed again (docs/API_CONVENTIONS.md).
+     *
+     * @return array{sha: string, message: string|null}
+     */
+    private function resolveRequestedCommit(Project $project, string $branch, string $commit): array
+    {
+        try {
+            return $this->githubBranchService->getCommitOnBranch($project, $branch, $commit);
+        } catch (GithubRateLimitedException $exception) {
+            $known = Deployment::query()
+                ->where('project_id', $project->id)
+                ->where('branch', $branch)
+                ->where('commit_sha', 'like', $commit.'%')
+                ->orderByDesc('sequence')
+                ->get(['commit_sha', 'commit_message']);
+
+            // An abbreviation that names two known commits is not a safe guess.
+            if ($known->isEmpty() || $known->pluck('commit_sha')->unique()->count() > 1) {
+                throw $exception;
+            }
+
+            return ['sha' => (string) $known->first()->commit_sha, 'message' => $known->first()->commit_message];
         }
     }
 
@@ -178,11 +224,13 @@ final class CreateDeploymentAction
             throw new RepositoryAccessRevokedException;
         }
 
-        // A push webhook already names the commit; only a manual deployment has
-        // to ask GitHub for the branch head.
-        $commit = $data->commit_sha !== null
-            ? ['sha' => $data->commit_sha, 'message' => $data->commit_message]
-            : $this->resolveBranchHead($project, $data->branch);
+        // A push webhook already names the commit; a manual deployment asks
+        // GitHub for the branch head, or checks the commit the member named.
+        $commit = match (true) {
+            $data->commit_sha !== null => ['sha' => $data->commit_sha, 'message' => $data->commit_message],
+            $data->requestedCommit !== null => $this->resolveRequestedCommit($project, $data->branch, $data->requestedCommit),
+            default => $this->resolveBranchHead($project, $data->branch),
+        };
 
         $created = false;
 
@@ -197,14 +245,11 @@ final class CreateDeploymentAction
                 // A deadlock retry runs this again from the start.
                 $created = false;
 
-                // The workspace row first: its quotas span all of its projects,
-                // so two deployments in one workspace are counted one at a time.
-                if ($project->workspace_id !== null) {
-                    Workspace::query()
-                        ->whereKey($project->workspace_id)
-                        ->lockForUpdate()
-                        ->firstOrFail();
-                }
+                // The workspace row first, then a class seat's class: the
+                // quotas of a workspace span all of its projects, and those of
+                // a class all of its seats (ADR-026), so two deployments are
+                // counted one at a time (ContainerSlotLock for the lock order).
+                $classroom = $this->slotLock->lock($project->workspace_id);
 
                 /** @var Project $lockedProject */
                 $lockedProject = Project::query()
@@ -225,6 +270,23 @@ final class CreateDeploymentAction
                 if ($lockedProject->status === ProjectStatus::Suspended) {
                     throw new ProjectSuspendedException;
                 }
+
+                // The workspace locked above is the one read before the
+                // transaction. A participant who moved the project to their
+                // personal workspace meanwhile (ADR-026) changed it, and the
+                // new one is not locked, so its limits cannot be counted:
+                // refuse with PROJECT_MOVED. Nothing here retries; the client
+                // sends the request again, which reads and locks the new one.
+                if ($lockedProject->workspace_id !== $project->workspace_id) {
+                    throw new ProjectMovedException;
+                }
+
+                // A class seat whose class ended, or whose participant was
+                // removed, deploys nothing new (ADR-026, slice A5). Decided on
+                // the class locked above: a teacher ending the class now
+                // either waits for this deployment or makes it wait and
+                // refuses it.
+                $this->classSeats->ensureOpen($lockedProject->workspace, $classroom);
 
                 // Decided under the lock: the active deployment and the
                 // branch cannot change before the rollback is created.
@@ -254,6 +316,7 @@ final class CreateDeploymentAction
                     $user,
                     $lockedProject,
                     $settings->workerContainers(),
+                    $classroom,
                 );
 
                 // Resolve effective runtime limits
@@ -326,6 +389,7 @@ final class CreateDeploymentAction
                     $this->runtimeLimitService->checkBuildRateLimit(
                         $user,
                         $lockedProject,
+                        $classroom,
                     );
                 }
 
@@ -359,6 +423,7 @@ final class CreateDeploymentAction
                     'branch' => $data->branch,
                     'commit_sha' => $commit['sha'],
                     'commit_message' => CommitMessage::subject($commit['message']),
+                    'commit_pinned' => $data->pinsCommit(),
                     // Fixed at creation: a later port change only affects the next
                     // deployment. While the inspection that may find the port is
                     // still running, the command is held and gets the port then.
@@ -375,6 +440,9 @@ final class CreateDeploymentAction
                     // What `redeploy_required` compares with the project later,
                     // taken from the same locked row as the payload below.
                     'config_fingerprint' => $lockedProject->deploymentConfigFingerprint(),
+                    // The same configuration part by part, so `pending_changes`
+                    // can name what differs later; never a variable's value.
+                    'config_snapshot' => DeploymentConfigSnapshot::forProject($lockedProject, $variables),
                     'build_fingerprint' => $buildFingerprint,
                     'build_mode' => $buildPlan->mode,
                     'image_source_deployment_id' => $buildPlan->imageSourceDeploymentId,
@@ -463,6 +531,10 @@ final class CreateDeploymentAction
                     $this->recordRollback->handle($lockedProject, $deployment, $data->rollbackTarget, $user);
                 }
 
+                if ($data->requestedCommit !== null) {
+                    $this->auditRequestedCommit($lockedProject, $deployment, $user);
+                }
+
                 return $deployment;
             }, TransactionRetry::ATTEMPTS);
 
@@ -501,6 +573,24 @@ final class CreateDeploymentAction
             );
 
             throw $e;
+        } catch (ClassroomContainerLimitException $e) {
+            $this->recordAction->handle(
+                type: UsageSignalType::RejectedLimits,
+                count: 1,
+                scope: self::CLASSROOM_SCOPE,
+                tags: ['limit_name' => ClassroomContainerLimitException::LIMIT_NAME],
+            );
+
+            throw $e;
+        } catch (ClassroomBuildLimitException $e) {
+            $this->recordAction->handle(
+                type: UsageSignalType::RejectedLimits,
+                count: 1,
+                scope: self::CLASSROOM_SCOPE,
+                tags: ['limit_name' => ClassroomBuildLimitException::LIMIT_NAME],
+            );
+
+            throw $e;
         } catch (BuildRateLimitExceededException $e) {
             $this->recordAction->handle(
                 type: UsageSignalType::RejectedLimits,
@@ -523,5 +613,29 @@ final class CreateDeploymentAction
 
             throw $e;
         }
+    }
+
+    /**
+     * Who deployed a commit other than the head, and how: an older commit can
+     * bring back code a later commit fixed, so it is on the record like a
+     * rollback. Auto-deploy is left as it is (docs/API_CONVENTIONS.md).
+     */
+    private function auditRequestedCommit(Project $lockedProject, Deployment $deployment, User $user): void
+    {
+        AuditEvent::create([
+            'actor_type' => User::class,
+            'actor_id' => (string) $user->id,
+            'action' => self::COMMIT_REQUESTED_AUDIT_ACTION,
+            'subject_type' => Deployment::class,
+            'subject_id' => $deployment->id,
+            'ip_address' => request()->ip(),
+            'user_agent' => request()->userAgent(),
+            'metadata' => [
+                'project_id' => $lockedProject->id,
+                'branch' => $deployment->branch,
+                'commit_sha' => $deployment->commit_sha,
+                'build_mode' => $deployment->build_mode->value,
+            ],
+        ]);
     }
 }

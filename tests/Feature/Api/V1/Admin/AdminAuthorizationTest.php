@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Enums\ClassroomStaffRole;
 use App\Enums\UserRole;
 use App\Models\AgentCommand;
 use App\Models\AgentNode;
 use App\Models\AuditEvent;
+use App\Models\Classroom;
 use App\Models\Deployment;
 use App\Models\Feedback;
 use App\Models\InstitutionDomain;
@@ -40,6 +42,8 @@ function adminApiRoutes(): array
     $domain = ProjectDomain::factory()->create(['project_id' => $project->id]);
     $verification = InstitutionVerification::factory()->create(['user_id' => $user->id]);
     $institutionDomain = InstitutionDomain::query()->create(['domain' => 'kampus.ac.id']);
+    $classroom = Classroom::factory()->create();
+    $staff = addClassroomStaff($classroom, $user, ClassroomStaffRole::Teacher);
 
     return [
         'overview' => ['GET', '/api/v1/admin/overview'],
@@ -87,6 +91,14 @@ function adminApiRoutes(): array
         'institution domains index' => ['GET', '/api/v1/admin/institution-domains'],
         'institution domains store' => ['POST', '/api/v1/admin/institution-domains'],
         'institution domains update' => ['PATCH', "/api/v1/admin/institution-domains/{$institutionDomain->id}"],
+        'classrooms index' => ['GET', '/api/v1/admin/classrooms'],
+        'classrooms show' => ['GET', "/api/v1/admin/classrooms/{$classroom->id}"],
+        'classrooms end' => ['POST', "/api/v1/admin/classrooms/{$classroom->id}/end"],
+        'classrooms reopen' => ['POST', "/api/v1/admin/classrooms/{$classroom->id}/reopen"],
+        'classrooms appoint teacher' => ['POST', "/api/v1/admin/classrooms/{$classroom->id}/teachers"],
+        'classrooms revoke staff' => ['POST', "/api/v1/admin/classrooms/{$classroom->id}/staff/{$staff->id}/revoke"],
+        'assignment snapshots index' => ['GET', '/api/v1/admin/assignment-snapshots'],
+        'assignment snapshots totals' => ['GET', '/api/v1/admin/assignment-snapshots/totals'],
         'pilot validation metrics' => ['GET', '/api/v1/admin/metrics/pilot-validation'],
         'signals' => ['GET', '/api/v1/admin/signals'],
     ];
@@ -105,8 +117,8 @@ test('the route list covers every admin route', function (): void {
 
     $covered = collect(adminApiRoutes())
         ->map(fn (array $route): string => $route[0].' '.preg_replace(
-            ['#/projects/[^/]+#', '#/users/\d+#', '#/workspaces/[^/]+#', '#/limit-profiles/[^/]+#', '#/deployments/(?!failures|failure-summary)[^/]+#', '#/agents/[^/]+/commands/[^/]+#', '#/agents/(?!.*commands/\{)[^/]+#', '#/feedback/[^/]+#', '#/custom-domains/[^/]+/#', '#/institution-verifications/[^/]+/#', '#/institution-domains/[^/]+#'],
-            ['/projects/{project}', '/users/{user}', '/workspaces/{workspace}', '/limit-profiles/{limitProfile}', '/deployments/{deployment}', '/agents/{agent}/commands/{command}', '/agents/{agent}', '/feedback/{feedback}', '/custom-domains/{domain}/', '/institution-verifications/{verification}/', '/institution-domains/{institutionDomain}'],
+            ['#/projects/[^/]+#', '#/users/\d+#', '#/workspaces/[^/]+#', '#/limit-profiles/[^/]+#', '#/deployments/(?!failures|failure-summary)[^/]+#', '#/agents/[^/]+/commands/[^/]+#', '#/agents/(?!.*commands/\{)[^/]+#', '#/feedback/[^/]+#', '#/custom-domains/[^/]+/#', '#/institution-verifications/[^/]+/#', '#/institution-domains/[^/]+#', '#/staff/[^/]+/#', '#/classrooms/[^/]+#'],
+            ['/projects/{project}', '/users/{user}', '/workspaces/{workspace}', '/limit-profiles/{limitProfile}', '/deployments/{deployment}', '/agents/{agent}/commands/{command}', '/agents/{agent}', '/feedback/{feedback}', '/custom-domains/{domain}/', '/institution-verifications/{verification}/', '/institution-domains/{institutionDomain}', '/staff/{staff}/', '/classrooms/{classroom}'],
             ltrim($route[1], '/'),
         ))
         ->sort()

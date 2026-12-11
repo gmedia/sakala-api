@@ -9,6 +9,8 @@ use App\Enums\AssignmentCheckTrigger;
 use App\Enums\AssignmentParticipantStatus;
 use App\Enums\ClassroomRosterIssue;
 use App\Enums\ClassroomRosterRowStatus;
+use App\Enums\LearnSurveyQuestionTrend;
+use App\Enums\LearnSurveyReuse;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 // The Console generates its types from the OpenAPI document. An enum written
@@ -77,4 +79,18 @@ test('assignment statuses, check results, and skip reasons are the PHP enums in 
     // The summary counts name every status, so a new status cannot be left out of `counts`.
     expect($schemas['AssignmentSummaryResource']['properties']['counts']['required'])
         ->toBe(array_column(AssignmentParticipantStatus::cases(), 'value'));
+});
+
+test('the survey answers are the PHP enums, and snapshot counts list every derived status (slice A6)', function (): void {
+    $schemas = classroomOpenApiDocument()['components']['schemas'];
+    $survey = $schemas['ClassroomSurveyResource']['properties'];
+    $statuses = array_column(AssignmentParticipantStatus::cases(), 'value');
+
+    expect($survey['reuse']['anyOf'][0]['$ref'])->toBe('#/components/schemas/LearnSurveyReuse')
+        ->and($survey['technical_questions']['anyOf'][0]['$ref'])->toBe('#/components/schemas/LearnSurveyQuestionTrend')
+        ->and($schemas['LearnSurveyReuse']['enum'])->toBe(array_column(LearnSurveyReuse::cases(), 'value'))
+        ->and($schemas['LearnSurveyQuestionTrend']['enum'])->toBe(array_column(LearnSurveyQuestionTrend::cases(), 'value'))
+        ->and($schemas['FeedbackCategory']['enum'])->toContain('learn_pilot')
+        ->and(array_keys($schemas['AssignmentSnapshotResource']['properties']['counts']['properties']))->toEqualCanonicalizing($statuses)
+        ->and(array_keys($schemas['AdminAssignmentSnapshotTotalsResource']['properties']['counts']['properties']))->toEqualCanonicalizing($statuses);
 });
