@@ -145,8 +145,8 @@ final class SearchRuntimeLogsRequest extends FormRequest
     private function window(): RuntimeLogWindowData
     {
         return app(RuntimeLogPolicy::class)->window(
-            $this->filled('since') ? CarbonImmutable::parse($this->string('since')->toString()) : null,
-            $this->filled('until') ? CarbonImmutable::parse($this->string('until')->toString()) : null,
+            $this->filled('since') ? CarbonImmutable::parse($this->string('since')->toString())->utc() : null,
+            $this->filled('until') ? CarbonImmutable::parse($this->string('until')->toString())->utc() : null,
         );
     }
 }

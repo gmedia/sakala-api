@@ -8,6 +8,7 @@ use App\Enums\ClassroomEnrollmentStatus;
 use App\Enums\ClassroomParticipantState;
 use App\Enums\ClassroomStaffRole;
 use App\Enums\ClassroomStatus;
+use App\Models\Concerns\StoresDatesInUtc;
 use Carbon\CarbonImmutable;
 use Closure;
 use Database\Factories\ClassroomFactory;
@@ -58,7 +59,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Classroom extends Model
 {
     /** @use HasFactory<ClassroomFactory> */
-    use HasFactory, HasUuids;
+    use HasFactory, HasUuids, StoresDatesInUtc;
 
     public static function hashToken(string $token): string
     {

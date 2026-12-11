@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\StoresDatesInUtc;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -30,7 +31,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['classroom_id', 'title', 'description', 'template_repository', 'check_path', 'due_at', 'allows_late', 'position'])]
 class Assignment extends Model
 {
-    use HasUuids;
+    use HasUuids, StoresDatesInUtc;
 
     /** GitHub's "Use this template" page, where a participant makes their own repository from the template. */
     public function templateGenerateUrl(): ?string
