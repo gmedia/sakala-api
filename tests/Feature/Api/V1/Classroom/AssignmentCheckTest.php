@@ -522,3 +522,33 @@ test('a try queued for a deployment that no longer serves the project stops with
     Http::assertNothingSent();
     expect(AssignmentCheck::query()->count())->toBe(0);
 });
+
+test('a job queued before tries existed runs as the first try', function (): void {
+    Http::fake([CHECK_URL => Http::response('ok', 200)]);
+    $deployment = learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    // The previous release serialized these four keys and no `attempt`.
+    $old = sprintf(
+        'O:36:"App\\Jobs\\Learn\\RunAssignmentCheckJob":4:{s:12:"submissionId";s:36:"%s";s:12:"deploymentId";s:36:"%s";s:7:"trigger";E:39:"App\\Enums\\AssignmentCheckTrigger:Deploy";s:5:"queue";s:7:"default";}',
+        $this->submission->id,
+        $deployment->id,
+    );
+
+    $job = unserialize($old);
+    expect($job)->toBeInstanceOf(RunAssignmentCheckJob::class)
+        ->and(unserialize(serialize(new RunAssignmentCheckJob('a', 'b', AssignmentCheckTrigger::Deploy, 3)))->attempt)->toBe(3);
+
+    expect($job->attempt)->toBe(0);
+    $job->handle(app(RunAssignmentCheckAction::class));
+    expect(AssignmentCheck::query()->sole()->http_status)->toBe(200);
+});
+
+test('a try queued for a project that went to sleep stops without a request', function (): void {
+    Http::fake([CHECK_URL => Http::response('ok', 200)]);
+    $deployment = learnDeployment($this->project, DeploymentStatus::Succeeded, 1);
+    $this->project->update(['runtime_status' => RuntimeStatus::Sleeping]);
+
+    (new RunAssignmentCheckJob($this->submission->id, $deployment->id, AssignmentCheckTrigger::Deploy, 2))->handle(app(RunAssignmentCheckAction::class));
+
+    Http::assertNothingSent();
+    expect(AssignmentCheck::query()->count())->toBe(0);
+});

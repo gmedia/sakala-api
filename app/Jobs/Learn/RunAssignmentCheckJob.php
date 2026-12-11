@@ -28,13 +28,21 @@ final class RunAssignmentCheckJob implements ShouldQueueAfterCommit
 
     private const RECORD_MARGIN_SECONDS = 5;
 
+    /**
+     * 0 for the first try; a check after a deploy tries again
+     * (AssignmentRules::DEPLOY_CHECK_RETRY_DELAYS_SECONDS). A declared
+     * default, not a promoted parameter: a job queued before this property
+     * existed is unserialized without it and must read 0.
+     */
+    public int $attempt = 0;
+
     public function __construct(
         public readonly string $submissionId,
         public readonly string $deploymentId,
         public readonly AssignmentCheckTrigger $trigger,
-        /** 0 for the first try; a check after a deploy tries again (AssignmentRules::DEPLOY_CHECK_RETRY_DELAYS_SECONDS). */
-        public readonly int $attempt = 0,
+        int $attempt = 0,
     ) {
+        $this->attempt = $attempt;
         // `sakala.learn.check_queue`: hosted keeps checks apart from email (docs/CONFIGURATION.md).
         $this->onQueue((string) config('sakala.learn.check_queue', 'default'));
     }
