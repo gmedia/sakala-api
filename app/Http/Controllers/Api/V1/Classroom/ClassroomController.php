@@ -80,7 +80,7 @@ final class ClassroomController extends Controller
     }
 
     /**
-     * Delete a class nobody takes part in, with its staff. Teachers only. Its team can then be deleted.
+     * Delete a class nobody takes part in, with its staff and the empty seats of removed participants. Teachers only. Its team can then be deleted. A removed seat that still holds something keeps its `seat_deletes_at`, and the class waits for it.
      *
      * @status 204
      */

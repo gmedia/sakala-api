@@ -17,8 +17,10 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Deletes one participant's class seat and what the class kept about them
- * (ADR-026, slice A5): at the class's `purge_at`, or 14 days after a teacher
- * removed the participant. The seat goes the way a personal workspace goes
+ * (ADR-026, slice A5): at the class's `purge_at`, 14 days after a teacher
+ * removed the participant, or when a teacher deletes the class and the
+ * removed participant's seat is already empty (DeleteClassroomAction). The
+ * seat goes the way a personal workspace goes
  * with its account (WorkspaceContentEraser): projects through the normal
  * delete path (soft delete, purged after 30 days like any project, secrets
  * erased now), databases, buckets, and Valkey stores dropped on their nodes.
@@ -44,6 +46,9 @@ final class ClassSeatEraser
 
     /** Audit `reason`: the participant was removed 14 days ago. */
     public const REASON_PARTICIPANT_REMOVED = 'participant_removed';
+
+    /** Audit `reason`: a teacher deleted the class while the removed participant's seat was already empty. */
+    public const REASON_CLASSROOM_DELETED = 'classroom_deleted';
 
     public function __construct(
         private readonly WorkspaceContentEraser $eraser,

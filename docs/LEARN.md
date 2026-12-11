@@ -117,7 +117,7 @@ Semua di bawah `/api/v1`. Pesan error berbahasa Indonesia; Console membaca `code
 | `GET` | `app/classrooms/{classroom}` | pengajar, mentor | – | `200` `ClassroomResource` | – |
 | `PATCH` | `app/classrooms/{classroom}` | pengajar | field mana pun dari `POST` | `200` `ClassroomResource` | `409 CLASSROOM_ENDED_BY_ADMIN` (mengubah `ends_at` kelas yang diakhiri admin), `409 CLASSROOM_PURGED`, `409 CLASSROOM_PURGE_STARTED`, `422 errors.archive_days` ([Memperpanjang](#mengakhiri-lebih-awal-dan-memperpanjang)) |
 | `POST` | `app/classrooms/{classroom}/end` | pengajar | – | `200` `ClassroomResource` (`archived`) | `409 CLASSROOM_ARCHIVED`, `409 CLASSROOM_PURGED` |
-| `DELETE` | `app/classrooms/{classroom}` | pengajar | – | `204` | `409 CLASSROOM_NOT_EMPTY` |
+| `DELETE` | `app/classrooms/{classroom}` | pengajar | – | `204` | `409 CLASSROOM_NOT_EMPTY`, `409 CLASSROOM_REMOVED_SEATS_PENDING` ([Menghapus kelas dengan peserta yang dikeluarkan](#menghapus-kelas-dengan-peserta-yang-dikeluarkan)) |
 | `GET` | `app/classrooms/{classroom}/join-link` | pengajar | – | `200` `ClassroomJoinLinkResource` | `404 CLASSROOM_JOIN_LINK_MISSING` |
 | `POST` | `app/classrooms/{classroom}/join-link` | pengajar | – | `201` `ClassroomJoinLinkResource` | `409 CLASSROOM_ARCHIVED` |
 | `DELETE` | `app/classrooms/{classroom}/join-link` | pengajar | – | `204`, juga bila tidak ada tautan | – |
@@ -356,6 +356,7 @@ Apakah akun ini bisa bergabung (email belum terverifikasi, sudah bergabung, kela
 | `CLASSROOM_ALREADY_JOINED` | `409` | Akun sudah peserta aktif kelas itu. Console membuka kelas (`classroom_id`) atau ruangnya (`seat_workspace_id`); nama kelas sudah ada dari `GET public/classroom-invites/{token}`. | `classroom_id` (string UUID, selalu ada), `seat_workspace_id` (string UUID atau null; `null` hanya bila dua permintaan bergabung bersamaan dan index unik yang menolak) |
 | `CLASSROOM_JOIN_LINK_MISSING` | `404` | Kelas tidak punya tautan yang berlaku untuk disalin ulang. | – |
 | `CLASSROOM_NOT_EMPTY` | `409` | Menghapus kelas yang masih punya peserta aktif. Dihitung di bawah row lock kelas. | `participants` (integer) |
+| `CLASSROOM_REMOVED_SEATS_PENDING` | `409` | Menghapus kelas tanpa peserta aktif, tetapi ruang peserta yang dikeluarkan masih berisi proyek, database, bucket, atau Valkey. Ruang `removed` yang sudah kosong sudah dihapus. Kelas tidak dihapus. | `seats` (integer), `deletes_at` (string ISO 8601 atau null: `seat_deletes_at` paling akhir dari ruang itu) |
 | `CLASSROOM_LAST_TEACHER` | `409` | Perubahan akan membuat kelas tanpa pengajar ([Kelas selalu punya pengajar](#kelas-selalu-punya-pengajar)). | `classroom_ids` (array of string UUID) |
 | `CLASSROOM_STAFF_NOT_ELIGIBLE` | `422` | Akun bukan anggota host, atau `viewer` host yang diminta menjadi pengajar. | – |
 | `CLASSROOM_ALREADY_STAFF` | `409` | Akun sudah staf kelas ini; ubah perannya dengan `PATCH`. Dijaga juga oleh index unik `(classroom_id, user_id)`. | – |
@@ -705,6 +706,17 @@ Penyapu tetap berjalan walaupun `SAKALA_LEARN_ENABLED=false`, sama seperti penya
 ### Mengeluarkan peserta
 
 `DELETE app/classrooms/{classroom}/participants/{enrollment}` (pengajar) memperlakukan ruang peserta itu seperti kelas yang selesai: keanggotaan menjadi `removed` dengan `removed_at`, proyek yang berjalan di ruangnya ditidurkan, deploy dan proyek baru di sana dijawab `409 CLASSROOM_PARTICIPANT_REMOVED`, dan peserta menerima notifikasi serta email dengan tanggal ruangnya dihapus. Peserta tetap `owner` ruangnya, jadi masih bisa membangunkan dan memindahkan proyek sampai `seat_deletes_at`; staf tetap `viewer` sampai ruangnya dihapus. Tempatnya di kelas langsung kosong (`participants_count` hanya menghitung `active`). Ia tidak lagi bisa membaca penugasan kelas (`403`).
+
+#### Menghapus kelas dengan peserta yang dikeluarkan
+
+Ruang peserta yang dikeluarkan dihapus penyapu lewat baris keanggotaannya, dan baris itu ikut terhapus bersama kelas. Karena itu `DELETE app/classrooms/{classroom}` tidak pernah meninggalkan ruang itu tanpa kelas (sebelum 11 Desember 2026 ruangnya tertinggal, dan pemiliknya tidak bisa menghapus atau keluar darinya):
+
+- ruang `removed` yang **sudah kosong** (tanpa proyek, database, bucket, atau Valkey; proyek yang sudah dihapus tidak dihitung) dihapus dulu dengan jalan yang sama seperti penyapu (`ClassSeatEraser`, audit `classroom.seat_deleted` dengan `reason: classroom_deleted` dan `workspace.deleted`), lalu kelasnya;
+- ruang `removed` yang **masih berisi** tetap sampai `seat_deletes_at` yang sudah diberitahukan ke pemiliknya, dan kelas ditolak `409 CLASSROOM_REMOVED_SEATS_PENDING` dengan jumlah ruang dan tanggal paling akhirnya. Setelah penyapu menghapus ruang itu, atau pemiliknya memindahkan atau menghapus semua isinya, kelas bisa dihapus.
+
+Peserta aktif tetap diperiksa lebih dulu (`409 CLASSROOM_NOT_EMPTY`), sebelum ruang mana pun disentuh.
+
+`php artisan classrooms:delete-orphan-seats` membereskan ruang peserta yang sudah tertinggal sebelum perbaikan ini: ruang `class_seat` yang tidak ditunjuk keanggotaan mana pun dihapus seperti ruang lain di akhir kelas (proyek lewat jalur hapus biasa, database, bucket, dan Valkey di-drop di node, audit `workspace.deleted` dengan `reason: orphan_class_seat`, actor `artisan:classrooms-delete-orphan-seats`). `--dry-run` hanya mencetak ID-nya. Ruang yang resource-nya masih di-drop node tetap ada sampai perintah dijalankan lagi; perintah ini aman diulang.
 
 Peserta yang dikeluarkan **tidak bisa bergabung lagi lewat tautan kelas** (`409 CLASSROOM_PARTICIPANT_REMOVED`, dengan kalimat yang memintanya menghubungi pengajar), juga setelah ruangnya dihapus, karena baris `removed` menyimpan tautan ke akunnya sampai purge kelas. Jadi mengeluarkan orang yang masuk lewat tautan yang bocor tetap berlaku tanpa harus mengganti tautan. Pengajar yang ingin memasukkannya lagi mengirim undangan baru dari CSV; undangan itu diterima seperti biasa dan memberi ruang baru, juga bila ia memakainya lewat tautan kelas dengan alamat yang sama. Undangan CSV lama yang dulu ia terima tidak bisa dipakai lagi (tokennya sudah dikosongkan saat diterima, jadi `404 CLASSROOM_INVITE_INVALID`).
 
