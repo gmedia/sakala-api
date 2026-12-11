@@ -152,7 +152,7 @@ Token ada di path, jadi nginx image API tidak menulis access log untuk path `/ap
 | Field | Tipe | Wajib di `POST` | Aturan | Default |
 | --- | --- | --- | --- | --- |
 | `name` | string | ya | maks. 120 karakter | – |
-| `ends_at` | string tanggal ISO 8601 | ya | setelah sekarang, sebelum 366 hari dari sekarang | – |
+| `ends_at` | string tanggal-waktu ISO 8601 | ya | setelah sekarang, sebelum 366 hari dari sekarang. Offset dihormati dan disimpan dalam UTC (`10:00+07:00` menjadi `03:00Z`); tanpa offset dibaca UTC, lihat [konvensi waktu](API_CONVENTIONS.md#waktu) | – |
 | `archive_days` | integer | tidak | `7..90`, hari data peserta disimpan setelah kelas selesai (dipakai irisan akhir kelas) | `30` |
 | `asks_student_number` | boolean | tidak | bergabung meminta NIM; perubahan berlaku untuk peserta yang bergabung setelahnya | `false` |
 
@@ -478,7 +478,7 @@ Di `POST app/classrooms/{classroom}/assignments` dan `PATCH app/assignments/{ass
 | `description` | string atau null | tidak | teks biasa, maks. 2.000 karakter, tanpa karakter kontrol selain tab dan baris baru. `null` atau kosong menghapusnya. **Console me-render-nya sebagai teks**, jangan sebagai HTML atau Markdown | `null` |
 | `template_repository` | string atau null | tidak | alamat repository GitHub dalam bentuk apa pun yang diterima form proyek (`owner/repo`, URL-nya, halaman branch, bentuk SSH), dibaca dengan parser yang sama (`RepositoryParser`); disimpan sebagai `owner/repo`. `null` atau kosong menghapusnya | `null` |
 | `check_path` | string | tidak | lihat [Path cek](#path-cek) | `/` |
-| `due_at` | string tanggal ISO 8601 | ya | setelah sekarang, dan tidak setelah `ends_at` kelas | – |
+| `due_at` | string tanggal-waktu ISO 8601 | ya | setelah sekarang, dan tidak setelah `ends_at` kelas. Offset dihormati dan disimpan dalam UTC; tanpa offset dibaca UTC, lihat [konvensi waktu](API_CONVENTIONS.md#waktu) | – |
 | `allows_late` | boolean | tidak | pengumpulan setelah `due_at` diterima dan ditandai `late` | `true` |
 
 Di `PATCH` semua field opsional; field yang tidak dikirim tidak berubah. Mengubah `due_at` atau `allows_late` tidak mengubah `late` pengumpulan yang sudah ada. Satu kelas paling banyak punya **50** penugasan (`AssignmentRules::MAX_PER_CLASSROOM`), supaya ringkasan dan putaran cek tetap terbatas. Validasi gagal menjawab `422` dengan `errors.<field>`.
@@ -504,7 +504,8 @@ Setiap kali deployment proyek yang tertaut ke penugasan berhasil dan menjadi dep
 
 1. diam bila `SAKALA_LEARN_ENABLED` mati, submission atau proyeknya sudah tidak ada, deployment itu bukan lagi deployment aktif proyek (deployment yang lebih baru punya cek sendiri), atau proyek tidak `active` dan `running`. **Cek tidak pernah membangunkan proyek**;
 2. mengirim satu `GET` ke URL cek dengan `User-Agent: Sakala-Learn-Check/1`, batas sambung **3 detik** dan batas **10 detik untuk seluruh request**, **tanpa mengikuti redirect**, dan tanpa mengunduh body. Request memakai handler cURL Guzzle (`CURLOPT_TIMEOUT_MS`), bukan stream handler yang batasnya hanya per jeda baca: server yang mengirim header sedikit demi sedikit tetap diputus di 10 detik. Status diambil di callback `on_headers`, yang langsung menghentikan transfer;
-3. mencatat satu baris `assignment_checks` dan menyimpan paling banyak **20** cek terbaru per submission. Sebelum mencatat, deployment aktif proyek dibaca ulang di dalam transaction; kalau selama request berjalan deployment lain menjadi aktif, hasil cek ini dibuang, karena deployment baru punya ceknya sendiri.
+3. kalau jawabannya `404`, `502`, atau `503`, tidak mencatat apa pun dan mengantrekan dirinya lagi dengan jeda 2, 4, 8, lalu 16 detik (`AssignmentRules::DEPLOY_CHECK_RETRY_DELAYS_SECONDS`, total 30 detik, empat kali coba lagi). Deploy pertama proyek baru selesai beberapa detik sebelum Edge menyajikan route-nya, karena Edge membaca tabel route setiap beberapa detik dan API tidak tahu kapan route itu mulai dilayani; sampai saat itu Edge menjawab `404`, dan aplikasi yang belum siap di belakangnya `502` atau `503`. Coba ulang berhenti begitu jawabannya lain, dan percobaan terakhir dicatat apa pun jawabannya, jadi path yang memang `404` tetap tercatat `failed`, sekitar 30 detik lebih lambat. Setiap percobaan memeriksa ulang syarat di langkah 1, jadi deployment yang sudah digantikan berhenti tanpa request. Job tidak menunggu di worker: jedanya lewat `delay` antrean. "Periksa ulang" tidak dicoba ulang;
+4. mencatat satu baris `assignment_checks` dan menyimpan paling banyak **20** cek terbaru per submission. Sebelum mencatat, deployment aktif proyek dibaca ulang di dalam transaction; kalau selama request berjalan deployment lain menjadi aktif, hasil cek ini dibuang, karena deployment baru punya ceknya sendiri.
 
 | `result` | Arti | `http_status` |
 | --- | --- | --- |

@@ -7,6 +7,7 @@ namespace App\Actions\Assignment;
 use App\Enums\AssignmentCheckTrigger;
 use App\Enums\ProjectStatus;
 use App\Enums\RuntimeStatus;
+use App\Jobs\Learn\RunAssignmentCheckJob;
 use App\Models\AssignmentCheck;
 use App\Models\AssignmentSubmission;
 use App\Models\Project;
@@ -28,6 +29,12 @@ use LogicException;
  * running: a check never wakes a project. The request runs outside any
  * transaction; a result is dropped when another deployment became active
  * while the request ran.
+ *
+ * A check after a deploy that the Edge answers 404, 502, or 503 is not
+ * recorded but queued again with a short delay, at most
+ * AssignmentRules::DEPLOY_CHECK_RETRY_DELAYS_SECONDS (about 30 seconds in
+ * all): the first deploy of a new project succeeds a few seconds before the
+ * Edge routes it. The last try is recorded whatever it answers.
  */
 final class RunAssignmentCheckAction
 {
@@ -36,7 +43,7 @@ final class RunAssignmentCheckAction
         private readonly AssignmentCheckRunner $runner,
     ) {}
 
-    public function handle(string $submissionId, string $deploymentId, AssignmentCheckTrigger $trigger): ?AssignmentCheck
+    public function handle(string $submissionId, string $deploymentId, AssignmentCheckTrigger $trigger, int $attempt = 0): ?AssignmentCheck
     {
         if (! ClassroomRules::enabled()) {
             return null;
@@ -64,6 +71,13 @@ final class RunAssignmentCheckAction
         }
 
         $outcome = $this->runner->run($url);
+        $retryIn = AssignmentRules::deployCheckRetryDelay($trigger, $outcome->httpStatus, $attempt);
+
+        if ($retryIn !== null) {
+            RunAssignmentCheckJob::dispatch($submission->id, $deploymentId, $trigger, $attempt + 1)->delay($retryIn);
+
+            return null;
+        }
 
         return DB::transaction(function () use ($submission, $project, $deploymentId, $trigger, $outcome): ?AssignmentCheck {
             // The request took up to 10 seconds. A deployment activated meanwhile

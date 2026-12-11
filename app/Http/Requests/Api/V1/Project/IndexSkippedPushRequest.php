@@ -40,7 +40,7 @@ final class IndexSkippedPushRequest extends FormRequest
         return new GetSkippedPushCollectionData(
             page: $this->integer('page', 1),
             perPage: $this->integer('per_page', self::DEFAULT_PER_PAGE),
-            since: $this->filled('since') ? CarbonImmutable::parse($this->string('since')->toString()) : null,
+            since: $this->filled('since') ? CarbonImmutable::parse($this->string('since')->toString())->utc() : null,
         );
     }
 }

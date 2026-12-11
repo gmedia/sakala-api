@@ -236,6 +236,23 @@ test('since and until select the lines inside them', function (): void {
         ->assertJsonCount(1, 'data');
 });
 
+test('since and until with an offset select the instants they name', function (): void {
+    ['owner' => $owner, 'project' => $project, 'deployment' => $deployment] = runtimeSearchProject();
+    runtimeSearchLine($deployment, 'inside', minutesAgo: 120);
+    runtimeSearchLine($deployment, 'after', minutesAgo: 10);
+    $wib = 'Asia/Jakarta';
+
+    $this->actingAs($owner)
+        ->getJson(runtimeSearchUrl($project, [
+            'since' => now()->subHours(3)->setTimezone($wib)->toIso8601String(),
+            'until' => now()->subHour()->setTimezone($wib)->toIso8601String(),
+        ]))
+        ->assertOk()
+        ->assertJsonPath('meta.window.since', now()->subHours(3)->startOfSecond()->toISOString())
+        ->assertJsonPath('data.0.message', '[runtime] inside')
+        ->assertJsonCount(1, 'data');
+});
+
 test('invalid queries answer 422', function (array $query, string $field): void {
     ['owner' => $owner, 'project' => $project] = runtimeSearchProject();
 

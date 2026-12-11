@@ -72,10 +72,12 @@ final class RecordWorkloadProbesAction
             return;
         }
 
+        // The workspace is what UserNotifier reads to find who to tell.
         /** @var Collection<int, Project> $projects */
         $projects = Project::query()
             ->whereKey(array_keys($byProject))
             ->whereNotNull('active_deployment_id')
+            ->with('workspace')
             ->get();
 
         /** @var Collection<string, Deployment> $deployments */

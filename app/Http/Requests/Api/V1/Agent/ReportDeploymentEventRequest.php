@@ -115,7 +115,7 @@ final class ReportDeploymentEventRequest extends FormRequest
                     type: (string) $event['type'],
                     message: (string) $event['message'],
                     metadata: $metadata,
-                    occurredAt: CarbonImmutable::parse((string) $event['occurred_at']),
+                    occurredAt: CarbonImmutable::parse((string) $event['occurred_at'])->utc(),
                 );
             })
             ->values()

@@ -16,6 +16,7 @@ use App\Models\DeploymentEvent;
 use App\Models\DeploymentLog;
 use App\Models\Project;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -121,6 +122,20 @@ test('a v0.2.0 runtime.ready batch is persisted without changing status', functi
     expect($event->type)->toBe('deployment.runtime.ready')
         ->and($event->metadata)->toBe($fixture['events'][0]['metadata'])
         ->and($deployment->fresh()->status)->toBe($deployment->status);
+});
+
+test('log and event times sent with an offset are stored as the instant sent, in UTC', function (): void {
+    ['node' => $node, 'command' => $command, 'deployment' => $deployment] = batchContext();
+    $logs = agentReportFixture('logs-batch');
+    $logs['logs'] = [[...$logs['logs'][0], 'recorded_at' => '2026-12-11T22:00:00+07:00']];
+    $events = agentReportFixture('events-batch');
+    $events['events'][0]['occurred_at'] = '2026-12-11T22:00:01+07:00';
+
+    $this->withHeaders(batchHeaders($node, (string) Str::uuid()))->postJson("/api/agent/v1/commands/{$command->id}/logs", $logs)->assertOk();
+    $this->withHeaders(batchHeaders($node, (string) Str::uuid()))->postJson("/api/agent/v1/commands/{$command->id}/events", $events)->assertOk();
+
+    expect(DB::table('deployment_logs')->where('deployment_id', $deployment->id)->value('recorded_at'))->toStartWith('2026-12-11 15:00:00')
+        ->and(DB::table('deployment_events')->where('deployment_id', $deployment->id)->value('occurred_at'))->toStartWith('2026-12-11 15:00:01');
 });
 
 test('retrying a batch with the same key acknowledges every item as a duplicate', function (): void {

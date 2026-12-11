@@ -103,7 +103,7 @@ final class ReportDeploymentLogRequest extends FormRequest
                 return new DeploymentLogReportItemData(
                     stream: LogStream::from((string) $log['stream']),
                     message: (string) $log['message'],
-                    recordedAt: CarbonImmutable::parse((string) $log['recorded_at']),
+                    recordedAt: CarbonImmutable::parse((string) $log['recorded_at'])->utc(),
                     process: is_string($log['process'] ?? null) ? $log['process'] : null,
                 );
             })

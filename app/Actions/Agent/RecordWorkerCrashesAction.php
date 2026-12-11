@@ -51,6 +51,7 @@ final class RecordWorkerCrashesAction
             // for one of these deployments checks its foreign key without
             // waiting for the heartbeat, which writes projects after this.
             ->lock(RowLock::NO_KEY_UPDATE)
+            ->with('requester')
             ->get();
 
         foreach ($deployments as $deployment) {
@@ -90,7 +91,7 @@ final class RecordWorkerCrashesAction
     /** @param  list<string>  $processes */
     private function notify(Deployment $deployment, array $processes): void
     {
-        $project = Project::query()->find($deployment->project_id);
+        $project = Project::query()->with('workspace')->find($deployment->project_id);
 
         // Only the serving deployment's workers are news; a superseded
         // candidate or a stopped project is not.
