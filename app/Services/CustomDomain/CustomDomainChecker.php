@@ -27,7 +27,12 @@ use App\Services\CustomDomain\Dns\DnsResolver;
  * - CAA: the closest CAA record set, from the domain up to its registrable
  *   domain, allows Let's Encrypt, or there is none.
  *
- * Any DNS error fails the part it hit with `dns_error`. Nothing here writes;
+ * A DNS answer decides a part: NXDOMAIN or a missing record is "not there",
+ * and counts. A lookup error (a timeout reaching Sakala's resolver or the
+ * domain's name servers, a refusal, SERVFAIL, a broken reply) and a target
+ * that does not resolve fail the part with `dns_error`, which does not
+ * count: Sakala could not ask, so it knows nothing about the domain's DNS
+ * (CustomDomainCheckResultData::inconclusive()). Nothing here writes;
  * CheckCustomDomainAction applies the result. The check asks DNS outside any
  * transaction, so no row lock waits on a name server.
  */
@@ -39,6 +44,9 @@ final class CustomDomainChecker
     /** CAA tags a CA understands; a critical record with another tag forbids issuance. */
     private const CAA_KNOWN_TAGS = ['issue', 'issuewild', 'iodef'];
 
+    /** The first lookup error of the check in progress, for the log. */
+    private ?string $dnsError = null;
+
     public function __construct(
         private readonly CustomDomainPolicy $policy,
         private readonly CustomDomainNameParser $names,
@@ -49,6 +57,7 @@ final class CustomDomainChecker
         // A fresh resolver per check: it caches zone lookups for this check only.
         $dns = app(DnsResolver::class);
         $reasons = [];
+        $this->dnsError = null;
 
         $ownershipReason = $this->ownership($dns, $domain);
         [$routingReason, $match] = $this->routing($dns, $domain);
@@ -66,15 +75,23 @@ final class CustomDomainChecker
             caa: $caaReason === null,
             reasons: $reasons,
             routingMatch: $routingReason === null ? $match : null,
+            dnsError: $this->dnsError,
         );
+    }
+
+    private function lookupFailed(string $error): CustomDomainCheckReason
+    {
+        $this->dnsError ??= $error;
+
+        return CustomDomainCheckReason::DnsError;
     }
 
     private function ownership(DnsResolver $dns, ProjectDomain $domain): ?CustomDomainCheckReason
     {
         try {
             $values = array_map('trim', $dns->txt($domain->txtName()));
-        } catch (DnsLookupException) {
-            return CustomDomainCheckReason::DnsError;
+        } catch (DnsLookupException $exception) {
+            return $this->lookupFailed($exception->getMessage());
         }
 
         if (in_array($domain->txtValue(), $values, true)) {
@@ -126,13 +143,13 @@ final class CustomDomainChecker
             }
 
             $targetAddresses = $dns->resolveAddresses($target);
-        } catch (DnsLookupException) {
-            return [CustomDomainCheckReason::DnsError, null];
+        } catch (DnsLookupException $exception) {
+            return [$this->lookupFailed($exception->getMessage()), null];
         }
 
         if ($targetAddresses === []) {
             // The target itself does not resolve: Sakala's problem, reported as unknown.
-            return [CustomDomainCheckReason::DnsError, null];
+            return [$this->lookupFailed("target {$target} has no address"), null];
         }
 
         $ours = array_intersect($addresses, $targetAddresses);
@@ -178,8 +195,8 @@ final class CustomDomainChecker
 
                 array_shift($labels);
             }
-        } catch (DnsLookupException) {
-            return CustomDomainCheckReason::DnsError;
+        } catch (DnsLookupException $exception) {
+            return $this->lookupFailed($exception->getMessage());
         }
 
         return null;

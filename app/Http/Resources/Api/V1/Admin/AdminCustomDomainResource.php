@@ -36,6 +36,13 @@ final class AdminCustomDomainResource extends JsonResource
             ],
             /** The token is public in DNS; admins see who added the claim instead. */
             'created_by' => $this->resource->created_by,
+            /**
+             * Set while the claim's latest checks were all inconclusive (`dns_error` only: Sakala could not ask DNS):
+             * the first of them. Such checks never count toward failing or disabling the domain.
+             *
+             * @var string|null
+             */
+            'dns_unknown_since' => $this->resource->dns_unknown_since?->toAtomString(),
         ];
     }
 }

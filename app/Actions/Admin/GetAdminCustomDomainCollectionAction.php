@@ -28,6 +28,8 @@ final class GetAdminCustomDomainCollectionAction
             ->when($data->workspaceId !== null, fn ($query) => $query->whereIn('project_id', Project::query()->select('id')->where('workspace_id', $data->workspaceId)))
             ->when($data->failing === true, fn ($query) => $query->whereNotNull('failing_since'))
             ->when($data->failing === false, fn ($query) => $query->whereNull('failing_since'))
+            ->when($data->dnsUnknown === true, fn ($query) => $query->whereNotNull('dns_unknown_since'))
+            ->when($data->dnsUnknown === false, fn ($query) => $query->whereNull('dns_unknown_since'))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->paginate(perPage: $data->perPage, page: $data->page)

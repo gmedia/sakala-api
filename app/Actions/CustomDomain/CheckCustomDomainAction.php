@@ -17,6 +17,7 @@ use App\Support\CustomDomain\CustomDomainAudit;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Checks one claim's DNS and moves it along (ADR-024):
@@ -29,6 +30,14 @@ use Illuminate\Support\Facades\DB;
  * | disabled | verified again (reactivated), unless an admin disabled it | stays |
  * | released | never checked | never checked |
  *
+ * An inconclusive check (`dns_error` only: Sakala could not ask DNS) is
+ * none of the above. It records its reasons and moves nothing: no failing
+ * clock, no warning, no `failed`, no `disabled`, and a verified domain stays
+ * verified. `dns_unknown_since` marks the run; the next check that gets an
+ * answer clears it and moves `failing_since` later by the run's length, so
+ * the time Sakala could not ask never counts toward disabling. A run as long
+ * as the disable period tells the admins once a day; it never disables.
+ *
  * DNS is asked before the transaction, so no row lock waits on a name
  * server. The transaction then locks the claim row only; it never locks the
  * project or a node, so it cannot take part in a project-node inversion.
@@ -37,6 +46,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class CheckCustomDomainAction
 {
+    /** Log message of every inconclusive check, stable so operators can alert on it. */
+    public const INCONCLUSIVE_LOG_MESSAGE = 'Custom domain DNS check was inconclusive: Sakala could not ask DNS. It does not count toward disabling the domain.';
+
     public function __construct(
         private readonly CustomDomainChecker $checker,
         private readonly CustomDomainPolicy $policy,
@@ -64,12 +76,18 @@ final class CheckCustomDomainAction
             $now = CarbonImmutable::now();
             $routed = $locked->status === CustomDomainStatus::Verified;
 
-            match ($locked->status) {
-                CustomDomainStatus::Pending, CustomDomainStatus::Failed => $this->checkClaim($locked, $result, $actor, $now),
-                CustomDomainStatus::Verified => $this->checkVerified($locked, $result, $actor, $now),
-                CustomDomainStatus::Disabled => $this->checkDisabled($locked, $result, $actor, $now),
-                CustomDomainStatus::Released => null,
-            };
+            if ($result->inconclusive()) {
+                $this->checkInconclusive($locked, $result, $now);
+            } else {
+                $this->answered($locked, $now);
+
+                match ($locked->status) {
+                    CustomDomainStatus::Pending, CustomDomainStatus::Failed => $this->checkClaim($locked, $result, $actor, $now),
+                    CustomDomainStatus::Verified => $this->checkVerified($locked, $result, $actor, $now),
+                    CustomDomainStatus::Disabled => $this->checkDisabled($locked, $result, $actor, $now),
+                    CustomDomainStatus::Released => null,
+                };
+            }
 
             $locked->last_checked_at = $now;
             $locked->next_check_at = $this->policy->nextCheckAt($locked);
@@ -81,6 +99,66 @@ final class CheckCustomDomainAction
 
             return $locked;
         });
+    }
+
+    /**
+     * Sakala could not ask: the outcome is recorded for the Console and the
+     * admin list, a warning is logged, and nothing else changes.
+     */
+    private function checkInconclusive(ProjectDomain $domain, CustomDomainCheckResultData $result, CarbonImmutable $now): void
+    {
+        $this->record($domain, $result);
+        $domain->dns_unknown_since ??= $now;
+
+        Log::warning(self::INCONCLUSIVE_LOG_MESSAGE, [
+            'project_domain_id' => $domain->id,
+            'hostname' => $domain->hostname,
+            'status' => $domain->status->value,
+            'dns_unknown_since' => $domain->dns_unknown_since->toRfc3339String(),
+            'error' => $result->dnsError,
+        ]);
+
+        $threshold = $now->subMinutes($this->policy->disableAfterMinutes());
+
+        if ($domain->dns_unknown_since->lessThanOrEqualTo($threshold)) {
+            $this->notifier->dnsUnknownTooLong(
+                // Claims still checked on their own; one no longer checked keeps its last outcome.
+                ProjectDomain::query()
+                    ->whereNotNull('dns_unknown_since')
+                    ->where('dns_unknown_since', '<=', $threshold)
+                    ->whereNotNull('next_check_at')
+                    ->whereHas('project')
+                    ->count(),
+            );
+        }
+    }
+
+    /**
+     * A check got an answer after a run of inconclusive ones, so the time
+     * Sakala could not ask does not count: the failing clock of a verified
+     * domain moves later by the run's length (`failing_since` was set by a
+     * failing check before the run began, so it stays in the past), and a
+     * pending claim's window grows by it.
+     */
+    private function answered(ProjectDomain $domain, CarbonImmutable $now): void
+    {
+        $unknownSince = $domain->dns_unknown_since;
+
+        if ($unknownSince === null) {
+            return;
+        }
+
+        $run = (int) $unknownSince->diffInSeconds($now, true);
+
+        if ($domain->status === CustomDomainStatus::Verified && $domain->failing_since !== null) {
+            $domain->failing_since = $domain->failing_since->addSeconds($run);
+        }
+
+        if ($domain->status === CustomDomainStatus::Pending) {
+            $domain->pending_paused_seconds += $run;
+        }
+
+        $domain->dns_unknown_since = null;
     }
 
     private function checkClaim(ProjectDomain $domain, CustomDomainCheckResultData $result, User|string $actor, CarbonImmutable $now): void
@@ -97,7 +175,7 @@ final class CheckCustomDomainAction
 
         if ($domain->status === CustomDomainStatus::Pending
             && $domain->created_at !== null
-            && $now->greaterThanOrEqualTo($this->policy->pendingExpiresAt($domain->created_at))) {
+            && $now->greaterThanOrEqualTo($this->policy->pendingExpiresAt($domain->created_at, $domain->pending_paused_seconds))) {
             $domain->status = CustomDomainStatus::Failed;
             $domain->failed_at = $now;
             CustomDomainAudit::record($actor, CustomDomainAudit::FAILED, $domain, ['reasons' => $domain->check_reasons]);

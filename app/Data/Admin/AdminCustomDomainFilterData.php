@@ -16,5 +16,6 @@ final readonly class AdminCustomDomainFilterData
         public ?string $projectId = null,
         public ?string $workspaceId = null,
         public ?bool $failing = null,
+        public ?bool $dnsUnknown = null,
     ) {}
 }
