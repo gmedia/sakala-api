@@ -599,7 +599,7 @@ const MAIL_NAMES = [
     'project-deployment-failed', 'project-deployment-failed-repeated', 'project-deployment-succeeded',
     'project-app-crashed', 'project-auto-deploy-skipped', 'project-worker-crashed', 'project-schedule-failing', 'project-schedule-paused',
     'project-app-unreachable', 'project-app-unreachable-repeated', 'project-app-recovered',
-    'account-deleted', 'campus-verification-code', 'campus-email-in-use', 'campus-verification-reminder', 'campus-verification-grace',
+    'account-deleted', 'api-token-created', 'campus-verification-code', 'campus-email-in-use', 'campus-verification-reminder', 'campus-verification-grace',
     'campus-verification-released', 'campus-verification-expired', 'campus-verification-revoked', 'legal-document-changed',
     'classroom-invitation', 'classroom-ending-soon', 'classroom-ended', 'classroom-purge-soon', 'classroom-participant-removed',
 ];

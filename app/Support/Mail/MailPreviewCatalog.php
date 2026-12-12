@@ -13,6 +13,7 @@ use App\Enums\ProjectAlert;
 use App\Enums\UptimeFailureReason;
 use App\Models\User;
 use App\Notifications\Account\AccountDeletedNotification;
+use App\Notifications\Account\ApiTokenCreatedNotification;
 use App\Notifications\Auth\ConfirmEmailChangeNotification;
 use App\Notifications\Auth\EmailChangeNoticeNotification;
 use App\Notifications\Auth\ExistingAccountRegistrationNotification;
@@ -289,6 +290,11 @@ final class MailPreviewCatalog
                 'trigger' => 'Pengguna menghapus akunnya',
                 'notification' => new AccountDeletedNotification,
                 'notifiable' => $address,
+            ],
+            'api-token-created' => [
+                'trigger' => 'Pengguna membuat token API di Console (api #130), saat pengiriman email menyala',
+                'notification' => new ApiTokenCreatedNotification('github-actions', 'Tim Proyek Akhir', CarbonImmutable::parse('2027-03-12 08:00:00', 'UTC')),
+                'notifiable' => $user,
             ],
             'campus-verification-code' => [
                 'trigger' => 'Verifikasi email kampus: kode dikirim ke alamat kampus (ADR-025)',
