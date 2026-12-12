@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\Edge\EvaluateEdgeHealthAction;
+use App\Services\ApiToken\ApiTokenPolicy;
 use App\Services\Bucket\BucketQuotaPolicy;
 use App\Services\CustomDomain\CustomDomainPolicy;
 use App\Services\Deployment\RuntimeLogPolicy;
@@ -78,6 +79,9 @@ return [
         // Per minute per user: searching a project's runtime logs. Each search
         // scans up to 7 days of one project's lines.
         'log_search' => (int) env('SAKALA_LOG_SEARCH_RATE_LIMIT', 30),
+        // Per hour per user: creating and regenerating personal access tokens
+        // (api #130). Each one is a new credential and a notification.
+        'api_token_create' => env('SAKALA_API_TOKEN_CREATE_RATE_LIMIT', ApiTokenPolicy::DEFAULT_CREATE_PER_HOUR),
     ],
 
     // Current versions of the published documents, stored per user on acceptance.
@@ -446,6 +450,21 @@ return [
     // redeploy every project served as files (docs/CONFIGURATION.md).
     'static_files' => [
         'enabled' => (bool) env('SAKALA_STATIC_FILES_ENABLED', false),
+    ],
+
+    // Personal access tokens for the CLI, CI, and AI agents (api #130, design
+    // audit/DESIGN_API_TOKENS_CLI_2026-12-12.md). Off by default, so an
+    // installation changes nothing until an operator turns it on: the token
+    // management endpoints answer 404 and every bearer token is refused, even
+    // one issued while it was on. Production stays off until the privacy
+    // notice that covers it is in force.
+    'api_tokens' => [
+        'enabled' => (bool) env('SAKALA_API_TOKENS_ENABLED', false),
+        // Unexpired tokens one user may hold, across workspaces.
+        'max_per_user' => env('SAKALA_API_TOKENS_MAX_PER_USER', ApiTokenPolicy::DEFAULT_MAX_PER_USER),
+        // The longest lifetime a token may get; the options are 7, 30, and 90
+        // days. Values below 7 are raised to 7.
+        'max_days' => env('SAKALA_API_TOKEN_MAX_DAYS', ApiTokenPolicy::DEFAULT_MAX_DAYS),
     ],
 
     'workspaces' => [

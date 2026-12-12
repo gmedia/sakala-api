@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Resources\Api\V1\Runtime;
 
 use App\Data\Runtime\PilotQuotaLimitsData;
+use App\Enums\ApiTokenScope;
+use App\Enums\WorkspaceRole;
 use App\Models\ManagedValkey;
+use App\Services\ApiToken\ApiTokenPolicy;
 use App\Services\CustomDomain\CustomDomainPolicy;
 use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Schedule\SchedulePolicy;
@@ -79,6 +82,7 @@ final class PilotLimitsResource extends JsonResource
         $limits = $this->resource->limits;
         $runtimeLogs = app(RuntimeLogPolicy::class);
         $uptime = app(UptimePolicy::class);
+        $apiTokens = app(ApiTokenPolicy::class);
 
         return [
             /** The workspace these quotas and maximums belong to. */
@@ -327,6 +331,28 @@ final class PilotLimitsResource extends JsonResource
                 'enabled' => RuntimeFeatures::uptimeEnabled(),
                 'failures_before_alert' => $uptime->failuresBeforeAlert(),
                 'successes_before_recovery' => $uptime->successesBeforeRecovery(),
+            ],
+            /**
+             * Personal access tokens for the CLI, CI, and AI agents (api #130). `enabled` follows
+             * `SAKALA_API_TOKENS_ENABLED`; while it is false `app/api-tokens` answers 404, every bearer token is
+             * refused, and the Console hides the Token API tab. Not about this workspace: a token belongs to the
+             * account and is bound to one workspace chosen when it is made. `max_per_user` is how many unexpired
+             * tokens one account may hold, `expiry_days` the lifetimes offered (at most `SAKALA_API_TOKEN_MAX_DAYS`),
+             * `default_expiry_days` the one used without `expires_in_days`. `scopes` lists every scope with the lowest
+             * workspace role that may hold it; `presets` the Console's shortcuts (`read_only`, `ci_deploy`, `full`).
+             *
+             * @var array{enabled: bool, max_per_user: int, expiry_days: list<int>, default_expiry_days: int, scopes: list<array{scope: ApiTokenScope, minimum_role: WorkspaceRole}>, presets: array{read_only: list<ApiTokenScope>, ci_deploy: list<ApiTokenScope>, full: list<ApiTokenScope>}}
+             */
+            'api_tokens' => [
+                'enabled' => RuntimeFeatures::apiTokensEnabled(),
+                'max_per_user' => $apiTokens->maxPerUser(),
+                'expiry_days' => $apiTokens->expiryDaysOptions(),
+                'default_expiry_days' => $apiTokens->defaultExpiryDays(),
+                'scopes' => array_map(static fn (ApiTokenScope $scope): array => [
+                    'scope' => $scope,
+                    'minimum_role' => $scope->minimumRole(),
+                ], ApiTokenScope::cases()),
+                'presets' => ApiTokenScope::presets(),
             ],
         ];
     }

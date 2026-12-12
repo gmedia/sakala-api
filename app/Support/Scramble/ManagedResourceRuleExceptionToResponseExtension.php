@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Scramble;
 
 use App\Enums\ProjectMoveResource;
+use App\Exceptions\ApiToken\ApiTokenRuleException;
 use App\Exceptions\Bucket\BucketRuleException;
 use App\Exceptions\Classroom\ClassroomRuleException;
 use App\Exceptions\CustomDomain\CustomDomainRuleException;
@@ -36,7 +37,7 @@ final class ManagedResourceRuleExceptionToResponseExtension extends ExceptionToR
     {
         return $type instanceof ObjectType
             && $type->isInstanceOf(ManagedResourceRuleException::class)
-            && ! in_array($type->name, [ManagedResourceRuleException::class, DatabaseRuleException::class, BucketRuleException::class, ValkeyRuleException::class, CustomDomainRuleException::class, InstitutionVerificationRuleException::class, ClassroomRuleException::class], true);
+            && ! in_array($type->name, [ManagedResourceRuleException::class, ApiTokenRuleException::class, DatabaseRuleException::class, BucketRuleException::class, ValkeyRuleException::class, CustomDomainRuleException::class, InstitutionVerificationRuleException::class, ClassroomRuleException::class], true);
     }
 
     public function toResponse(Type $type): Response

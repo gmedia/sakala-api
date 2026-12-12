@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources\Api\V1\Auth;
 
 use App\Data\Auth\AccountExportData;
+use App\Enums\ApiTokenScope;
 use App\Http\Resources\Api\V1\Notification\NotificationResource;
 use App\Models\AssignmentCheck;
 use App\Models\AssignmentSubmission;
@@ -17,6 +18,7 @@ use App\Models\GithubInstallation;
 use App\Models\InstitutionVerification;
 use App\Models\LegalAcceptance;
 use App\Models\OAuthAccount;
+use App\Models\PersonalAccessToken;
 use App\Models\Project;
 use App\Models\Workspace;
 use Illuminate\Http\Request;
@@ -197,6 +199,24 @@ final class AccountExportResource extends JsonResource
                 'read_at' => $notification->read_at?->toAtomString(),
                 'created_at' => $notification->created_at?->toAtomString(),
             ])->all(),
+            /**
+             * Personal access tokens of the account (api #130), newest first: what they are and where they were last
+             * used from. Never the token or its hash.
+             *
+             * @var list<array{id: int, name: string, workspace_id: string|null, workspace_name: string|null, scopes: list<string>, created_at: string|null, expires_at: string|null, last_used_at: string|null, last_used_ip: string|null, last_used_user_agent: string|null}>
+             */
+            'api_tokens' => $data->apiTokens->map(static fn (PersonalAccessToken $token): array => [
+                'id' => $token->id,
+                'name' => $token->name,
+                'workspace_id' => $token->workspace_id,
+                'workspace_name' => $token->workspace?->name,
+                'scopes' => ApiTokenScope::toAbilities($token->scopes()),
+                'created_at' => $token->created_at?->toAtomString(),
+                'expires_at' => $token->expires_at?->toAtomString(),
+                'last_used_at' => $token->last_used_at?->toAtomString(),
+                'last_used_ip' => $token->last_used_ip,
+                'last_used_user_agent' => $token->last_used_user_agent,
+            ])->values()->all(),
             'feedback' => $data->feedback->map(static fn (Feedback $feedback): array => [
                 'id' => $feedback->id,
                 'category' => $feedback->category->value,

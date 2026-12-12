@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Actions\Auth;
 
+use App\Actions\ApiToken\RevokeAllApiTokensAction;
 use App\Enums\NotificationCategory;
 use App\Models\User;
 use App\Services\Notification\UserNotifier;
+use App\Support\ApiToken\ApiTokenAudit;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -23,6 +25,7 @@ final class ChangePasswordAction
 {
     public function __construct(
         private readonly UserNotifier $notifier,
+        private readonly RevokeAllApiTokensAction $revokeTokens,
     ) {}
 
     public function handle(User $user, string $password): User
@@ -35,7 +38,8 @@ final class ChangePasswordAction
                 'remember_token' => Str::random(60),
             ])->save();
 
-            $user->tokens()->delete();
+            // Every personal access token goes with the old password.
+            $this->revokeTokens->handle($user, ApiTokenAudit::REASON_PASSWORD_CHANGED);
         });
 
         $this->notifier->send(

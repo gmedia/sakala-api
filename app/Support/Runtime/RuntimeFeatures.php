@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Runtime;
 
+use App\Services\ApiToken\ApiTokenPolicy;
 use App\Services\CustomDomain\CustomDomainPolicy;
 use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Institution\CampusVerificationPolicy;
@@ -17,8 +18,9 @@ use App\Services\Uptime\UptimePolicy;
  * `SAKALA_CUSTOM_DOMAINS_ENABLED`, `SAKALA_CAMPUS_VERIFICATION_ENABLED`,
  * `SAKALA_LEARN_ENABLED`), runtime log search
  * (`SAKALA_RUNTIME_LOG_SEARCH_ENABLED`), uptime alerts
- * (`SAKALA_UPTIME_ALERTS_ENABLED`), and static sites without a container
- * (`SAKALA_STATIC_FILES_ENABLED`, no endpoint of its own).
+ * (`SAKALA_UPTIME_ALERTS_ENABLED`), static sites without a container
+ * (`SAKALA_STATIC_FILES_ENABLED`, no endpoint of its own), and personal
+ * access tokens (`SAKALA_API_TOKENS_ENABLED`, api #130).
  */
 final class RuntimeFeatures
 {
@@ -45,6 +47,9 @@ final class RuntimeFeatures
 
     /** Route middleware parameter of EnsureRuntimeFeatureEnabled for uptime alerts. */
     public const UPTIME = 'uptime';
+
+    /** Route middleware parameter of EnsureRuntimeFeatureEnabled for personal access tokens (api #130). */
+    public const API_TOKENS = 'api-tokens';
 
     public static function workersEnabled(): bool
     {
@@ -87,6 +92,15 @@ final class RuntimeFeatures
     }
 
     /**
+     * Whether personal access tokens may be managed and used. Off, every
+     * bearer token is refused at authentication (ApiTokenAuthentication).
+     */
+    public static function apiTokensEnabled(): bool
+    {
+        return ApiTokenPolicy::enabled();
+    }
+
+    /**
      * Whether DeployProject asks a node with AgentNode::STATIC_FILES_CAPABILITY
      * to serve a static site as files (AgentCommandPayloadMaterializer).
      */
@@ -106,6 +120,7 @@ final class RuntimeFeatures
             self::LEARN => self::learnEnabled(),
             self::RUNTIME_LOG_SEARCH => self::runtimeLogSearchEnabled(),
             self::UPTIME => self::uptimeEnabled(),
+            self::API_TOKENS => self::apiTokensEnabled(),
             default => false,
         };
     }

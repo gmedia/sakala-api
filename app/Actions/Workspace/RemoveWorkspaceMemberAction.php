@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Workspace;
 
+use App\Actions\ApiToken\RevokeMembershipApiTokensAction;
 use App\Enums\NotificationCategory;
 use App\Exceptions\Classroom\ClassroomLastTeacherException;
 use App\Models\User;
@@ -18,7 +19,8 @@ use Illuminate\Support\Facades\DB;
  * Removes a member, or the caller when leaving. Access ends with the row: every
  * request checks membership afresh. The last owner can be neither removed nor
  * leave. Projects stay with the workspace, the invitations the member
- * sent are revoked, and as staff of the team's classes they lose its class
+ * sent are revoked, their personal access tokens for it are deleted, and as
+ * staff of the team's classes they lose its class
  * seats (ADR-026); the last teacher of a class is refused instead. A removed member gets a `workspace` notification; one who
  * leaves does not.
  */
@@ -27,6 +29,7 @@ final class RemoveWorkspaceMemberAction
     public function __construct(
         private readonly UserNotifier $notifier,
         private readonly ClassroomStaffAccess $classroomStaff,
+        private readonly RevokeMembershipApiTokensAction $revokeTokens,
     ) {}
 
     /**
@@ -46,6 +49,11 @@ final class RemoveWorkspaceMemberAction
             WorkspaceOwnership::ensureAnotherOwner($workspace, $locked);
 
             $locked->delete();
+
+            // Their personal access tokens for this workspace (api #130). Token
+            // creation waits for the workspace row lock held here, so none
+            // can appear for them afterwards.
+            $this->revokeTokens->handle($actor, $locked->user_id, [$workspace->id]);
 
             WorkspaceOwnership::revokeInvitationsSentBy($actor, $locked->user_id, reason: 'inviter_lost_role', workspace: $workspace);
 

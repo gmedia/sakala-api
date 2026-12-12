@@ -7,6 +7,7 @@ namespace App\Actions\Auth;
 use App\Data\Auth\AccountExportData;
 use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
+use App\Models\PersonalAccessToken;
 use App\Models\Project;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -50,6 +51,8 @@ final class ExportAccountDataAction
         $variables = EnvironmentVariable::query()->whereIn('project_id', $projectIds)->latest('id')->limit($max + 1)->get();
         $notifications = $user->notifications()->latest()->limit($max + 1)->get();
         $feedback = $user->feedbacks()->latest()->limit($max + 1)->get();
+        // Personal access tokens (api #130): metadata only, never the hash.
+        $apiTokens = PersonalAccessToken::query()->ownedBy($user)->with('workspace:id,name')->latest('created_at')->orderByDesc('id')->limit($max + 1)->get();
 
         $truncated = array_keys(array_filter([
             'projects' => $projects->count() > $max,
@@ -57,6 +60,7 @@ final class ExportAccountDataAction
             'environment_variables' => $variables->count() > $max,
             'notifications' => $notifications->count() > $max,
             'feedback' => $feedback->count() > $max,
+            'api_tokens' => $apiTokens->count() > $max,
         ]));
 
         return new AccountExportData(
@@ -67,6 +71,7 @@ final class ExportAccountDataAction
             environmentVariables: $variables->take($max),
             notifications: $notifications->take($max),
             feedback: $feedback->take($max),
+            apiTokens: $apiTokens->take($max),
             maxItems: $max,
             truncated: $truncated,
         );

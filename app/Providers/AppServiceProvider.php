@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Models\PersonalAccessToken;
 use App\Models\ProjectDomain;
 use App\Models\User;
+use App\Services\ApiToken\ApiTokenAuthentication;
+use App\Services\ApiToken\ApiTokenPolicy;
 use App\Services\CustomDomain\Dns\DnsResolver;
 use App\Services\CustomDomain\Dns\NetDnsResolver;
 use App\Support\Domains\ProjectDomainGenerator;
@@ -22,6 +25,7 @@ use Illuminate\Mail\Markdown;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -72,6 +76,12 @@ class AppServiceProvider extends ServiceProvider
         });
 
         Model::shouldBeStrict(! $this->app->isProduction());
+
+        // Personal access tokens (api #130): this app's model, with the
+        // workspace binding, and a fail-closed last check on every bearer
+        // token (flag, workspace, expiry, membership).
+        Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
+        Sanctum::authenticateAccessTokensUsing(static fn (mixed $token, bool $isValid): bool => app(ApiTokenAuthentication::class)($token, $isValid));
 
         // Guards every route under /api/v1/admin (routes/api/v1/admin.php).
         Gate::define('admin', static fn (User $user): bool => $user->isAdmin());
@@ -201,6 +211,15 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute((int) config('sakala.rate_limits.log_search', 30))
                 ->by('log-search:'.(string) $identifier);
+        });
+
+        // Creating and regenerating personal access tokens, per account: each
+        // is a new credential and a notification (api #130).
+        RateLimiter::for('api-token-create', function (Request $request): Limit {
+            $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
+
+            return Limit::perHour(app(ApiTokenPolicy::class)->createPerHour())
+                ->by('api-token-create:'.(string) $identifier);
         });
 
         RateLimiter::for('inspection', function (Request $request): Limit {

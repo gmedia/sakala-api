@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Actions\Auth;
 
+use App\Actions\ApiToken\RevokeAllApiTokensAction;
 use App\Data\Auth\PasswordResetData;
 use App\Enums\NotificationCategory;
 use App\Exceptions\Auth\InvalidPasswordResetTokenException;
 use App\Models\User;
 use App\Services\Notification\UserNotifier;
+use App\Support\ApiToken\ApiTokenAudit;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Contracts\Auth\PasswordBroker;
 use Illuminate\Support\Facades\Password;
@@ -18,6 +20,7 @@ final class ResetPasswordAction
 {
     public function __construct(
         private readonly UserNotifier $notifier,
+        private readonly RevokeAllApiTokensAction $revokeTokens,
     ) {}
 
     public function handle(PasswordResetData $data): void
@@ -41,7 +44,8 @@ final class ResetPasswordAction
                 }
 
                 $user->save();
-                $user->tokens()->delete();
+                // Every personal access token goes with the old password.
+                $this->revokeTokens->handle($user, ApiTokenAudit::REASON_PASSWORD_RESET);
 
                 event(new PasswordReset($user));
 

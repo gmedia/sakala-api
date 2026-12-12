@@ -7,6 +7,7 @@ namespace App\Data\Auth;
 use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\Feedback;
+use App\Models\PersonalAccessToken;
 use App\Models\Project;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -21,6 +22,7 @@ final readonly class AccountExportData
      * @param  Collection<int, EnvironmentVariable>  $environmentVariables
      * @param  Collection<int, DatabaseNotification>  $notifications
      * @param  Collection<int, Feedback>  $feedback
+     * @param  Collection<int, PersonalAccessToken>  $apiTokens
      * @param  list<string>  $truncated
      */
     public function __construct(
@@ -31,6 +33,7 @@ final readonly class AccountExportData
         public Collection $environmentVariables,
         public Collection $notifications,
         public Collection $feedback,
+        public Collection $apiTokens,
         public int $maxItems,
         public array $truncated,
     ) {}

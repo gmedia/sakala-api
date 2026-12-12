@@ -200,7 +200,7 @@ Edge wajib menormalkan `X-Forwarded-For` menjadi satu alamat client. Bila edge m
 - `SAKALA_XSRF_COOKIE_DOMAIN`: domain untuk `XSRF-TOKEN` saja, misalnya `.sakala.dev`. Console membaca cookie ini lewat JavaScript dari host lain, jadi cookie ini perlu parent domain. Bila kosong, nilainya mengikuti `SESSION_DOMAIN`.
 - `SESSION_SECURE_COOKIE`: `true` di HTTPS. `__Host-` selalu `Secure`.
 - `SANCTUM_STATEFUL_DOMAINS`: host/port console dan API yang dianggap first-party. Jangan pernah memakai wildcard yang mencakup `SAKALA_PROJECT_DEFAULT_DOMAIN`: daftar ini adalah batas yang memisahkan Console dari aplikasi pengguna.
-- `SANCTUM_TOKEN_PREFIX` (default `skl_pat_`): prefix personal access token, supaya token yang bocor ke repository dikenali secret scanning. Jangan dikosongkan. Belum ada route yang menerima token (lihat `docs/AUTHENTICATION.md`).
+- `SANCTUM_TOKEN_PREFIX` (default `skl_pat_`): prefix personal access token, supaya token yang bocor ke repository dikenali secret scanning. Jangan dikosongkan. Belum ada route yang menerima token; jalur token menyusul (lihat [Token API](#token-api)).
 - `CORS_ALLOWED_ORIGINS`: daftar origin console dipisahkan koma.
 
 Alasan dan batas keamanannya ada di [Autentikasi](AUTHENTICATION.md#cookie-dan-aplikasi-pengguna).
@@ -208,6 +208,17 @@ Alasan dan batas keamanannya ada di [Autentikasi](AUTHENTICATION.md#cookie-dan-a
 Untuk Sanctum SPA session, `CORS_ALLOWED_ORIGINS` harus berisi origin Console
 secara eksplisit dan tidak boleh menggunakan wildcard. Console harus mengirim
 request dengan credentials agar cookie session dan CSRF dapat dipakai.
+
+## Token API
+
+Personal access token untuk CLI, CI, dan agent AI (api #130). Aturannya ada di [Authentication](AUTHENTICATION.md#token-api).
+
+- `SAKALA_API_TOKENS_ENABLED` (default `false`): menyalakan pengelolaan token di Console (`/api/v1/app/api-tokens`) dan penerimaan bearer token. Selama mati, endpoint itu dijawab `404`, `GET app/pilot-limits` melaporkan `api_tokens.enabled: false`, dan setiap bearer token ditolak, termasuk token yang dibuat saat flag sempat menyala; tabel dan barisnya tetap ada. Production tetap mati sampai pemberitahuan privasi yang memuatnya (privasi-v6) berlaku.
+- `SAKALA_API_TOKENS_MAX_PER_USER` (default `10`): token belum berakhir yang boleh dipegang satu akun, di semua workspace. Token ke-11 dijawab `422 API_TOKEN_LIMIT_EXCEEDED`.
+- `SAKALA_API_TOKEN_MAX_DAYS` (default `90`): masa berlaku terpanjang. Pilihannya 7, 30, dan 90 hari; yang di atas nilai ini tidak ditawarkan. Nilai di bawah 7 dinaikkan ke 7.
+- `SAKALA_API_TOKEN_CREATE_RATE_LIMIT` (default `10`): membuat dan membuat ulang token per jam per akun, digabung. Di atasnya `429`.
+
+Token yang sudah berakhir dihapus `sanctum:prune-expired --hours=720` (harian, `routes/console.php`) 30 hari setelah berakhir, apa pun nilai flag-nya.
 
 ## GitHub App dan Realtime
 

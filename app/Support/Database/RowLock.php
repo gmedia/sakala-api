@@ -21,4 +21,13 @@ final class RowLock
      * holding this row.
      */
     public const NO_KEY_UPDATE = 'for no key update';
+
+    /**
+     * The lock a foreign key check takes on the referenced row. Taken first
+     * on a parent before inserting a child, it waits for a transaction that
+     * holds the parent FOR UPDATE (removing a member locks the workspace that
+     * way), so the insert then sees what that transaction committed, and it
+     * never blocks FOR NO KEY UPDATE (a deployment).
+     */
+    public const KEY_SHARE = 'for key share';
 }

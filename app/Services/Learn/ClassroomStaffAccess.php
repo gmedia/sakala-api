@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Learn;
 
+use App\Actions\ApiToken\RevokeMembershipApiTokensAction;
 use App\Enums\ClassroomStaffRole;
 use App\Enums\ClassroomStatus;
 use App\Enums\WorkspaceRole;
@@ -35,6 +36,10 @@ final class ClassroomStaffAccess
 {
     /** PostgreSQL row lock that only conflicts with deleting the row or changing its key. Ignored on SQLite. */
     private const KEY_SHARE = 'for key share';
+
+    public function __construct(
+        private readonly RevokeMembershipApiTokensAction $revokeTokens,
+    ) {}
 
     /**
      * Whether a person with $hostRole in the host may hold $role in its classes.
@@ -105,17 +110,24 @@ final class ClassroomStaffAccess
     }
 
     /**
-     * Removes the `viewer` rows of $userId in every class seat of the class.
-     * An `owner` row (their own seat as a participant) stays. The caller holds
-     * the class row lock.
+     * Removes the `viewer` rows of $userId in every class seat of the class,
+     * with their personal access tokens for those seats (api #130). An `owner`
+     * row (their own seat as a participant) stays. The caller holds the class
+     * row lock.
      */
     public function revokeSeats(Classroom $classroom, int $userId): void
     {
-        WorkspaceMember::query()
+        $rows = WorkspaceMember::query()
             ->whereIn('workspace_id', $this->seatIdsOf($classroom)->select('seat_workspace_id'))
             ->where('user_id', $userId)
-            ->where('role', WorkspaceRole::Viewer)
-            ->delete();
+            ->where('role', WorkspaceRole::Viewer);
+
+        /** @var list<string> $seatIds */
+        $seatIds = (clone $rows)->pluck('workspace_id')->all();
+
+        $rows->delete();
+
+        $this->revokeTokens->handle(null, $userId, $seatIds);
     }
 
     /**

@@ -188,6 +188,14 @@ Schedule::command(PruneUptimeIncidentsCommand::class)
     ->withoutOverlapping()
     ->onOneServer();
 
+// Personal access tokens (api #130) more than 30 days past their expiry.
+// Until then the Console lists them as "Sudah berakhir". Sanctum's own
+// command; runs whether or not SAKALA_API_TOKENS_ENABLED is on.
+Schedule::command('sanctum:prune-expired', ['--hours' => 720])
+    ->daily()
+    ->withoutOverlapping()
+    ->onOneServer();
+
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');

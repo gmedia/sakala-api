@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\ApiToken\ApiTokenController;
 use App\Http\Controllers\Api\V1\Bucket\BucketAttachmentController;
 use App\Http\Controllers\Api\V1\Bucket\BucketController;
 use App\Http\Controllers\Api\V1\Classroom\AssignmentController;
@@ -237,6 +238,27 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
         ->name('api.v1.app.notification-preferences.show');
     Route::patch('/notification-preferences', [NotificationPreferenceController::class, 'update'])
         ->name('api.v1.app.notification-preferences.update');
+
+    // Personal access tokens of the signed-in account (api #130); 404 while
+    // SAKALA_API_TOKENS_ENABLED is off. Session only, like every route here:
+    // a token can never manage tokens. Creating and regenerating are rate
+    // limited per account (`api-token-create`).
+    Route::middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::API_TOKENS)
+        ->whereNumber('apiToken')
+        ->group(function (): void {
+            Route::get('/api-tokens', [ApiTokenController::class, 'index'])
+                ->name('api.v1.app.api-tokens.index');
+            Route::post('/api-tokens', [ApiTokenController::class, 'store'])
+                ->middleware('throttle:api-token-create')
+                ->name('api.v1.app.api-tokens.store');
+            Route::delete('/api-tokens', [ApiTokenController::class, 'destroyAll'])
+                ->name('api.v1.app.api-tokens.destroy-all');
+            Route::post('/api-tokens/{apiToken}/regenerate', [ApiTokenController::class, 'regenerate'])
+                ->middleware('throttle:api-token-create')
+                ->name('api.v1.app.api-tokens.regenerate');
+            Route::delete('/api-tokens/{apiToken}', [ApiTokenController::class, 'destroy'])
+                ->name('api.v1.app.api-tokens.destroy');
+        });
 
     // Workspace routes
     Route::get('/workspaces', [WorkspaceController::class, 'index'])

@@ -1,0 +1,72 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Actions\ApiToken;
+
+use App\Enums\WorkspaceRole;
+use App\Exceptions\ApiToken\ApiTokenLimitExceededException;
+use App\Models\PersonalAccessToken;
+use App\Models\User;
+use App\Models\Workspace;
+use App\Models\WorkspaceMember;
+use App\Services\ApiToken\ApiTokenPolicy;
+use App\Support\Database\RowLock;
+
+/**
+ * The locks and checks creating and regenerating a token share, inside the
+ * caller's transaction and in this order: the user row FOR UPDATE, then the
+ * workspace row FOR KEY SHARE.
+ *
+ * - The user row serializes every token write of one account, so two
+ *   requests at the same moment cannot both take the last place under the
+ *   per-user limit. Deleting the account locks the same row first.
+ * - The workspace row waits for a member removal, which holds it FOR UPDATE
+ *   while it deletes the member's tokens; the membership read afterwards
+ *   sees the removal, so no token is left behind for a member who is gone.
+ *   It is the lock the token's foreign key takes anyway, so it never waits
+ *   for a deployment (FOR NO KEY UPDATE).
+ */
+final class ApiTokenLocks
+{
+    public static function lockOwner(User $user): void
+    {
+        User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+    }
+
+    /** The user's current role in the workspace, or null when it is gone or they are not a member. */
+    public static function lockedRoleIn(User $user, string $workspaceId): ?WorkspaceRole
+    {
+        $workspace = Workspace::query()->whereKey($workspaceId)->lock(RowLock::KEY_SHARE)->first(['id']);
+
+        if ($workspace === null) {
+            return null;
+        }
+
+        return WorkspaceMember::query()
+            ->where('workspace_id', $workspaceId)
+            ->where('user_id', $user->id)
+            ->first(['id', 'role'])
+            ?->role;
+    }
+
+    /**
+     * Refuses when the user already holds as many unexpired tokens as allowed,
+     * not counting `$except` (a token being regenerated).
+     *
+     * @throws ApiTokenLimitExceededException
+     */
+    public static function ensureRoomFor(User $user, ApiTokenPolicy $policy, ?int $except = null): void
+    {
+        $limit = $policy->maxPerUser();
+        $current = PersonalAccessToken::query()
+            ->ownedBy($user)
+            ->unexpired()
+            ->when($except !== null, static fn ($query) => $query->whereKeyNot($except))
+            ->count();
+
+        if ($current >= $limit) {
+            throw new ApiTokenLimitExceededException($limit, $current);
+        }
+    }
+}

@@ -103,6 +103,12 @@ final class ConsoleAuthenticationRedirect
         return $this->url('/settings', ['tab' => 'campus']);
     }
 
+    /** The Token API tab of the settings page (api #130). */
+    public function apiTokenSettings(): string
+    {
+        return $this->url('/settings', ['tab' => 'api-tokens']);
+    }
+
     /**
      * The console page that confirms an email unsubscribe. It receives the query
      * of the signed API link unchanged, because the signature covers it byte for
