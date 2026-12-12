@@ -45,12 +45,18 @@ final class RegenerateApiTokenAction
         return DB::transaction(function () use ($user, $tokenId, $expiresInDays): NewApiTokenData {
             ApiTokenLocks::lockOwner($user);
 
-            /** @var PersonalAccessToken $token */
-            $token = PersonalAccessToken::query()->ownedBy($user)->whereKey($tokenId)->lockForUpdate()->firstOrFail();
+            // The workspace before the token row, in the order a member
+            // removal takes them (workspace FOR UPDATE, then deleting the
+            // token): the other way round the two would deadlock. A token's
+            // workspace never changes, so reading it unlocked first is safe.
+            $workspaceId = PersonalAccessToken::query()->ownedBy($user)->whereKey($tokenId)->value('workspace_id');
 
-            if ($token->workspace_id === null || ApiTokenLocks::lockedRoleIn($user, $token->workspace_id) === null) {
+            if (! is_string($workspaceId) || ApiTokenLocks::lockedRoleIn($user, $workspaceId) === null) {
                 throw (new ModelNotFoundException)->setModel(PersonalAccessToken::class, [$tokenId]);
             }
+
+            /** @var PersonalAccessToken $token */
+            $token = PersonalAccessToken::query()->ownedBy($user)->whereKey($tokenId)->lockForUpdate()->firstOrFail();
 
             if ($token->isExpired()) {
                 ApiTokenLocks::ensureRoomFor($user, $this->policy, except: $token->id);

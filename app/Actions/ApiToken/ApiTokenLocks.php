@@ -15,12 +15,15 @@ use App\Support\Database\RowLock;
 
 /**
  * The locks and checks creating and regenerating a token share, inside the
- * caller's transaction and in this order: the user row FOR UPDATE, then the
- * workspace row FOR KEY SHARE.
+ * caller's transaction and in this order: the user row FOR NO KEY UPDATE,
+ * then the workspace row FOR KEY SHARE, then (regenerating) the token row.
  *
  * - The user row serializes every token write of one account, so two
  *   requests at the same moment cannot both take the last place under the
- *   per-user limit. Deleting the account locks the same row first.
+ *   per-user limit. Deleting the account (FOR UPDATE) waits for it, and it
+ *   never blocks the FOR KEY SHARE of an insert that references the user
+ *   (a database or an invitation created at the same moment), which FOR
+ *   UPDATE would, and could deadlock with.
  * - The workspace row waits for a member removal, which holds it FOR UPDATE
  *   while it deletes the member's tokens; the membership read afterwards
  *   sees the removal, so no token is left behind for a member who is gone.
@@ -31,7 +34,7 @@ final class ApiTokenLocks
 {
     public static function lockOwner(User $user): void
     {
-        User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+        User::query()->whereKey($user->id)->lock(RowLock::NO_KEY_UPDATE)->firstOrFail();
     }
 
     /** The user's current role in the workspace, or null when it is gone or they are not a member. */

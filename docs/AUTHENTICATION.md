@@ -112,13 +112,15 @@ API_TOKEN_LIMIT_EXCEEDED` ([API Conventions](API_CONVENTIONS.md#error-bisnis));
 workspace yang bukan milik akun dijawab `422` validasi pada `workspace_id`.
 
 **Invariant dan lock.** Membuat dan membuat ulang mengunci baris `users` milik
-akun (`FOR UPDATE`) sebelum menghitung token yang belum berakhir, sehingga dua
+akun (`FOR NO KEY UPDATE`) sebelum menghitung token yang belum berakhir, sehingga dua
 request bersamaan tidak bisa sama-sama mengambil tempat terakhir. Sesudah itu
 baris workspace dikunci `FOR KEY SHARE`, lock yang memang diambil foreign key:
 mengeluarkan anggota memegang workspace `FOR UPDATE` selama menghapus token
 anggota itu, jadi pembuatan token menunggu lalu membaca keanggotaan yang sudah
-hilang. `tests/Feature/Concurrency/ApiTokenLimitLockingTest.php` membuktikan
-keduanya di PostgreSQL.
+hilang. Membuat ulang mengunci baris token paling akhir, setelah workspace,
+urutan yang sama dengan pengeluaran anggota, supaya keduanya tidak deadlock.
+`tests/Feature/Concurrency/ApiTokenLimitLockingTest.php` membuktikan ketiganya
+di PostgreSQL.
 
 **Pemberitahuan.** Setiap token baru memunculkan notifikasi in-app kategori
 `account_security` (selalu, apa pun preferensinya) dan email bila pengiriman

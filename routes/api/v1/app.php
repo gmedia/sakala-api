@@ -244,7 +244,8 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
     // a token can never manage tokens. Creating and regenerating are rate
     // limited per account (`api-token-create`).
     Route::middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::API_TOKENS)
-        ->whereNumber('apiToken')
+        // At most 18 digits, so the ID always fits the controller's int.
+        ->where(['apiToken' => '[0-9]{1,18}'])
         ->group(function (): void {
             Route::get('/api-tokens', [ApiTokenController::class, 'index'])
                 ->name('api.v1.app.api-tokens.index');
