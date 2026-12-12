@@ -35,8 +35,15 @@ final class UptimeTransitions
     /**
      * Failed checks in a row reached the threshold: open an incident from the
      * first failed check, tell owners and members in the app, and email
-     * owners and the requester unless the crash email of this deployment
-     * already told them the app is in trouble.
+     * owners and the requester.
+     *
+     * When the heartbeat carries a complete crash report, a crashing app
+     * never gets here: that report, applied first, makes the project
+     * `crashed`, which is not monitored, or clears `crash_notified_at`. So
+     * the mark is not consulted. It can only still be set here when crash
+     * reports went missing or were truncated since a restart, and then it
+     * may be left from the crash before the restart; it is no reason to
+     * hide a down.
      */
     public function goDown(ProjectUptimeState $state, Project $project, Deployment $deployment): void
     {
@@ -64,10 +71,6 @@ final class UptimeTransitions
             "{$project->name} tidak menjawab pemeriksaan Sakala sejak ".SakalaMailMessage::wibClock($since).'. Buka log runtime untuk melihat pesan terakhirnya, lalu restart atau deploy ulang.',
             $deployment->id,
         );
-
-        if ($deployment->crash_notified_at !== null) {
-            return;
-        }
 
         $this->notifier->emailProject(
             $project,
