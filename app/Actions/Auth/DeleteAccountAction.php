@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Auth;
 
+use App\Actions\ApiToken\RevokeAllApiTokensAction;
 use App\Actions\Profile\RemoveAvatarAction;
 use App\Actions\Workspace\WorkspaceOwnership;
 use App\Enums\ClassroomEnrollmentStatus;
@@ -26,6 +27,7 @@ use App\Models\WorkspaceMember;
 use App\Notifications\Account\AccountDeletedNotification;
 use App\Services\Learn\ClassroomStaffAccess;
 use App\Services\Workspace\WorkspaceContentEraser;
+use App\Support\ApiToken\ApiTokenAudit;
 use App\Support\Learn\ClassroomAudit;
 use App\Support\Workspace\WorkspaceAudit;
 use Illuminate\Database\Eloquent\Builder;
@@ -81,6 +83,7 @@ final class DeleteAccountAction
         private readonly WorkspaceContentEraser $eraser,
         private readonly RemoveAvatarAction $removeAvatar,
         private readonly ClassroomStaffAccess $classroomStaff,
+        private readonly RevokeAllApiTokensAction $revokeTokens,
     ) {}
 
     /**
@@ -159,6 +162,10 @@ final class DeleteAccountAction
             $emptyTeams = $this->assertNoTeamLeftWithoutOwner($user, lock: true);
             $this->assertNoClassLeftWithoutTeacher($user, lock: true);
 
+            // Before any workspace goes: deleting one would cascade its tokens
+            // away uncounted.
+            $this->revokeTokens->handle($user, ApiTokenAudit::REASON_ACCOUNT_DELETED);
+
             $deletedProjects = $this->eraser->releaseDeletedProjects($ownedIds, forgetCreator: true);
 
             foreach ($emptyTeams as $team) {
@@ -182,7 +189,6 @@ final class DeleteAccountAction
             $installationIds = $user->githubInstallations()->pluck('github_installations.id')->all();
 
             $user->notifications()->delete();
-            $user->tokens()->delete();
             DB::table('sessions')->where('user_id', $user->id)->delete();
             DB::table('password_reset_tokens')->whereIn('email', $emails)->delete();
 

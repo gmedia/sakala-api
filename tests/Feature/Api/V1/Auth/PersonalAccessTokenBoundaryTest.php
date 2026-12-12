@@ -12,6 +12,7 @@ use App\Exceptions\Workspace\TeamLimitExceededException;
 use App\Http\Middleware\AuthenticateConsoleSession;
 use App\Models\AgentNode;
 use App\Models\EdgeToken;
+use App\Models\PersonalAccessToken;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\Workspace;
@@ -22,17 +23,16 @@ use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
-use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Sanctum\TransientToken;
 use Symfony\Component\HttpFoundation\Cookie;
 use Tests\Support\TestingPreventRequestForgery;
 
 /*
- * Personal access tokens cannot be issued yet (api #130), but Sanctum is
- * installed and its table exists. These tests pin the boundary that has to
- * hold before they can: every Console and admin route takes the session only,
- * no route accepts `auth:sanctum`, a bearer token is refused everywhere, and a
- * token never carries admin powers.
+ * Personal access tokens (api #130) are managed from the Console (PR B); the
+ * token surface `/api/token/v1` arrives in PR C. These tests pin the boundary
+ * that holds regardless: every Console and admin route takes the session
+ * only, no route accepts `auth:sanctum` yet, a valid bearer token is refused
+ * everywhere, and a token never carries admin powers or leaves its workspace.
  */
 
 uses(LazilyRefreshDatabase::class);
@@ -148,11 +148,11 @@ function patBoundaryAdmin(): User
     return User::factory()->create(['role' => UserRole::Admin]);
 }
 
-/** The admin as a token request would hand them to policies: with a personal access token attached. */
+/** The admin as a token request would hand them to policies: with a personal access token for their personal workspace attached. */
 function patBoundaryAdminWithToken(): User
 {
     $admin = patBoundaryAdmin();
-    $admin->withAccessToken($admin->createToken('cli')->accessToken);
+    $admin->withAccessToken(issueApiToken($admin)->token);
 
     return $admin;
 }
@@ -231,8 +231,9 @@ function patBoundaryRegisterSanctumProbe(): string
 }
 
 test('a personal access token of an admin gets 401 on every session route', function (): void {
+    enableApiTokens();
     $admin = patBoundaryAdmin();
-    $token = $admin->createToken('cli')->plainTextToken;
+    $token = issueApiToken($admin)->plainTextToken;
     $notRefused = [];
 
     // Control: the same token authenticates on an `auth:sanctum` route, as a
@@ -255,7 +256,9 @@ test('a personal access token of an admin gets 401 on every session route', func
 
     expect($notRefused)->toBe([])
         ->and(AgentNode::query()->count())->toBe(0)
-        ->and(PersonalAccessToken::query()->whereNotNull('last_used_at')->count())->toBe(0);
+        // Only the control request recorded a use, and none of the routes
+        // changed the token (creating, regenerating, revoking).
+        ->and(PersonalAccessToken::query()->count())->toBe(1);
 });
 
 test('the Console session does not authenticate on an auth:sanctum route', function (): void {
@@ -268,7 +271,8 @@ test('the Console session does not authenticate on an auth:sanctum route', funct
 });
 
 test('a personal access token sent from the Console origin is still refused', function (): void {
-    $token = patBoundaryAdmin()->createToken('cli')->plainTextToken;
+    enableApiTokens();
+    $token = issueApiToken(patBoundaryAdmin())->plainTextToken;
 
     $this->withHeader('Origin', PAT_BOUNDARY_CONSOLE_ORIGIN)
         ->withToken($token)
@@ -342,8 +346,9 @@ describe('with a real Console session', function (): void {
     });
 
     test('the same admin with a bearer token instead of the session is refused', function (): void {
+        enableApiTokens();
         $admin = patBoundaryAdmin();
-        $token = $admin->createToken('cli')->plainTextToken;
+        $token = issueApiToken($admin)->plainTextToken;
 
         patBoundaryNextRequest($this)
             ->withToken($token)
@@ -386,7 +391,7 @@ test('an admin token gets no project bypass, and a member token keeps the role a
     $member = User::factory()->create();
     $workspace = Workspace::factory()->withMember($member, WorkspaceRole::Member)->create();
     $own = Project::factory()->inWorkspace($workspace)->create();
-    $member->withAccessToken($member->createToken('cli')->accessToken);
+    $member->withAccessToken(issueApiToken($member, $workspace)->token);
 
     expect(Gate::forUser($member)->allows('view', $own))->toBeTrue()
         ->and(Gate::forUser($member)->allows('deploy', $own))->toBeTrue()

@@ -7,24 +7,24 @@ cookie/session, bukan bearer token atau personal access token. Cookie session
 bersifat HTTP-only; Console mengirim request lintas origin dengan credentials
 dan memakai CSRF cookie Laravel untuk request yang mengubah state.
 
-Endpoint Console hanya menerima session dari guard `web`. Bearer token yang
-nantinya dipakai agent atau machine client tidak dapat mengakses endpoint
-Console.
+Endpoint Console hanya menerima session dari guard `web`. Bearer token, termasuk
+token API milik pengguna sendiri, tidak dapat mengakses endpoint Console.
 
 ### Session dan Personal Access Token
 
-Personal access token Sanctum belum diterbitkan (rencananya di api #130), tetapi
-batasnya sudah dipasang lebih dulu supaya token tidak pernah bisa memakai
-endpoint yang ada:
+Batas berikut menjaga supaya personal access token Sanctum (token API, api #130)
+tidak pernah bisa memakai endpoint Console:
 
 - Semua route `/api/v1/app/*`, `/api/v1/auth/*` (kecuali route masuk: login,
   registrasi, lupa dan reset kata sandi, kirim ulang verifikasi, opsi masuk),
   `/api/v1/admin/*`, `/api/v1/onboarding/*`, dan `/api/agent/v1/agents/*`
   memakai `auth:web`, yaitu session Console saja. Bearer token di route itu
-  dijawab `401`, juga bila dikirim dari origin Console.
+  dijawab `401`, juga bila dikirim dari origin Console. Ini termasuk endpoint
+  pengelolaan token: token tidak pernah bisa membuat, membuat ulang, atau
+  mencabut token.
 - `config/sanctum.php` mengosongkan `guard`, sehingga `auth:sanctum` hanya
-  menerima personal access token dan tidak pernah session. Saat ini tidak ada
-  route yang memakai `auth:sanctum`.
+  menerima personal access token dan tidak pernah session. Saat ini belum ada
+  route yang memakai `auth:sanctum`; jalur `/api/token/v1` menyusul di PR C.
 - Middleware `AuthenticateSession` milik Sanctum membaca daftar guard yang sama.
   Karena daftar itu kosong, `AuthenticateConsoleSession` menjalankan pemeriksaan
   yang sama untuk guard `web`, sehingga ganti atau reset kata sandi tetap
@@ -32,22 +32,140 @@ endpoint yang ada:
 - Hak admin hanya milik session. `User::isAdmin()` bernilai `false` bila
   request memakai access token apa pun selain penanda session Sanctum
   (`TransientToken`), sehingga request bertoken dari admin tidak mendapat
-  bypass policy, route admin, maupun bypass kuota. `ProjectPolicy::before()`
-  tidak memberi bypass admin untuk request bertoken; pembatasan token ke satu
-  workspace menyusul bersama kolom `workspace_id` token. Token hanya menempel
-  pada instance user milik request itu: pekerjaan yang berjalan belakangan atas
-  nama user yang dibaca ulang dari database (misalnya deploy setelah database
-  siap) belum tahu asal tokennya, dan ini ditangani bersama penerbitan token.
-  Pemeriksaan yang justru membatasi admin, seperti larangan menghapus akun
-  admin, membaca peran akun (`role`), bukan `isAdmin()`.
+  bypass policy, route admin, maupun bypass kuota. Pemeriksaan yang justru
+  membatasi admin, seperti larangan menghapus akun admin, membaca peran akun
+  (`role`), bukan `isAdmin()`.
+- `ProjectPolicy::before()` untuk request bertoken: tidak ada bypass admin,
+  project di luar workspace token ditolak sebelum peran dibaca (juga project
+  yang belakangan dipindah keluar), token tanpa workspace ditolak untuk semua
+  ability, dan token tidak pernah lolos `create`. Di dalam workspace-nya,
+  peran dibaca ulang di setiap request, jadi penurunan peran langsung berlaku.
 - Token baru memakai prefix `skl_pat_` (`SANCTUM_TOKEN_PREFIX`), sehingga
   bentuknya `skl_pat_` + 40 karakter acak + checksum 8 heksadesimal dan bisa
   dikenali secret scanning dengan pola `skl_pat_[A-Za-z0-9]{40}[0-9a-f]{8}`.
   Database hanya menyimpan hash SHA-256-nya.
 - Pencatatan `last_used_at` bawaan Sanctum dimatikan karena menulis ke database
-  pada setiap request.
+  pada setiap request; penggantinya ada di [Token API](#token-api).
 
 `PersonalAccessTokenBoundaryTest` menjaga semua aturan di atas.
+
+### Token API
+
+Token API dipakai CLI Sakala, CI, atau agent AI untuk membuka proyek tanpa
+Console (desain `audit/DESIGN_API_TOKENS_CLI_2026-12-12.md`). Semuanya berada di
+balik `SAKALA_API_TOKENS_ENABLED` (default `false`, lihat
+[Configuration](CONFIGURATION.md#token-api)). Selama mati, endpoint pengelolaan
+dijawab `404` dan setiap bearer token ditolak, termasuk token yang dibuat saat
+flag sempat menyala. Production tetap mati sampai versi pemberitahuan privasi
+yang memuatnya (privasi-v6) berlaku.
+
+**Model.** Token adalah personal access token Sanctum
+(`App\Models\PersonalAccessToken`, didaftarkan lewat
+`Sanctum::usePersonalAccessTokenModel`). Setiap token milik satu akun, terikat
+ke tepat satu workspace (`workspace_id`, foreign key dengan `ON DELETE
+CASCADE`), membawa satu atau lebih scope di kolom `abilities`, dan wajib punya
+masa berlaku 7, 30 (default), atau 90 hari, paling lama
+`SAKALA_API_TOKEN_MAX_DAYS`. Tidak ada token tanpa masa berlaku.
+
+| Scope | Untuk | Peran minimal |
+| --- | --- | --- |
+| `projects:read` | Daftar dan detail project, deployment, event deployment, uptime | `viewer` |
+| `logs:read` | Log build dan pencarian log runtime | `viewer` |
+| `deploy` | Deploy atau redeploy, rollback, batal | `member` |
+| `variables:read` | Nama variabel, `is_secret`, nilai non-secret | `viewer` |
+| `variables:write` | Membuat, mengubah, menghapus variabel; secret bisa ditulis, tidak pernah dibaca | `member` |
+
+Tidak ada scope yang membaca nilai secret, mengelola token, atau membawa hak
+admin. Preset Console: `read_only` (`projects:read`, `logs:read`),
+`ci_deploy` (ditambah `deploy`), dan `full` (kelima scope). Daftar scope, peran
+minimalnya, preset, dan batasnya juga ada di `GET app/pilot-limits` pada
+`api_tokens`.
+
+**Autentikasi gagal tertutup.** `ApiTokenAuthentication`, dipasang lewat
+`Sanctum::authenticateAccessTokensUsing`, menolak token bila flag mati, bila
+`workspace_id` kosong (baris lama), bila tidak punya masa berlaku atau masa
+berlakunya lewat, bila pemiliknya bukan `User`, atau bila pemiliknya sudah
+bukan anggota workspace token itu.
+
+**Terakhir dipakai.** Listener `RecordApiTokenUse` pada event
+`TokenAuthenticated` Sanctum menulis `last_used_at`, `last_used_ip`, dan
+`last_used_user_agent` (dipotong 255 karakter) paling sering sekali per 60
+detik per token, atau langsung bila IP atau user agent berubah. Hanya nilai
+terakhir yang disimpan, dan hilang bersama tokennya. IP berasal dari rantai
+proxy tepercaya (`bootstrap/app.php`).
+
+**Endpoint pengelolaan** (`/api/v1/app/api-tokens`, session Console `auth:web`):
+
+| Endpoint | Kegunaan |
+| --- | --- |
+| `GET /api/v1/app/api-tokens` | Token milik akun, terbaru dulu, termasuk yang sudah berakhir sampai dihapus 30 hari setelahnya. `meta.limit` dan `meta.unexpired_count`. |
+| `POST /api/v1/app/api-tokens` | Body `name` (≤ 100, tanpa karakter kontrol), `workspace_id`, `scopes` (minimal satu), `expires_in_days` (opsional). `201` dengan `plain_text_token`, satu-satunya saat token asli terlihat. |
+| `POST /api/v1/app/api-tokens/{id}/regenerate` | Token asli baru di baris yang sama; token lama langsung berhenti berlaku. Nama, scope, dan workspace tetap; masa berlaku dimulai lagi dengan lama yang sama kecuali `expires_in_days` dikirim; `last_used_*` dikosongkan. |
+| `DELETE /api/v1/app/api-tokens/{id}` | Mencabut satu token (hard delete). `204`. |
+| `DELETE /api/v1/app/api-tokens` | Mencabut semua token akun, di semua workspace. `204`. |
+
+Token milik akun lain, atau token workspace yang sudah ditinggalkan, dijawab
+`404`. Membuat dan membuat ulang berbagi limiter `api-token-create`, 10 per jam
+per akun (`SAKALA_API_TOKEN_CREATE_RATE_LIMIT`), `429` dengan `Retry-After`.
+Error bisnis: `422 API_TOKEN_SCOPE_NOT_ALLOWED` dan `422
+API_TOKEN_LIMIT_EXCEEDED` ([API Conventions](API_CONVENTIONS.md#error-bisnis));
+workspace yang bukan milik akun dijawab `422` validasi pada `workspace_id`.
+
+**Invariant dan lock.** Membuat dan membuat ulang mengunci baris `users` milik
+akun (`FOR NO KEY UPDATE`) sebelum menghitung token yang belum berakhir, sehingga dua
+request bersamaan tidak bisa sama-sama mengambil tempat terakhir. Sesudah itu
+baris workspace dikunci `FOR KEY SHARE`, lock yang memang diambil foreign key:
+mengeluarkan anggota memegang workspace `FOR UPDATE` selama menghapus token
+anggota itu, jadi pembuatan token menunggu lalu membaca keanggotaan yang sudah
+hilang. Membuat ulang mengunci baris token paling akhir, setelah workspace,
+urutan yang sama dengan pengeluaran anggota, supaya keduanya tidak deadlock.
+`tests/Feature/Concurrency/ApiTokenLimitLockingTest.php` membuktikan ketiganya
+di PostgreSQL.
+
+**Pemberitahuan.** Setiap token baru memunculkan notifikasi in-app kategori
+`account_security` (selalu, apa pun preferensinya) dan email bila pengiriman
+email menyala dan alamatnya terverifikasi: "Token API baru dibuat: {nama} untuk
+workspace {ws}, berlaku sampai {tanggal}. Kalau bukan kamu, cabut token itu di
+Console lalu ganti kata sandimu." Token asli tidak pernah ikut.
+
+**Siklus hidup.**
+
+- Keluar atau dikeluarkan dari workspace (`RemoveWorkspaceMemberAction`), dan
+  staf kelas yang kehilangan akses ke ruang peserta, menghapus token akun itu
+  untuk workspace tersebut, masing-masing dengan `api_token.revoked` alasan
+  `membership_ended`. Pencabutan akses staf ke ruang peserta tidak mengunci
+  workspace ruang itu, jadi token yang dibuat tepat bersamaan bisa tertinggal;
+  token itu tetap ditolak saat autentikasi karena keanggotaan dibaca ulang.
+- Menghapus workspace menghapus tokennya lewat foreign key.
+- Ganti kata sandi, reset kata sandi, dan hapus akun mencabut semua token
+  dengan satu `api_token.revoked_all` berisi `count` dan alasan
+  `password_changed`, `password_reset`, atau `account_deleted` (tidak ditulis
+  bila tidak ada token).
+- `sanctum:prune-expired --hours=720` berjalan harian dan menghapus token yang
+  sudah berakhir lebih dari 30 hari.
+- Ekspor akun memuat `api_tokens`: nama, workspace, scope, waktu dibuat,
+  berakhir, dan terakhir dipakai beserta IP dan user agent-nya, tanpa token
+  atau hash-nya.
+
+**Audit.** `ApiTokenAudit` menulis `api_token.created`,
+`api_token.regenerated`, `api_token.revoked` (subject token; metadata
+`user_id`, `name`, `scopes`, `workspace_id`, `expires_at`, `reason`: `user`,
+`self`, atau `membership_ended`) dan `api_token.revoked_all` (subject akun;
+`count`, `reason`). Event token tidak pernah memuat token asli, hash-nya,
+alamat IP, atau user agent.
+
+**Pekerjaan tertunda (TODO PR C).** Token hanya menempel pada instance user
+milik request itu. Pekerjaan yang berjalan belakangan atas nama user yang
+dibaca ulang dari database, yaitu `DeployAfterDatabaseReadyAction`,
+`RedeployAfterCredentialRotationAction`, dan `ServeStaticFilesAction`, tidak
+tahu asal tokennya, sehingga untuk admin `isAdmin()` kembali `true` dan bypass
+kuota `PilotRuntimeLimitService` berlaku. Ini belum berdampak karena `deploy`
+belum ada di jalur token. Rancangan untuk PR C: request yang dibuat lewat token
+menyimpan ID token-nya (misalnya `requested_via_token_id` nullable, `ON DELETE
+SET NULL`, di deployment, attachment database, dan command rotasi), dan
+pekerjaan tertunda itu memperlakukan request seperti itu sebagai request
+bertoken: tanpa bypass admin, dengan batas workspace token. Ketiga file itu
+memuat `TODO(api #130, PR C)`.
 
 ### Cookie dan Aplikasi Pengguna
 
@@ -198,7 +316,7 @@ ini berjalan sebagai tambahan dari limiter API global.
 | `POST /api/v1/auth/forgot-password` | Tamu | Mengirim link reset dengan `email`. Selalu `202` dengan body yang sama. |
 | `POST /api/v1/auth/reset-password` | Tamu | Menerapkan `token`, `email`, `password`, `password_confirmation`. `204`, atau `422 invalid_reset_token`. |
 
-Mengganti atau mereset kata sandi mengakhiri session lain pada request berikutnya, lewat middleware `AuthenticateConsoleSession` (pemeriksaan `AuthenticateSession` Sanctum untuk guard `web`) yang membandingkan hash kata sandi di session, dan mencabut personal access token. Session yang melakukan perubahan tetap login. Akun OAuth yang baru membuat kata sandi pertama tidak mengakhiri session lain, karena sebelumnya tidak ada hash untuk dibandingkan.
+Mengganti atau mereset kata sandi mengakhiri session lain pada request berikutnya, lewat middleware `AuthenticateConsoleSession` (pemeriksaan `AuthenticateSession` Sanctum untuk guard `web`) yang membandingkan hash kata sandi di session, dan mencabut semua token API (dengan satu event `api_token.revoked_all`, lihat [Token API](#token-api)). Session yang melakukan perubahan tetap login. Akun OAuth yang baru membuat kata sandi pertama tidak mengakhiri session lain, karena sebelumnya tidak ada hash untuk dibandingkan.
 
 Ganti email berlaku hanya setelah link di alamat baru dibuka, dan alamat lama diberi tahu saat diminta dan saat diterapkan. Permintaan baru mengganti `pending_email`, sehingga link lama mati, dan link hanya bisa dipakai sekali. Alamat yang sudah dipakai akun lain dijawab sama tanpa mengirim email apa pun. Akun tanpa kata sandi harus membuatnya dulu.
 
@@ -261,7 +379,7 @@ Pemilik terakhir tim yang masih punya proyek dijawab `409 LAST_WORKSPACE_OWNER` 
 
 ### Ekspor Data
 
-`GET /api/v1/auth/account/export` hanya menerima session, dengan `Cache-Control: no-store`. Isinya data milik akun itu dalam `data`: `account` (termasuk `legal_acceptances`, `oauth_accounts`, `github_installations`, `classroom_enrollments` dengan kelas, status, NIM, dan waktu bergabung (ADR-026), dan `workspaces` dengan peran serta waktu bergabung), `projects` dari workspace pribadi (termasuk yang masih dalam masa simpan setelah dihapus; project tim milik timnya dan tidak ikut), `deployments`, `environment_variables`, `notifications`, dan `feedback`.
+`GET /api/v1/auth/account/export` hanya menerima session, dengan `Cache-Control: no-store`. Isinya data milik akun itu dalam `data`: `account` (termasuk `legal_acceptances`, `oauth_accounts`, `github_installations`, `classroom_enrollments` dengan kelas, status, NIM, dan waktu bergabung (ADR-026), dan `workspaces` dengan peran serta waktu bergabung), `projects` dari workspace pribadi (termasuk yang masih dalam masa simpan setelah dihapus; project tim milik timnya dan tidak ikut), `deployments`, `environment_variables`, `notifications`, `feedback`, dan `api_tokens` (metadata token API saja, tanpa token atau hash-nya).
 
 Environment variable hanya berisi nama, `is_secret`, dan `project_id`, tidak pernah nilainya, juga untuk variabel non-secret. Token OAuth dan hash kata sandi tidak pernah ikut. Log deployment dan jejak audit tidak termasuk.
 

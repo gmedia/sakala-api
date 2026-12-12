@@ -6,6 +6,7 @@ namespace App\Policies;
 
 use App\Enums\ProjectStatus;
 use App\Enums\WorkspaceRole;
+use App\Models\PersonalAccessToken;
 use App\Models\Project;
 use App\Models\User;
 
@@ -13,21 +14,37 @@ use App\Models\User;
  * Access goes through the workspace that owns the project: any member reads,
  * owners and members change and deploy, viewers never change anything and never
  * read a secret value (revealing one is `update`). Admins signed in to the
- * Console keep every power; a request made with an access token never does.
+ * Console keep every power; a request made with a personal access token never
+ * does, and reaches only its token's workspace.
  * Everyone else gets the generic 403.
  */
 final class ProjectPolicy
 {
     /**
-     * Perform pre-authorization checks.
+     * Perform pre-authorization checks. A request made with a personal
+     * access token never gets the admin bypass, and reaches only projects of
+     * the token's workspace: anything else, including a project moved out of
+     * it later, is denied before the role is read. A token that is not this
+     * app's model or has no workspace is denied everything (fail closed).
+     * Abilities without a project answer only `viewAny` for a token; creating
+     * a project is not something a token does.
      */
-    public function before(User $user, string $ability): ?bool
+    public function before(User $user, string $ability, mixed ...$arguments): ?bool
     {
         if ($user->actsThroughAccessToken()) {
-            // TODO(api #130, PR B): refuse any project outside the token's
-            // workspace here (`personal_access_tokens.workspace_id` arrives in
-            // PR B). Until then no route accepts a token. Never the admin bypass.
-            return null;
+            $token = $user->currentAccessToken();
+
+            if (! $token instanceof PersonalAccessToken || $token->workspace_id === null) {
+                return false;
+            }
+
+            $project = $arguments[0] ?? null;
+
+            if (! $project instanceof Project) {
+                return $ability === 'viewAny' ? null : false;
+            }
+
+            return $project->workspace_id === $token->workspace_id ? null : false;
         }
 
         if ($user->isAdmin()) {

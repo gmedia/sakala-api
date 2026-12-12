@@ -143,6 +143,12 @@ final class RedeployAfterCredentialRotationAction
         // instead of rebuilt with the project's newer ones.
         $sameBranch = $active->branch === $project->branch && $active->commit_sha !== null;
 
+        // TODO(api #130, PR C): this runs later as a user read again from the
+        // database, with no access token attached, so isAdmin() is true again for an
+        // admin and the quota bypass of PilotRuntimeLimitService applies. Harmless
+        // until `deploy` is on the token surface; PR C records "requested via token"
+        // on the request (docs/AUTHENTICATION.md, "Pekerjaan tertunda") and treats it
+        // as a token request here.
         return $this->deployer->deploy($project, $requester, new CreateDeploymentData(
             branch: $project->branch,
             idempotencyKey: CredentialRotation::idempotencyKey($command),
