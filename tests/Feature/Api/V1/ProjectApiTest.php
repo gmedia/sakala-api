@@ -19,9 +19,9 @@ beforeEach(function (): void {
     ]);
 });
 
-test('route enforces auth:web middleware (rejects sanctum)', function () {
+test('route enforces auth:web middleware (rejects a personal access token)', function () {
     $user = User::factory()->create();
-    $response = $this->actingAs($user, 'sanctum')
+    $response = $this->withToken($user->createToken('cli')->plainTextToken)
         ->postJson('/api/v1/app/projects', [
             'name' => 'New Project',
             'repository_url' => 'https://github.com/user/repo',

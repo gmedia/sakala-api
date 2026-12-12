@@ -24,7 +24,7 @@ final class AgentFullLifecycleTest extends TestCase
     {
         parent::setUp();
         $this->admin = User::factory()->create(['role' => UserRole::Admin]);
-        $this->actingAs($this->admin, 'sanctum');
+        $this->actingAs($this->admin, 'web');
     }
 
     public function test_full_lifecycle_register_to_complete(): void
@@ -43,13 +43,13 @@ final class AgentFullLifecycleTest extends TestCase
         $this->assertEquals(64, strlen($token));
 
         // Token must not appear in show response (admin still authenticated from setUp)
-        $showResponse = $this->actingAs($this->admin, 'sanctum')
+        $showResponse = $this->actingAs($this->admin, 'web')
             ->getJson("/api/agent/v1/agents/{$response->json('data.id')}");
         $showResponse->assertOk();
         $this->assertArrayNotHasKey('token', $showResponse->json('data'));
 
-        // Clear Sanctum auth — all requests below must rely solely on Agent Bearer + X-Agent-Id
-        $this->actingAsGuest('sanctum');
+        // Clear the Console session — all requests below must rely solely on Agent Bearer + X-Agent-Id
+        $this->actingAsGuest('web');
 
         // 2. Send heartbeat with the registered token
         $heartbeatResponse = $this->withHeaders([

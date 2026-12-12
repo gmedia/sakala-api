@@ -77,7 +77,9 @@ final class WorkspaceOwnership
         /** @var User $locked */
         $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
-        if ($locked->isAdmin()) {
+        // The fresh row carries no access token, so ask the caller's instance
+        // whether this request came with one: a token never lifts the cap.
+        if ($locked->isAdmin() && ! $user->actsThroughAccessToken()) {
             return;
         }
 

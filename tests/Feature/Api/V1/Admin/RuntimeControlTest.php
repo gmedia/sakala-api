@@ -124,7 +124,7 @@ test('runtime logs keep flowing for a succeeded deploy command but not for other
 test('an admin can request runtime cleanup and the payload carries the approval gate', function (): void {
     $node = controlNode();
 
-    $response = $this->actingAs(controlAdmin(), 'sanctum')
+    $response = $this->actingAs(controlAdmin(), 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/cleanup", [
             'reason' => 'disk pressure',
             'targets' => ['stale_images', 'stale_workspaces'],
@@ -164,41 +164,41 @@ test('cleanup validation, authorization, and node state are enforced', function 
     $node = controlNode();
     $admin = controlAdmin();
 
-    $this->actingAs(User::factory()->create(['role' => UserRole::User]), 'sanctum')
+    $this->actingAs(User::factory()->create(['role' => UserRole::User]), 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/cleanup", ['reason' => 'x', 'targets' => ['stale_images']])
         ->assertForbidden();
 
-    $this->actingAs($admin, 'sanctum')
+    $this->actingAs($admin, 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/cleanup", ['reason' => 'x', 'targets' => []])
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['targets']);
 
-    $this->actingAs($admin, 'sanctum')
+    $this->actingAs($admin, 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/cleanup", ['reason' => 'x', 'targets' => ['everything']])
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['targets.0']);
 
     // The approval gate is the control plane's alone.
-    $this->actingAs($admin, 'sanctum')
+    $this->actingAs($admin, 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/cleanup", ['reason' => 'x', 'targets' => ['stale_images'], 'approved' => true])
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['approved']);
 
     $draining = controlNode('draining-token', ['desired_state' => AgentNodeDesiredState::Draining]);
-    $this->actingAs($admin, 'sanctum')
+    $this->actingAs($admin, 'web')
         ->postJson("/api/agent/v1/agents/{$draining->id}/cleanup", ['reason' => 'x', 'targets' => ['stale_images']])
         ->assertStatus(409);
 
-    $this->actingAs($admin, 'sanctum')->withHeaders(['Idempotency-Key' => 'cleanup-1'])
+    $this->actingAs($admin, 'web')->withHeaders(['Idempotency-Key' => 'cleanup-1'])
         ->postJson("/api/agent/v1/agents/{$node->id}/cleanup", ['reason' => 'x', 'targets' => ['stale_images']])
         ->assertStatus(202);
-    $this->actingAs($admin, 'sanctum')->withHeaders(['Idempotency-Key' => 'cleanup-1'])
+    $this->actingAs($admin, 'web')->withHeaders(['Idempotency-Key' => 'cleanup-1'])
         ->postJson("/api/agent/v1/agents/{$node->id}/cleanup", ['reason' => 'x', 'targets' => ['stale_images']])
         ->assertStatus(202);
-    $this->actingAs($admin, 'sanctum')->withHeaders(['Idempotency-Key' => 'cleanup-1'])
+    $this->actingAs($admin, 'web')->withHeaders(['Idempotency-Key' => 'cleanup-1'])
         ->postJson("/api/agent/v1/agents/{$node->id}/cleanup", ['reason' => 'x', 'targets' => ['stale_routes']])
         ->assertStatus(409);
-    $this->actingAs($admin, 'sanctum')
+    $this->actingAs($admin, 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/cleanup", ['reason' => 'again', 'targets' => ['stale_images']])
         ->assertStatus(409);
 
@@ -395,12 +395,12 @@ test('an idempotency key already owned by another command is refused determinist
         'payload' => [], 'idempotency_key' => 'shared-key',
     ]);
 
-    $this->actingAs($admin, 'sanctum')->withHeaders(['Idempotency-Key' => 'shared-key'])
+    $this->actingAs($admin, 'web')->withHeaders(['Idempotency-Key' => 'shared-key'])
         ->postJson("/api/agent/v1/agents/{$node->id}/cleanup", ['reason' => 'x', 'targets' => ['stale_images']])
         ->assertStatus(409)
         ->assertJsonPath('message', 'Idempotency key ini sudah dipakai untuk permintaan lain. Pakai key baru.');
 
-    $this->actingAs($admin, 'sanctum')->withHeaders(['Idempotency-Key' => 'shared-key'])
+    $this->actingAs($admin, 'web')->withHeaders(['Idempotency-Key' => 'shared-key'])
         ->postJson("/api/agent/v1/agents/{$node->id}/drain", ['reason' => 'x'])
         ->assertStatus(409)
         ->assertJsonPath('message', 'Idempotency key ini sudah dipakai untuk permintaan lain. Pakai key baru.');

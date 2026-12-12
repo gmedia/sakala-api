@@ -7,6 +7,7 @@ namespace App\Actions\Auth;
 use App\Actions\Profile\RemoveAvatarAction;
 use App\Actions\Workspace\WorkspaceOwnership;
 use App\Enums\ClassroomEnrollmentStatus;
+use App\Enums\UserRole;
 use App\Enums\WorkspaceRole;
 use App\Enums\WorkspaceType;
 use App\Exceptions\Auth\AccountDeletionConflictException;
@@ -88,7 +89,9 @@ final class DeleteAccountAction
      */
     public function handle(User $user): void
     {
-        if ($user->isAdmin()) {
+        // The account's role, not isAdmin(): this protects admin accounts, and
+        // isAdmin() is false for a request made with an access token.
+        if ($user->role === UserRole::Admin) {
             throw new AdminAccountDeletionException;
         }
 

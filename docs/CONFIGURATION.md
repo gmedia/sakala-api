@@ -200,6 +200,7 @@ Edge wajib menormalkan `X-Forwarded-For` menjadi satu alamat client. Bila edge m
 - `SAKALA_XSRF_COOKIE_DOMAIN`: domain untuk `XSRF-TOKEN` saja, misalnya `.sakala.dev`. Console membaca cookie ini lewat JavaScript dari host lain, jadi cookie ini perlu parent domain. Bila kosong, nilainya mengikuti `SESSION_DOMAIN`.
 - `SESSION_SECURE_COOKIE`: `true` di HTTPS. `__Host-` selalu `Secure`.
 - `SANCTUM_STATEFUL_DOMAINS`: host/port console dan API yang dianggap first-party. Jangan pernah memakai wildcard yang mencakup `SAKALA_PROJECT_DEFAULT_DOMAIN`: daftar ini adalah batas yang memisahkan Console dari aplikasi pengguna.
+- `SANCTUM_TOKEN_PREFIX` (default `skl_pat_`): prefix personal access token, supaya token yang bocor ke repository dikenali secret scanning. Jangan dikosongkan. Belum ada route yang menerima token (lihat `docs/AUTHENTICATION.md`).
 - `CORS_ALLOWED_ORIGINS`: daftar origin console dipisahkan koma.
 
 Alasan dan batas keamanannya ada di [Autentikasi](AUTHENTICATION.md#cookie-dan-aplikasi-pengguna).

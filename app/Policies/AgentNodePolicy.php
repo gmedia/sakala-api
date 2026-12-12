@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
-use App\Enums\UserRole;
 use App\Models\AgentNode;
 use App\Models\User;
 
@@ -15,7 +14,7 @@ final class AgentNodePolicy
      */
     public function viewAny(User $user): bool
     {
-        return $user->role === UserRole::Admin;
+        return $user->isAdmin();
     }
 
     /**
@@ -23,7 +22,7 @@ final class AgentNodePolicy
      */
     public function view(User $user, AgentNode $agent): bool
     {
-        return $user->role === UserRole::Admin;
+        return $user->isAdmin();
     }
 
     /**
@@ -31,7 +30,7 @@ final class AgentNodePolicy
      */
     public function create(User $user): bool
     {
-        return $user->role === UserRole::Admin;
+        return $user->isAdmin();
     }
 
     /**
@@ -39,7 +38,7 @@ final class AgentNodePolicy
      */
     public function update(User $user, AgentNode $agent): bool
     {
-        return $user->role === UserRole::Admin;
+        return $user->isAdmin();
     }
 
     /**
@@ -47,6 +46,6 @@ final class AgentNodePolicy
      */
     public function delete(User $user, AgentNode $agent): bool
     {
-        return $user->role === UserRole::Admin;
+        return $user->isAdmin();
     }
 }

@@ -26,7 +26,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Sanctum\Contracts\HasAbilities;
 use Laravel\Sanctum\HasApiTokens;
+use Laravel\Sanctum\TransientToken;
 
 /**
  * @property int $id
@@ -107,9 +109,30 @@ class User extends Authenticatable implements MustVerifyEmail
         return 'users.'.$this->id;
     }
 
+    /**
+     * Admin powers (policy bypasses, admin routes, quota bypasses) belong to a
+     * person signed in to the Console, never to a token they made. Fails
+     * closed: any access token other than Sanctum's session marker counts.
+     */
     public function isAdmin(): bool
     {
-        return $this->role === UserRole::Admin;
+        return $this->role === UserRole::Admin && ! $this->actsThroughAccessToken();
+    }
+
+    /**
+     * Whether this instance was authenticated by an access token, such as a
+     * personal access token, rather than the Console session. The token is
+     * attached to this instance only: a copy loaded again from the database
+     * answers false.
+     */
+    public function actsThroughAccessToken(): bool
+    {
+        // Sanctum documents a PersonalAccessToken here, but the property is
+        // null until a guard sets it, and a session request gets a TransientToken.
+        /** @var HasAbilities|null $token */
+        $token = $this->currentAccessToken();
+
+        return $token !== null && ! $token instanceof TransientToken;
     }
 
     /** @return HasMany<OAuthAccount, $this> */

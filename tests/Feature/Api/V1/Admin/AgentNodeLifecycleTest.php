@@ -49,7 +49,7 @@ function machineHeaders(AgentNode $node, string $token = 'lifecycle-token'): arr
 test('an admin can drain a node and the desired state is stored with the command atomically', function (): void {
     $node = lifecycleNode();
 
-    $response = $this->actingAs(lifecycleAdmin(), 'sanctum')
+    $response = $this->actingAs(lifecycleAdmin(), 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/drain", ['reason' => 'kernel upgrade'])
         ->assertStatus(202)
         ->assertJsonPath('data.agent_node_id', $node->id)
@@ -79,11 +79,11 @@ test('drain and resume are restricted to admins with a reason', function (): voi
 
     $this->postJson("/api/agent/v1/agents/{$node->id}/drain", ['reason' => 'x'])->assertUnauthorized();
 
-    $this->actingAs(User::factory()->create(['role' => UserRole::User]), 'sanctum')
+    $this->actingAs(User::factory()->create(['role' => UserRole::User]), 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/drain", ['reason' => 'x'])
         ->assertForbidden();
 
-    $this->actingAs(lifecycleAdmin(), 'sanctum')
+    $this->actingAs(lifecycleAdmin(), 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/resume", [])
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['reason']);
@@ -97,10 +97,10 @@ test('the same idempotency key replays the drain request without a second comman
     $admin = lifecycleAdmin();
     $headers = ['Idempotency-Key' => 'drain-once'];
 
-    $first = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+    $first = $this->actingAs($admin, 'web')->withHeaders($headers)
         ->postJson("/api/agent/v1/agents/{$node->id}/drain", ['reason' => 'maintenance'])
         ->assertStatus(202);
-    $second = $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+    $second = $this->actingAs($admin, 'web')->withHeaders($headers)
         ->postJson("/api/agent/v1/agents/{$node->id}/drain", ['reason' => 'maintenance'])
         ->assertStatus(202);
 
@@ -110,12 +110,12 @@ test('the same idempotency key replays the drain request without a second comman
         ->and(AuditEvent::query()->where('action', 'agent.node.drain_requested')->count())->toBe(1);
 
     // Same key, different intent: refused.
-    $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+    $this->actingAs($admin, 'web')->withHeaders($headers)
         ->postJson("/api/agent/v1/agents/{$node->id}/drain", ['reason' => 'something else'])
         ->assertStatus(409);
 
     $other = lifecycleNode('other-token');
-    $this->actingAs($admin, 'sanctum')->withHeaders($headers)
+    $this->actingAs($admin, 'web')->withHeaders($headers)
         ->postJson("/api/agent/v1/agents/{$other->id}/drain", ['reason' => 'maintenance'])
         ->assertStatus(409);
 });
@@ -124,15 +124,15 @@ test('draining twice or resuming an active node is refused', function (): void {
     $node = lifecycleNode();
     $admin = lifecycleAdmin();
 
-    $this->actingAs($admin, 'sanctum')
+    $this->actingAs($admin, 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/resume", ['reason' => 'already active'])
         ->assertStatus(409);
 
-    $this->actingAs($admin, 'sanctum')
+    $this->actingAs($admin, 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/drain", ['reason' => 'first'])
         ->assertStatus(202);
 
-    $this->actingAs($admin, 'sanctum')
+    $this->actingAs($admin, 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/drain", ['reason' => 'second'])
         ->assertStatus(409);
 
@@ -142,7 +142,7 @@ test('draining twice or resuming an active node is refused', function (): void {
 test('revoked nodes cannot be drained or resumed', function (): void {
     $node = lifecycleNode(overrides: ['auth_status' => AgentAuthStatus::Revoked]);
 
-    $this->actingAs(lifecycleAdmin(), 'sanctum')
+    $this->actingAs(lifecycleAdmin(), 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/drain", ['reason' => 'x'])
         ->assertStatus(409);
 });
@@ -150,7 +150,7 @@ test('revoked nodes cannot be drained or resumed', function (): void {
 test('the agent resource exposes lifecycle and protocol state to admins', function (): void {
     $node = lifecycleNode(overrides: ['desired_state' => AgentNodeDesiredState::Drained, 'protocol_version' => 4]);
 
-    $this->actingAs(lifecycleAdmin(), 'sanctum')
+    $this->actingAs(lifecycleAdmin(), 'web')
         ->getJson("/api/agent/v1/agents/{$node->id}")
         ->assertOk()
         ->assertJsonPath('data.desired_state', 'drained')
@@ -169,7 +169,7 @@ test('a drained node only receives its lifecycle command and resumes after the a
         'agent_node_id' => $node->id,
     ]);
 
-    $drainId = $this->actingAs($admin, 'sanctum')
+    $drainId = $this->actingAs($admin, 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/drain", ['reason' => 'rolling restart'])
         ->assertStatus(202)
         ->json('data.command.id');
@@ -215,7 +215,7 @@ test('a drained node only receives its lifecycle command and resumes after the a
         ->assertOk()
         ->assertExactJson(['data' => []]);
 
-    $resumeId = $this->actingAs($admin, 'sanctum')
+    $resumeId = $this->actingAs($admin, 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/resume", ['reason' => 'restart done'])
         ->assertStatus(202)
         ->assertJsonPath('data.desired_state', 'active')
@@ -250,7 +250,7 @@ test('a drained node only receives its lifecycle command and resumes after the a
 test('a failed resume leaves the node drained so bootstrap stays truthful', function (): void {
     $node = lifecycleNode(overrides: ['desired_state' => AgentNodeDesiredState::Drained, 'status' => AgentNodeStatus::Drained]);
 
-    $resumeId = $this->actingAs(lifecycleAdmin(), 'sanctum')
+    $resumeId = $this->actingAs(lifecycleAdmin(), 'web')
         ->postJson("/api/agent/v1/agents/{$node->id}/resume", ['reason' => 'try again'])
         ->assertStatus(202)
         ->json('data.command.id');

@@ -13,7 +13,8 @@ use Illuminate\Support\Str;
 /**
  * Changes the password, or sets the first one for an OAuth-only account.
  *
- * Other sessions end on their next request: Sanctum's AuthenticateSession
+ * Other sessions end on their next request: AuthenticateConsoleSession (Sanctum's
+ * AuthenticateSession for the web guard)
  * compares the password hash stored in each session with the current one and
  * logs out the mismatch. The session making this request stays logged in,
  * because that middleware stores the new hash when the response is built.

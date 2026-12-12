@@ -12,7 +12,8 @@ use App\Models\User;
 /**
  * Access goes through the workspace that owns the project: any member reads,
  * owners and members change and deploy, viewers never change anything and never
- * read a secret value (revealing one is `update`). Admins keep every power.
+ * read a secret value (revealing one is `update`). Admins signed in to the
+ * Console keep every power; a request made with an access token never does.
  * Everyone else gets the generic 403.
  */
 final class ProjectPolicy
@@ -22,6 +23,13 @@ final class ProjectPolicy
      */
     public function before(User $user, string $ability): ?bool
     {
+        if ($user->actsThroughAccessToken()) {
+            // TODO(api #130, PR B): refuse any project outside the token's
+            // workspace here (`personal_access_tokens.workspace_id` arrives in
+            // PR B). Until then no route accepts a token. Never the admin bypass.
+            return null;
+        }
+
         if ($user->isAdmin()) {
             return true;
         }
