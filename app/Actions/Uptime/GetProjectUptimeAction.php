@@ -20,7 +20,8 @@ use Illuminate\Database\Eloquent\Builder;
 /**
  * A project's uptime: the stored state, unless the project's own state
  * explains why it is not checked now (suspended, stopped, sleeping,
- * deploying, or a node without the `workload-probes` capability), plus the
+ * deploying, a static site served without a container, or a node without the
+ * `workload-probes` capability), plus the
  * incidents of the last 7 days and the downtime they add up to.
  */
 final class GetProjectUptimeAction
@@ -83,7 +84,13 @@ final class GetProjectUptimeAction
             return UptimeNotMonitoredReason::Stopped;
         }
 
-        $node = Deployment::query()->with('agentNode')->find($project->active_deployment_id)?->agentNode;
+        $deployment = Deployment::query()->with('agentNode')->find($project->active_deployment_id);
+
+        if ($deployment?->servesFiles() === true) {
+            return UptimeNotMonitoredReason::StaticFiles;
+        }
+
+        $node = $deployment?->agentNode;
 
         if ($node === null || ! $node->hasCapability(UptimePolicy::CAPABILITY)) {
             return UptimeNotMonitoredReason::NodeUnsupported;

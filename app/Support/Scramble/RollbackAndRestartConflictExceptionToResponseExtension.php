@@ -9,6 +9,7 @@ use App\Enums\RuntimeStatus;
 use App\Exceptions\Runtime\DeploymentNotRollbackTargetException;
 use App\Exceptions\Runtime\ProjectNotRunningException;
 use App\Exceptions\Runtime\ProjectRuntimeBusyException;
+use App\Exceptions\Runtime\StaticFilesNoContainerException;
 use Dedoc\Scramble\Extensions\ExceptionToResponseExtension;
 use Dedoc\Scramble\Support\Generator\Reference;
 use Dedoc\Scramble\Support\Generator\Response;
@@ -29,6 +30,7 @@ final class RollbackAndRestartConflictExceptionToResponseExtension extends Excep
         DeploymentNotRollbackTargetException::class,
         ProjectNotRunningException::class,
         ProjectRuntimeBusyException::class,
+        StaticFilesNoContainerException::class,
     ];
 
     public function shouldHandle(Type $type): bool
@@ -54,6 +56,11 @@ final class RollbackAndRestartConflictExceptionToResponseExtension extends Excep
                 ['runtime_status' => (new StringType)
                     ->enum(array_map(static fn (RuntimeStatus $status): string => $status->value, RuntimeStatus::cases()))
                     ->setDescription('The current `runtime_status`.')],
+            ],
+            StaticFilesNoContainerException::class => [
+                StaticFilesNoContainerException::CODE,
+                'The node serves the active deployment as a static site without a container (`serving_mode: files`): there is nothing to restart or reconcile.',
+                [],
             ],
             default => [
                 ProjectRuntimeBusyException::CODE,

@@ -8,6 +8,7 @@ use App\Actions\Admin\CreateSleepProjectCommandAction;
 use App\Enums\AgentCommandType;
 use App\Enums\ProjectStatus;
 use App\Enums\RuntimeStatus;
+use App\Enums\ServingMode;
 use App\Models\AgentCommand;
 use App\Models\AuditEvent;
 use App\Models\Deployment;
@@ -106,7 +107,9 @@ final class ClassSeatSleeper
     }
 
     /**
-     * Projects that serve now and are not already changing.
+     * Projects that serve now and are not already changing. A site served as
+     * files runs no container, so it holds no class slot and the node would
+     * refuse the sleep (`static_files_never_sleep`).
      *
      * @param  Builder<Project>  $query
      * @return Builder<Project>
@@ -117,6 +120,8 @@ final class ClassSeatSleeper
             ->where('runtime_status', RuntimeStatus::Running)
             ->where('status', '!=', ProjectStatus::Suspended)
             ->whereNotNull('active_deployment_id')
+            ->whereDoesntHave('activeDeployment', fn (Builder $deployment) => $deployment
+                ->where('serving_mode', ServingMode::Files))
             ->whereDoesntHave('agentCommands', fn (Builder $commands) => $commands
                 ->open()
                 ->whereIn('type', AgentCommandType::projectLifecycleCases()));

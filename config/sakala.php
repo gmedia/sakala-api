@@ -436,6 +436,18 @@ return [
         'stale_after_seconds' => env('SAKALA_UPTIME_STALE_AFTER_SECONDS', UptimePolicy::DEFAULT_STALE_AFTER_SECONDS),
     ],
 
+    // Static sites without a container (design audit/DESIGN_SEO_SLEEP_2026-12-11.md,
+    // part a). Off by default, so an installation changes nothing until an
+    // operator turns it on: DeployProject never carries `static_files`, and
+    // every deployment stays `serving_mode: container`. On, a node with the
+    // `static-files` capability gets `static_files: true` and may serve a
+    // Railpack static site from its router; such a project never sleeps and
+    // holds no container slot. Before downgrading an agent, turn this off and
+    // redeploy every project served as files (docs/CONFIGURATION.md).
+    'static_files' => [
+        'enabled' => (bool) env('SAKALA_STATIC_FILES_ENABLED', false),
+    ],
+
     'workspaces' => [
         // Teams one user may own; users.max_owned_teams overrides it per user.
         'max_owned_teams_per_user' => (int) env('SAKALA_MAX_OWNED_TEAMS_PER_USER', 2),

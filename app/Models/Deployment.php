@@ -9,6 +9,7 @@ use App\Enums\DeploymentBuildMode;
 use App\Enums\DeploymentStatus;
 use App\Enums\DeploymentTrigger;
 use App\Enums\FinalizationDeferredReason;
+use App\Enums\ServingMode;
 use Carbon\CarbonImmutable;
 use Database\Factories\DeploymentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -42,6 +43,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $container_port
  * @property int $replicas Containers this deployment was asked to run, fixed at creation like `container_port`.
  * @property int $worker_containers Worker containers it runs next to its replicas (ADR-022), fixed at creation: the sum of the replicas of the `processes` in its payload.
+ * @property ServingMode $serving_mode `files` once the agent reported it serves the deployment's static site from its router without a container (DeployProject result `serving`); `container` otherwise, also while the deployment is in progress.
  * @property array<string, array<string, mixed>>|null $crashed_processes Worker processes the node reports as crashing, keyed by name, with the heartbeat's crash detail and `since`. Null when none.
  * @property int|null $replicas_desired Containers the node runs for it, from heartbeats. Null until reported.
  * @property int|null $replicas_ready Of those, how many pass the router's health check, from heartbeats. Null until reported.
@@ -111,6 +113,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'container_port',
     'replicas',
     'worker_containers',
+    'serving_mode',
     'crashed_processes',
     'replicas_desired',
     'replicas_ready',
@@ -150,7 +153,7 @@ class Deployment extends Model
 
     /**
      * The column defaults, so a deployment answered right after it is created
-     * sends `false`, 1, and `built` instead of null.
+     * sends `false`, 1, `built`, and `container` instead of null.
      *
      * @var array<string, bool|int|string>
      */
@@ -159,6 +162,7 @@ class Deployment extends Model
         'replicas' => Project::DEFAULT_REPLICAS,
         'worker_containers' => 0,
         'build_mode' => DeploymentBuildMode::Built->value,
+        'serving_mode' => ServingMode::Container->value,
     ];
 
     /**
@@ -245,6 +249,16 @@ class Deployment extends Model
     }
 
     /**
+     * Whether the node's router serves this deployment's files without a
+     * container: nothing runs, so there is nothing to sleep, wake, restart,
+     * reconcile, or run a job in.
+     */
+    public function servesFiles(): bool
+    {
+        return $this->serving_mode === ServingMode::Files;
+    }
+
+    /**
      * The deployment that built the image this one runs: itself when it
      * built, its source when it reused (so chains resolve to the builder),
      * and null when it reused and that source is gone.
@@ -305,6 +319,7 @@ class Deployment extends Model
             'container_port' => 'integer',
             'replicas' => 'integer',
             'worker_containers' => 'integer',
+            'serving_mode' => ServingMode::class,
             'replicas_desired' => 'integer',
             'replicas_ready' => 'integer',
             'requested_resources' => 'array',

@@ -100,6 +100,11 @@ final class ScheduleRunLauncher
             return ScheduleRunReason::NoLiveDeployment;
         }
 
+        // The node would fail a RunJob: no container runs a static site.
+        if ($deployment->servesFiles()) {
+            return ScheduleRunReason::StaticFiles;
+        }
+
         $node = AgentNode::query()->find($deployment->agent_node_id);
 
         if ($node === null || ! $node->hasCapability(AgentCommandType::SCHEDULED_JOBS_CAPABILITY)) {

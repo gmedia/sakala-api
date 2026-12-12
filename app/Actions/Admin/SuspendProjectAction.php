@@ -12,7 +12,6 @@ use App\Enums\DeploymentStatus;
 use App\Enums\NotificationCategory;
 use App\Enums\ProjectControlAction;
 use App\Enums\ProjectStatus;
-use App\Enums\SleepPage;
 use App\Enums\UsageSignalType;
 use App\Models\AgentCommand;
 use App\Models\AuditEvent;
@@ -31,7 +30,7 @@ use Throwable;
 final class SuspendProjectAction
 {
     public function __construct(
-        private readonly CreateSleepProjectCommandAction $createSleepProjectCommandAction,
+        private readonly CreateSuspensionCommandAction $createSuspensionCommand,
         private readonly ScheduleRunCanceller $scheduleRuns,
         private readonly RecordUsageSignalAction $recordAction,
         private readonly UserNotifier $notifier,
@@ -85,18 +84,19 @@ final class SuspendProjectAction
 
     /**
      * An idle sleep that is still open does not count: it only stops what the
-     * suspension stops anyway, and must not keep an admin waiting.
+     * suspension stops anyway, and must not keep an admin waiting. A static
+     * site's suspension is a StopProject (CreateSuspensionCommandAction).
      */
     private function findPendingSuspendCommand(
         Project $project,
     ): ?AgentCommand {
         return AgentCommand::query()
             ->where('project_id', $project->id)
-            ->where('type', AgentCommandType::SleepProject)
+            ->whereIn('type', [AgentCommandType::SleepProject, AgentCommandType::StopProject])
             ->open()
             ->latest('created_at')
             ->get()
-            ->first(static fn (AgentCommand $command): bool => ! $command->isIdleSleep());
+            ->first(static fn (AgentCommand $command): bool => $command->carriesOutSuspension());
     }
 
     public function handle(
@@ -206,13 +206,12 @@ final class SuspendProjectAction
             $command = null;
 
             if ($deployment !== null) {
-                $command = $this->createSleepProjectCommandAction->handle(
+                $command = $this->createSuspensionCommand->handle(
                     deployment: $deployment,
                     user: $user,
                     reason: $data->reason,
                     idempotencyKey: $idempotencyKey,
                     responseContext: $responseContext,
-                    page: SleepPage::Unavailable,
                 );
 
                 $controlRequest->update([

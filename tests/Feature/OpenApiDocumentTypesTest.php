@@ -176,7 +176,7 @@ test('the OpenAPI document describes idle sleep: the status, both wake endpoints
         ->and($public['responses'])->toHaveKey(202)
         ->and($public['responses'][409]['$ref'])->toBe('#/components/responses/ProjectWakeConflict')
         ->and($public['security'])->toBe([])
-        ->and($conflict['properties']['code']['enum'])->toBe(['PROJECT_WAKE_LIMIT_EXCEEDED', 'PROJECT_NOT_SLEEPING', 'PROJECT_SUSPENDED'])
+        ->and($conflict['properties']['code']['enum'])->toBe(['PROJECT_WAKE_LIMIT_EXCEEDED', 'PROJECT_NOT_SLEEPING', 'PROJECT_SUSPENDED', 'STATIC_FILES_NEVER_SLEEP'])
         ->and($conflict['required'])->toBe(['message', 'code'])
         ->and($document['components']['schemas']['LimitProfileResource']['properties']['idle_sleep_minutes']['type'])->toBe(['integer', 'null'])
         ->and($document['components']['schemas']['PilotLimitsResource']['properties']['project_idle_sleep_minutes']['type'])->toBe('integer');
@@ -326,4 +326,17 @@ test('the OpenAPI document gives BUCKET_KEY_ROTATING on deploys and bucket crede
 
     expect($conflictOf('projects/{project}/deployments', 'post'))->toContain('BUCKET_KEY_ROTATING')
         ->and($conflictOf('buckets/{bucket}/credentials', 'get'))->toContain('BUCKET_KEY_ROTATING');
+});
+
+test('the OpenAPI document describes static sites served without a container', function (): void {
+    $document = openApiDocumentForTypes();
+    $restart = json_encode($document['paths']['/v1/app/projects/{project}/restart']['post']['responses'][409], JSON_THROW_ON_ERROR);
+    $reconcile = $document['paths']['/v1/admin/projects/{project}/reconcile']['post']['responses'][409]['$ref'];
+    $noContainer = $document['components']['responses']['StaticFilesNoContainerException']['content']['application/json']['schema'];
+
+    expect($document['components']['schemas']['ProjectResource']['properties']['serving_mode']['enum'])->toBe(['container', 'files', null])
+        ->and($restart)->toContain('STATIC_FILES_NO_CONTAINER')
+        ->and($reconcile)->toBe('#/components/responses/StaticFilesNoContainerException')
+        ->and($noContainer['properties']['code']['enum'])->toBe(['STATIC_FILES_NO_CONTAINER'])
+        ->and(json_encode($document, JSON_THROW_ON_ERROR))->toContain('"static_files"');
 });

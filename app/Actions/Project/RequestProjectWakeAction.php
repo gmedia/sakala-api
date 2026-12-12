@@ -9,6 +9,7 @@ use App\Enums\RuntimeStatus;
 use App\Exceptions\Runtime\ProjectNotSleepingException;
 use App\Exceptions\Runtime\ProjectSuspendedException;
 use App\Exceptions\Runtime\ProjectWakeLimitExceededException;
+use App\Exceptions\Runtime\StaticFilesNeverSleepException;
 use App\Models\AgentCommand;
 use App\Models\Project;
 use App\Models\User;
@@ -47,11 +48,15 @@ final class RequestProjectWakeAction
      * @throws ProjectSuspendedException
      * @throws ProjectNotSleepingException
      * @throws ProjectWakeLimitExceededException
+     * @throws StaticFilesNeverSleepException
      *
      * A class seat whose class is full throws ClassroomContainerLimitException
      * when $user is set (the Console); the public wake gets
      * ProjectWakeLimitExceededException. Not listed with @throws, so the
-     * public wake's OpenAPI does not show a 422 it never answers.
+     * public wake's OpenAPI does not show a 422 it never answers. A project
+     * whose active deployment the node serves as files never sleeps
+     * (StaticFilesNeverSleepException); the public wake catches it and
+     * answers 202, like for any project that is not asleep.
      */
     public function handle(Project $project, ?User $user = null): AgentCommand
     {
@@ -67,6 +72,12 @@ final class RequestProjectWakeAction
             // Polling never offers a WakeProject for a suspended project either.
             if ($locked->status === ProjectStatus::Suspended) {
                 throw new ProjectSuspendedException;
+            }
+
+            // Checked before the runtime state, so the Console learns why
+            // and the node is never sent a WakeProject it would fail.
+            if ($this->workloads->activeWorkload($locked)?->servesFiles() === true) {
+                throw new StaticFilesNeverSleepException;
             }
 
             if ($locked->runtime_status !== RuntimeStatus::Sleeping) {

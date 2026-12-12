@@ -6,6 +6,7 @@ namespace App\Data\Agent;
 
 use App\Data\Runtime\RuntimeResourceLimitsData;
 use App\Enums\FinalizationDeferredReason;
+use App\Enums\ServingMode;
 
 /**
  * Typed view of the `result` an agent sends when completing DeployProject.
@@ -15,11 +16,16 @@ use App\Enums\FinalizationDeferredReason;
  */
 final readonly class DeployProjectResultData
 {
+    /** How the node serves the deployment (sakala-agent `static-files`). */
+    public const SERVING_KEY = 'serving';
+
     public function __construct(
         public ?RuntimeResourceLimitsData $requestedResources,
         public ?RuntimeResourceLimitsData $appliedResources,
         public bool $finalizationDeferred,
         public ?FinalizationDeferredReason $finalizationDeferredReason,
+        // `serving`, present only when the payload carried `static_files: true`.
+        public ?ServingMode $serving = null,
     ) {}
 
     /**
@@ -41,7 +47,14 @@ final readonly class DeployProjectResultData
             appliedResources: self::resources($source['applied_resources'] ?? null),
             finalizationDeferred: $deferred,
             finalizationDeferredReason: $deferred ? $reason : null,
+            serving: self::serving($result[self::SERVING_KEY] ?? $source[self::SERVING_KEY] ?? null),
         );
+    }
+
+    /** An unknown value reads as absent, so the deployment keeps `container`. */
+    private static function serving(mixed $value): ?ServingMode
+    {
+        return is_string($value) ? ServingMode::tryFrom($value) : null;
     }
 
     private static function resources(mixed $value): ?RuntimeResourceLimitsData

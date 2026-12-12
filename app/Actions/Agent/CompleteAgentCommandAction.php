@@ -17,6 +17,7 @@ use App\Enums\DeploymentStatus;
 use App\Enums\ProjectRestartState;
 use App\Enums\ProjectStatus;
 use App\Enums\RuntimeStatus;
+use App\Enums\ServingMode;
 use App\Events\Deployment\DeploymentUpdated;
 use App\Exceptions\Agent\CommandConflictException;
 use App\Models\AgentCommand;
@@ -293,6 +294,7 @@ final class CompleteAgentCommandAction
         }
 
         $action = match (true) {
+            $command->isSuspensionStop() => 'project.suspend_completed',
             $command->type === AgentCommandType::StopProject => 'project.stop_completed',
             $idleSleep => 'project.idle_sleep_completed',
             default => 'project.suspend_completed',
@@ -424,6 +426,7 @@ final class CompleteAgentCommandAction
             'applied_resources' => $result->appliedResources?->toArray(),
             'finalization_deferred' => $result->finalizationDeferred,
             'finalization_deferred_reason' => $result->finalizationDeferredReason,
+            'serving_mode' => $result->serving ?? ServingMode::Container,
         ]);
 
         if ($deployment->status->isTerminal()) {

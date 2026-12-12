@@ -9,6 +9,7 @@ use App\Enums\AgentNodeStatus;
 use App\Enums\DeploymentEventLevel;
 use App\Enums\LogStream;
 use App\Enums\RepositoryAccess;
+use App\Enums\ServingMode;
 
 test('agent command types match the shared Rust protocol', function () {
     expect(array_column(AgentCommandType::cases(), 'value'))->toBe([
@@ -107,4 +108,8 @@ test('event levels and log streams match the shared Rust protocol', function () 
         'stderr',
         'system',
     ]);
+});
+
+test('serving modes match the shared Rust protocol (static-files)', function () {
+    expect(array_column(ServingMode::cases(), 'value'))->toBe(['container', 'files']);
 });

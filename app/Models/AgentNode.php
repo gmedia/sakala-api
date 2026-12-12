@@ -118,6 +118,15 @@ class AgentNode extends Model
     public const WORKER_PROCESSES_CAPABILITY = 'worker-processes';
 
     /**
+     * Capability of a node whose router serves a Railpack static site from a
+     * folder without a container (sakala-agent `static-files`). Only such a
+     * node gets `DeployProject.static_files`, and only while
+     * RuntimeFeatures::staticFilesEnabled(); the agent still decides per
+     * image and answers `serving: files|container`.
+     */
+    public const STATIC_FILES_CAPABILITY = 'static-files';
+
+    /**
      * Key under the heartbeat's `metadata.workloads` where an agent with
      * REPLICAS_CAPABILITY reports the most replicas it runs per project
      * (`SAKALA_MAX_REPLICAS_PER_PROJECT`), or null when its driver cannot run

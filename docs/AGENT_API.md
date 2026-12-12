@@ -1233,6 +1233,17 @@ Tambahan di dalam protocol revision 4 untuk custom domain project, cocok dengan 
 
 Fixture: `commands/deploy-project-custom-domains.json`, `commands/wake-project-custom-domains.json`, `commands/update-project-domains.json`, `failures/custom-domain-failures.json`, dan `edge/route-table-custom-domains.json`, disalin dari `examples/` agent di commit itu dan diputar ulang oleh `CustomDomainAgentContractTest` dan `EdgeCustomRoutesTest`.
 
+### Situs statis tanpa container
+
+Tambahan di dalam protocol revision 4, cocok dengan sakala-agent main `6982b9d` (PR #167, belum bertag): `docs/AGENT_API.md` bagian "Situs statis tanpa container", `docs/COMPATIBILITY.md` bagian "Revision 4 additions for static sites without a container", dan `docs/CONFIGURATION.md`. Semuanya mati selama `SAKALA_STATIC_FILES_ENABLED` mati.
+
+- **`DeployProject.static_files: true`** ditambahkan saat poll (`AgentCommandPayloadMaterializer`), seperti `custom_domains`, hanya untuk node yang mengiklankan capability `static-files` dan hanya selama flag menyala. Tidak pernah disimpan di `agent_commands.payload`. Selain itu field-nya tidak ada.
+- **Hasil `serving`** (`files` atau `container`) dibaca dari hasil `complete`, atau dari `committed_result` finalisasi tertunda, dan disimpan di `deployments.serving_mode`. Field yang tidak ada, nilai lain, atau hasil `null` dari runtime `noop` berarti `container`.
+- **Event** `deployment.static_files.served` dan `deployment.static_files.skipped` (dengan `metadata.reason`) disimpan di timeline seperti event lain, tanpa perlakuan khusus.
+- **Command yang tidak dikirim** untuk deployment `files`: `WakeProject`, `RestartProject`, `HealthCheck`, `RefreshRoute`, `RunJob`, `ReconcileWorkload`, dan `SleepProject`. Suspend mengirim `StopProject` (hasilnya `already_stopped`), dan `static_files_never_sleep` hanya mungkin dari race; kegagalan itu dicatat seperti kegagalan sleep lain. Aturannya di [Situs Statis tanpa Container](API_CONVENTIONS.md#situs-statis-tanpa-container).
+
+Agent tidak menulis contoh di `examples/` untuk fitur ini, jadi test API memakai fixture `commands/deploy-project.json` yang sudah ada dan memeriksa bahwa poll hanya menambah `static_files`.
+
 ### Proses worker dan RunJob (ADR-022)
 
 Tambahan di dalam protocol revision 4 untuk worker dan jadwal, cocok dengan sakala-agent main `1f41585` (PR #140, rilis berikutnya v0.18.0): `docs/AGENT_API.md` bagian "Proses worker" dan "Job (RunJob)", serta `docs/COMPATIBILITY.md` bagian "Revision 4 additions for worker processes and scheduled jobs". Keduanya hanya berlaku bila `SAKALA_WORKERS_ENABLED` dan `SAKALA_SCHEDULES_ENABLED` dinyalakan; dengan keduanya mati (default) API tidak pernah mengirim `processes` atau `RunJob`.
@@ -1497,3 +1508,14 @@ mati API memvalidasi lalu mengabaikan daftar ini):
     `metadata.detail_counts.probes` hanya di heartbeat pertama setelah putaran
     baru, dengan aturan di bagian Heartbeat. Pemeriksaan tidak dihitung sebagai
     trafik untuk tidur otomatis.
+
+Tambahan untuk situs statis tanpa container (opsional; selama
+`SAKALA_STATIC_FILES_ENABLED` mati, atau tanpa capability, API tidak pernah
+mengirim `static_files`):
+
+16. Sudah di sakala-agent main `6982b9d` (PR #167), belum bertag: capability
+    `static-files`, `DeployProject.static_files`, hasil `serving`, event
+    `deployment.static_files.*`, dan kode `static_files_never_sleep`. Sebelum
+    agent diturunkan ke versi tanpa capability ini, matikan flag API dan deploy
+    ulang setiap project `files` (runbook di `docs/COMPATIBILITY.md` agent dan
+    [Konfigurasi](CONFIGURATION.md#situs-statis-tanpa-container)).

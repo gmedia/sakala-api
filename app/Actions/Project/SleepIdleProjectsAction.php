@@ -13,6 +13,7 @@ use App\Enums\AgentNodeStatus;
 use App\Enums\DeploymentStatus;
 use App\Enums\ProjectStatus;
 use App\Enums\RuntimeStatus;
+use App\Enums\ServingMode;
 use App\Enums\WorkspaceType;
 use App\Models\AgentCommand;
 use App\Models\AgentNode;
@@ -268,6 +269,9 @@ final class SleepIdleProjectsAction
                 ->orWhere('last_request_at', '<', $cutoff))
             ->whereHas('activeDeployment', fn (Builder $deployment) => $deployment
                 ->where('status', DeploymentStatus::Succeeded)
+                // A site served as files runs no container: nothing to sleep,
+                // and the node refuses with `static_files_never_sleep`.
+                ->where('serving_mode', '!=', ServingMode::Files)
                 ->whereIn('agent_node_id', $nodeIds)
                 ->whereNotNull('finished_at')
                 ->where('finished_at', '<', $cutoff))

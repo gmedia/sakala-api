@@ -1,0 +1,127 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Actions\Project;
+
+use App\Data\Deployment\CreateDeploymentData;
+use App\Data\Project\StaticFilesCandidateData;
+use App\Enums\DeploymentStatus;
+use App\Enums\DeploymentTrigger;
+use App\Enums\ProjectStatus;
+use App\Enums\RuntimeStatus;
+use App\Enums\ServingMode;
+use App\Enums\VariableBuildReason;
+use App\Models\AgentNode;
+use App\Models\Deployment;
+use App\Models\Project;
+use App\Services\Attachment\AttachedProjectDeployer;
+use App\Support\Project\VariableBuildPolicy;
+use Illuminate\Database\Eloquent\Builder;
+
+/**
+ * Moves live static sites that still run as containers to a node's router
+ * (design audit/DESIGN_SEO_SLEEP_2026-12-11.md, part a, "Migrasi"): each is
+ * deployed again with its live commit and recorded settings, so a node with
+ * AgentNode::IMAGE_REUSE_CAPABILITY starts it from the live image without a
+ * build, and, while RuntimeFeatures::staticFilesEnabled(), the node gets
+ * `static_files: true` and decides from that image whether it serves files.
+ *
+ * A candidate is a project that is active and running or asleep, whose live
+ * deployment succeeded as a container on a node with
+ * AgentNode::STATIC_FILES_CAPABILITY, runs no worker container, and whose
+ * project the API predicts is served as files (VariableBuildReason::StaticSite,
+ * no release command), with no deployment in progress. The prediction only
+ * picks candidates: a site the node does not accept keeps running as a
+ * container after its redeploy.
+ *
+ * Each redeploy goes through the normal deployment path with every limit, for
+ * whoever deployed the live version (else the project's creator), triggered as
+ * `system`; one that cannot start is skipped with a reason
+ * (AttachedProjectDeployer). The idempotency key is per live deployment, so a
+ * second run never redeploys the same version twice.
+ */
+final class ServeStaticFilesAction
+{
+    /** Prefix of the idempotency key of each redeploy, followed by the live deployment's ID. */
+    public const IDEMPOTENCY_PREFIX = 'serve-static-files:';
+
+    public function __construct(
+        private readonly AttachedProjectDeployer $deployer,
+    ) {}
+
+    /**
+     * @param  list<string>  $only  Project IDs or slugs; empty means every project.
+     * @return list<StaticFilesCandidateData>
+     */
+    public function candidates(array $only = []): array
+    {
+        $projects = Project::query()
+            ->where('status', ProjectStatus::Active)
+            ->whereIn('runtime_status', [RuntimeStatus::Running, RuntimeStatus::Sleeping])
+            ->whereNotNull('active_deployment_id')
+            ->when($only !== [], fn (Builder $query) => $query->where(fn (Builder $named) => $named
+                ->whereIn('slug', $only)
+                ->orWhereIn('id', array_values(array_filter($only, static fn (string $value): bool => preg_match('/^[0-9a-f-]{36}$/i', $value) === 1)))))
+            ->whereHas('activeDeployment', fn (Builder $deployment) => $deployment
+                ->where('status', DeploymentStatus::Succeeded)
+                ->where('serving_mode', ServingMode::Container)
+                ->where('worker_containers', 0)
+                ->whereNotNull('agent_node_id'))
+            ->whereDoesntHave('deployments', fn (Builder $deployments) => $deployments->active())
+            ->with(['activeDeployment.agentNode', 'activeDeployment.requester', 'user'])
+            ->orderBy('id')
+            ->get();
+
+        $candidates = [];
+
+        foreach ($projects as $project) {
+            /** @var Deployment $live */
+            $live = $project->activeDeployment;
+            $node = $live->agentNode;
+
+            if ($node === null
+                || ! $node->hasCapability(AgentNode::STATIC_FILES_CAPABILITY)
+                || $project->hasReleaseCommand()
+                || VariableBuildPolicy::reasonFor($project) !== VariableBuildReason::StaticSite) {
+                continue;
+            }
+
+            $candidates[] = new StaticFilesCandidateData(
+                project: $project,
+                liveDeployment: $live,
+                reusesImage: $live->build_fingerprint !== null && $node->hasCapability(AgentNode::IMAGE_REUSE_CAPABILITY),
+            );
+        }
+
+        return $candidates;
+    }
+
+    /**
+     * Redeploy each candidate. Called outside any transaction, like every
+     * AttachedProjectDeployer caller, because a deployment may ask GitHub.
+     *
+     * @param  list<StaticFilesCandidateData>  $candidates
+     * @return list<StaticFilesCandidateData>
+     */
+    public function redeploy(array $candidates): array
+    {
+        return array_map(function (StaticFilesCandidateData $candidate): StaticFilesCandidateData {
+            $live = $candidate->liveDeployment;
+            $requester = $live->requester ?? $candidate->project->user;
+            // Loaded on its own, like any project a deploy starts from: the
+            // policy and the deployment read its relations.
+            $project = Project::query()->findOrFail($candidate->project->id);
+
+            return $candidate->withOutcome($this->deployer->deploy($project, $requester, new CreateDeploymentData(
+                branch: $live->branch,
+                idempotencyKey: self::IDEMPOTENCY_PREFIX.$live->id,
+                trigger: DeploymentTrigger::System,
+                commit_sha: $live->commit_sha,
+                commit_message: $live->commit_message,
+                settingsSource: $live,
+                keepsPinnedCommit: $live->runsPinnedCommit(),
+            )));
+        }, $candidates);
+    }
+}

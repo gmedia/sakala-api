@@ -18,6 +18,8 @@ use App\Exceptions\Runtime\ProjectNotSleepingException;
 use App\Exceptions\Runtime\ProjectRuntimeBusyException;
 use App\Exceptions\Runtime\ProjectSuspendedException;
 use App\Exceptions\Runtime\ProjectWakeLimitExceededException;
+use App\Exceptions\Runtime\StaticFilesNeverSleepException;
+use App\Exceptions\Runtime\StaticFilesNoContainerException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Project\IndexProjectRequest;
 use App\Http\Requests\Api\V1\Project\RestartProjectRequest;
@@ -125,9 +127,12 @@ final class ProjectController extends Controller
      *
      * Answers 202: the node starts the kept container, and `runtime_status`
      * becomes `running` once it reports back. A wake that is already queued is
-     * returned instead of a second one. Same rights as deploying.
+     * returned instead of a second one. Same rights as deploying. A static site
+     * the node serves without a container (`serving_mode: files`) never sleeps:
+     * 409 `STATIC_FILES_NEVER_SLEEP`.
      *
      * @throws ProjectSuspendedException
+     * @throws StaticFilesNeverSleepException
      * @throws ProjectNotSleepingException
      * @throws ProjectWakeLimitExceededException
      * @throws ClassroomContainerLimitException
@@ -147,10 +152,12 @@ final class ProjectController extends Controller
      * Answers 202 with the RestartProject command: the node restarts the containers of the active deployment without a
      * build and without a new deployment; code and variables stay the same. While it is open, the project's `restart`
      * is non-null. Same rights as deploying; a member of a suspended project gets 409 `PROJECT_SUSPENDED`. With the
-     * same `Idempotency-Key` again, the same command.
+     * same `Idempotency-Key` again, the same command. A static site the node serves without a container
+     * (`serving_mode: files`) has nothing to restart: 409 `STATIC_FILES_NO_CONTAINER`.
      *
      * @throws ProjectNotRunningException
      * @throws ProjectRuntimeBusyException
+     * @throws StaticFilesNoContainerException
      */
     #[HeaderParameter(
         'Idempotency-Key',

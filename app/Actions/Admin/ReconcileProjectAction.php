@@ -11,6 +11,7 @@ use App\Enums\AgentCommandType;
 use App\Enums\DeploymentStatus;
 use App\Enums\ProjectControlAction;
 use App\Enums\ProjectStatus;
+use App\Exceptions\Runtime\StaticFilesNoContainerException;
 use App\Models\AgentCommand;
 use App\Models\AuditEvent;
 use App\Models\Deployment;
@@ -92,6 +93,13 @@ final class ReconcileProjectAction
 
             if ($deployment === null || $deployment->agent_node_id === null) {
                 abort(409, 'Proyek ini tidak punya deployment aktif yang bisa dijadikan target.');
+            }
+
+            // No container serves a static site the node serves as files:
+            // every action would fail with `runtime_workload_not_found`, and
+            // without actions the node would report a drift that is not one.
+            if ($deployment->servesFiles()) {
+                throw new StaticFilesNoContainerException;
             }
 
             $responseContext = [
