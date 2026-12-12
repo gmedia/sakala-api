@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Actions\Auth\DeleteAccountAction;
 use App\Actions\Workspace\WorkspaceOwnership;
 use App\Enums\AgentAuthStatus;
 use App\Enums\UserRole;
 use App\Enums\WorkspaceRole;
+use App\Exceptions\Auth\AdminAccountDeletionException;
 use App\Exceptions\Workspace\TeamLimitExceededException;
 use App\Http\Middleware\AuthenticateConsoleSession;
 use App\Models\AgentNode;
@@ -15,6 +17,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -212,10 +215,31 @@ test('Sanctum is bearer only and stores new tokens with the secret-scanning pref
 
 // ─── A bearer token is refused everywhere ────────────────────────────────────
 
+/**
+ * A route that only this file registers, the way the token API will: proves
+ * the tokens used here do authenticate where `auth:sanctum` is asked for.
+ */
+function patBoundaryRegisterSanctumProbe(): string
+{
+    app('router')->middleware(['api', 'auth:sanctum'])->get('api/pat-boundary-probe', static fn (Request $request): array => [
+        'id' => $request->user()?->id,
+        'is_admin' => $request->user()?->isAdmin(),
+        'through_token' => $request->user()?->actsThroughAccessToken(),
+    ]);
+
+    return '/api/pat-boundary-probe';
+}
+
 test('a personal access token of an admin gets 401 on every session route', function (): void {
     $admin = patBoundaryAdmin();
     $token = $admin->createToken('cli')->plainTextToken;
     $notRefused = [];
+
+    // Control: the same token authenticates on an `auth:sanctum` route, as a
+    // non-admin, and does not write `last_used_at`.
+    $this->withToken($token)->getJson(patBoundaryRegisterSanctumProbe())
+        ->assertOk()
+        ->assertExactJson(['id' => $admin->id, 'is_admin' => false, 'through_token' => true]);
 
     foreach (patBoundarySessionRoutes() as $route) {
         $method = patBoundaryMethod($route);
@@ -232,6 +256,15 @@ test('a personal access token of an admin gets 401 on every session route', func
     expect($notRefused)->toBe([])
         ->and(AgentNode::query()->count())->toBe(0)
         ->and(PersonalAccessToken::query()->whereNotNull('last_used_at')->count())->toBe(0);
+});
+
+test('the Console session does not authenticate on an auth:sanctum route', function (): void {
+    $uri = patBoundaryRegisterSanctumProbe();
+
+    $this->actingAs(patBoundaryAdmin(), 'web')
+        ->withHeader('Origin', PAT_BOUNDARY_CONSOLE_ORIGIN)
+        ->getJson($uri)
+        ->assertUnauthorized();
 });
 
 test('a personal access token sent from the Console origin is still refused', function (): void {
@@ -386,4 +419,12 @@ test('an admin token does not lift the team cap, which is checked on a freshly l
 
     expect(fn () => DB::transaction(static fn () => WorkspaceOwnership::ensureCanOwnAnotherTeam($admin)))
         ->toThrow(TeamLimitExceededException::class);
+});
+
+test('an admin account stays protected from deletion when the request carries a token', function (): void {
+    // A guard that restricts admins asks for the role, not isAdmin().
+    $admin = patBoundaryAdminWithToken();
+
+    expect(fn () => app(DeleteAccountAction::class)->handle($admin))
+        ->toThrow(AdminAccountDeletionException::class);
 });

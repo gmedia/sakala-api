@@ -31,10 +31,15 @@ endpoint yang ada:
   mengakhiri session lain.
 - Hak admin hanya milik session. `User::isAdmin()` bernilai `false` bila
   request memakai access token apa pun selain penanda session Sanctum
-  (`TransientToken`), sehingga token admin tidak mendapat bypass policy, route
-  admin, maupun bypass kuota. `ProjectPolicy::before()` tidak memberi bypass
-  admin untuk request bertoken; pembatasan token ke satu workspace menyusul
-  bersama kolom `workspace_id` token.
+  (`TransientToken`), sehingga request bertoken dari admin tidak mendapat
+  bypass policy, route admin, maupun bypass kuota. `ProjectPolicy::before()`
+  tidak memberi bypass admin untuk request bertoken; pembatasan token ke satu
+  workspace menyusul bersama kolom `workspace_id` token. Token hanya menempel
+  pada instance user milik request itu: pekerjaan yang berjalan belakangan atas
+  nama user yang dibaca ulang dari database (misalnya deploy setelah database
+  siap) belum tahu asal tokennya, dan ini ditangani bersama penerbitan token.
+  Pemeriksaan yang justru membatasi admin, seperti larangan menghapus akun
+  admin, membaca peran akun (`role`), bukan `isAdmin()`.
 - Token baru memakai prefix `skl_pat_` (`SANCTUM_TOKEN_PREFIX`), sehingga
   bentuknya `skl_pat_` + 40 karakter acak + checksum 8 heksadesimal dan bisa
   dikenali secret scanning dengan pola `skl_pat_[A-Za-z0-9]{40}[0-9a-f]{8}`.
