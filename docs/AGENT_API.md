@@ -14,8 +14,8 @@ route family API, **bukan** protocol revision agent: saat ini family ini
 melayani protocol revision **4**, dan admission revisi digate lewat
 `metadata.protocol_version` pada heartbeat (`SAKALA_AGENT_SUPPORTED_PROTOCOL_VERSIONS`),
 sehingga revisi protocol dapat berganti tanpa mengubah URL. Family yang sama
-juga memuat endpoint admin node `/api/agent/v1/agents/*` (Sanctum, bukan
-bearer agent) untuk provisioning, rotate, revoke, drain, resume, dan cleanup.
+juga memuat endpoint admin node `/api/agent/v1/agents/*` (session Console
+`auth:web`, bukan bearer agent) untuk provisioning, rotate, revoke, drain, resume, dan cleanup.
 Perubahan endpoint, command type, atau wire field pada bagian machine harus
 dilakukan bersama perubahan protocol Agent yang eksplisit; API tidak menambah
 kontrak wire secara sepihak.
@@ -388,7 +388,7 @@ ini sekali sebelum polling dimulai dan berhenti bila gagal. Nilai berasal dari
 dilaporkan heartbeat.
 
 Intent diubah admin lewat `POST /api/agent/v1/agents/{agent}/drain` dan
-`/resume` (Sanctum, admin): `desired_state` disimpan dalam transaksi yang sama
+`/resume` (session Console, admin): `desired_state` disimpan dalam transaksi yang sama
 dengan pembuatan `DrainNode`/`ResumeNode` (pinned ke node, `project_id`/
 `deployment_id` null, payload `{}`), sehingga `node-state` tidak pernah
 berbeda dari command yang akan diterima node. Saat draining/drained — baik

@@ -11,6 +11,39 @@ Endpoint Console hanya menerima session dari guard `web`. Bearer token yang
 nantinya dipakai agent atau machine client tidak dapat mengakses endpoint
 Console.
 
+### Session dan Personal Access Token
+
+Personal access token Sanctum belum diterbitkan (rencananya di api #130), tetapi
+batasnya sudah dipasang lebih dulu supaya token tidak pernah bisa memakai
+endpoint yang ada:
+
+- Semua route `/api/v1/app/*`, `/api/v1/auth/*` (kecuali route masuk: login,
+  registrasi, lupa dan reset kata sandi, kirim ulang verifikasi, opsi masuk),
+  `/api/v1/admin/*`, `/api/v1/onboarding/*`, dan `/api/agent/v1/agents/*`
+  memakai `auth:web`, yaitu session Console saja. Bearer token di route itu
+  dijawab `401`, juga bila dikirim dari origin Console.
+- `config/sanctum.php` mengosongkan `guard`, sehingga `auth:sanctum` hanya
+  menerima personal access token dan tidak pernah session. Saat ini tidak ada
+  route yang memakai `auth:sanctum`.
+- Middleware `AuthenticateSession` milik Sanctum membaca daftar guard yang sama.
+  Karena daftar itu kosong, `AuthenticateConsoleSession` menjalankan pemeriksaan
+  yang sama untuk guard `web`, sehingga ganti atau reset kata sandi tetap
+  mengakhiri session lain.
+- Hak admin hanya milik session. `User::isAdmin()` bernilai `false` bila
+  request memakai access token apa pun selain penanda session Sanctum
+  (`TransientToken`), sehingga token admin tidak mendapat bypass policy, route
+  admin, maupun bypass kuota. `ProjectPolicy::before()` tidak memberi bypass
+  admin untuk request bertoken; pembatasan token ke satu workspace menyusul
+  bersama kolom `workspace_id` token.
+- Token baru memakai prefix `skl_pat_` (`SANCTUM_TOKEN_PREFIX`), sehingga
+  bentuknya `skl_pat_` + 40 karakter acak + checksum 8 heksadesimal dan bisa
+  dikenali secret scanning dengan pola `skl_pat_[A-Za-z0-9]{40}[0-9a-f]{8}`.
+  Database hanya menyimpan hash SHA-256-nya.
+- Pencatatan `last_used_at` bawaan Sanctum dimatikan karena menulis ke database
+  pada setiap request.
+
+`PersonalAccessTokenBoundaryTest` menjaga semua aturan di atas.
+
 ### Cookie dan Aplikasi Pengguna
 
 Aplikasi pengguna adalah server milik orang lain. Di hosted Sakala mereka berjalan di `*.sakala.app` (staging: `*.staging.sakala.app`), registrable domain yang terpisah dari API dan Console di `sakala.dev` (ADR-016). Bagi browser, halaman mereka lintas site terhadap API: cookie `Domain=.sakala.dev` tidak terkirim ke server mereka, dan `SameSite=Lax` menahan cookie session pada request yang dikirim halaman mereka ke API, kecuali navigasi `GET` tingkat atas (lihat baris `GET /auth/*` di bawah).
@@ -160,7 +193,7 @@ ini berjalan sebagai tambahan dari limiter API global.
 | `POST /api/v1/auth/forgot-password` | Tamu | Mengirim link reset dengan `email`. Selalu `202` dengan body yang sama. |
 | `POST /api/v1/auth/reset-password` | Tamu | Menerapkan `token`, `email`, `password`, `password_confirmation`. `204`, atau `422 invalid_reset_token`. |
 
-Mengganti atau mereset kata sandi mengakhiri session lain pada request berikutnya, lewat middleware `AuthenticateSession` Sanctum yang membandingkan hash kata sandi di session, dan mencabut personal access token. Session yang melakukan perubahan tetap login. Akun OAuth yang baru membuat kata sandi pertama tidak mengakhiri session lain, karena sebelumnya tidak ada hash untuk dibandingkan.
+Mengganti atau mereset kata sandi mengakhiri session lain pada request berikutnya, lewat middleware `AuthenticateConsoleSession` (pemeriksaan `AuthenticateSession` Sanctum untuk guard `web`) yang membandingkan hash kata sandi di session, dan mencabut personal access token. Session yang melakukan perubahan tetap login. Akun OAuth yang baru membuat kata sandi pertama tidak mengakhiri session lain, karena sebelumnya tidak ada hash untuk dibandingkan.
 
 Ganti email berlaku hanya setelah link di alamat baru dibuka, dan alamat lama diberi tahu saat diminta dan saat diterapkan. Permintaan baru mengganti `pending_email`, sehingga link lama mati, dan link hanya bisa dipakai sekali. Alamat yang sudah dipakai akun lain dijawab sama tanpa mengirim email apa pun. Akun tanpa kata sandi harus membuatnya dulu.
 
@@ -365,7 +398,7 @@ Agent tidak memakai session browser. Kontrak agent menggunakan `Authorization: B
 
 ### Provisioning
 
-Agent hanya dapat didaftarkan oleh user berstatus **Admin** melalui endpoint POST `/api/agent/v1/agents`. Endpoint ini tertutup dari publik; Sanctum middleware menolak request tanpa authentication yang valid.
+Agent hanya dapat didaftarkan oleh user berstatus **Admin** melalui endpoint POST `/api/agent/v1/agents`. Endpoint ini hanya menerima session Console (`auth:web`); request tanpa session dijawab `401`, termasuk request dengan bearer token, dan user yang bukan admin dijawab `403`.
 
 Untuk provisioning dari server — termasuk node pertama, ketika belum ada admin yang bisa login — tersedia command setara:
 
@@ -399,4 +432,5 @@ Middleware mengembalikan **403 Forbidden** untuk agent Revoked (bukan 401), sehi
 `auth_status` (Active/Revoked) mengontrol **otorisasi**, sedangkan `status` (offline/ready/dst) mengontrol **runtime**. Keduanya independen — rotasi token tidak mengubah runtime status, dan revokasi tidak mengubah cara agent dilaporkan di dashboard.
 
 JWT tidak menjadi default untuk Console. Personal access token Sanctum hanya
-dipakai ketika kebutuhan machine client sudah didefinisikan.
+dipakai ketika kebutuhan machine client sudah didefinisikan; sampai saat itu
+tidak ada route yang menerimanya (lihat Session dan Personal Access Token).

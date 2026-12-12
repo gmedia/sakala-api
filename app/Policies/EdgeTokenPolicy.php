@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
-use App\Enums\UserRole;
 use App\Models\User;
 
 final class EdgeTokenPolicy
@@ -14,6 +13,6 @@ final class EdgeTokenPolicy
      */
     public function viewAny(User $user): bool
     {
-        return $user->role === UserRole::Admin;
+        return $user->isAdmin();
     }
 }

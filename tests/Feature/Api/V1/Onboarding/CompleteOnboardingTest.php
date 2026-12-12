@@ -91,7 +91,7 @@ test('a bearer token cannot complete onboarding', function (): void {
 test('onboarding completion endpoint requires web guard authentication', function (): void {
     $user = User::factory()->create();
 
-    $this->actingAs($user, 'sanctum')
+    $this->withToken($user->createToken('cli')->plainTextToken)
         ->postJson(route('api.v1.onboarding.complete'))
         ->assertUnauthorized();
 });

@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\AuthenticateConsoleSession;
 use App\Http\Middleware\PreventRequestForgery;
 use Illuminate\Cookie\Middleware\EncryptCookies;
-use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
 use Laravel\Sanctum\Sanctum;
 
 return [
@@ -37,9 +37,13 @@ return [
     | are able to authenticate the request, Sanctum will use the bearer
     | token that's present on an incoming request for authentication.
     |
+    | Empty on purpose: `auth:sanctum` accepts a personal access token only,
+    | never the Console session, so a token route cannot be reached with a
+    | browser cookie. Console routes use `auth:web` (docs/AUTHENTICATION.md).
+    |
     */
 
-    'guard' => ['web'],
+    'guard' => [],
 
     /*
     |--------------------------------------------------------------------------
@@ -67,7 +71,19 @@ return [
     |
     */
 
-    'token_prefix' => env('SANCTUM_TOKEN_PREFIX', ''),
+    'token_prefix' => env('SANCTUM_TOKEN_PREFIX', 'skl_pat_'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Last Used Tracking
+    |--------------------------------------------------------------------------
+    |
+    | Off: Sanctum would otherwise write `last_used_at` on every request a
+    | token makes. A throttled writer replaces it once tokens can be issued.
+    |
+    */
+
+    'last_used_at' => false,
 
     /*
     |--------------------------------------------------------------------------
@@ -81,7 +97,8 @@ return [
     */
 
     'middleware' => [
-        'authenticate_session' => AuthenticateSession::class,
+        // Sanctum's own reads `guard` above, which is empty; this one checks `web`.
+        'authenticate_session' => AuthenticateConsoleSession::class,
         'encrypt_cookies' => EncryptCookies::class,
         'validate_csrf_token' => PreventRequestForgery::class,
     ],

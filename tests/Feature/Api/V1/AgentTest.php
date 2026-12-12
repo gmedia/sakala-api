@@ -24,7 +24,7 @@ final class AgentTest extends TestCase
         parent::setUp();
 
         $this->admin = User::factory()->create(['role' => UserRole::Admin]);
-        $this->actingAs($this->admin, 'sanctum');
+        $this->actingAs($this->admin, 'web');
     }
 
     // ========== Store Agent Tests ==========
@@ -94,7 +94,7 @@ final class AgentTest extends TestCase
     public function test_store_agent_without_admin_role_fails(): void
     {
         $user = User::factory()->create(['role' => UserRole::User]);
-        $this->actingAs($user, 'sanctum');
+        $this->actingAs($user, 'web');
 
         $response = $this->postJson('/api/agent/v1/agents', [
             'name' => 'Test Agent',
