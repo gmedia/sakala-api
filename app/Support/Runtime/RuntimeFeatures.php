@@ -16,8 +16,9 @@ use App\Services\Uptime\UptimePolicy;
  * `SAKALA_SCHEDULES_ENABLED`, `SAKALA_VALKEY_ENABLED`,
  * `SAKALA_CUSTOM_DOMAINS_ENABLED`, `SAKALA_CAMPUS_VERIFICATION_ENABLED`,
  * `SAKALA_LEARN_ENABLED`), runtime log search
- * (`SAKALA_RUNTIME_LOG_SEARCH_ENABLED`), and uptime alerts
- * (`SAKALA_UPTIME_ALERTS_ENABLED`).
+ * (`SAKALA_RUNTIME_LOG_SEARCH_ENABLED`), uptime alerts
+ * (`SAKALA_UPTIME_ALERTS_ENABLED`), and static sites without a container
+ * (`SAKALA_STATIC_FILES_ENABLED`, no endpoint of its own).
  */
 final class RuntimeFeatures
 {
@@ -83,6 +84,15 @@ final class RuntimeFeatures
     public static function uptimeEnabled(): bool
     {
         return UptimePolicy::enabled();
+    }
+
+    /**
+     * Whether DeployProject asks a node with AgentNode::STATIC_FILES_CAPABILITY
+     * to serve a static site as files (AgentCommandPayloadMaterializer).
+     */
+    public static function staticFilesEnabled(): bool
+    {
+        return config('sakala.static_files.enabled') === true;
     }
 
     public static function enabled(string $feature): bool

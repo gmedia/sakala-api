@@ -92,12 +92,14 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `PROJECT_RELEASE_COMMAND_UNSUPPORTED` | `409` | Deploy project dengan `release_command` yang tidak bisa dijalankan node mana pun: node tempat project berjalan, atau untuk project baru semua node aktif, belum punya capability `release-command`. Kosongkan `release_command` atau tunggu operator memperbarui agent. Lihat [Perintah Rilis](#perintah-rilis). | - |
 | `PROJECT_WORKER_PROCESSES_UNSUPPORTED` | `409` | Deploy project yang punya definisi worker, sementara tidak ada node yang bisa menjalankannya: node tempat project berjalan, atau untuk project baru semua node aktif, belum punya capability `worker-processes`. Hapus worker atau tunggu operator memperbarui agent. Lihat [Proses Worker](#proses-worker). | - |
 | `SCHEDULE_LIMIT_EXCEEDED` | `422` | Membuat atau mengaktifkan jadwal saat workspace sudah punya jadwal aktif sebanyak `max_schedules`. Jadwal nonaktif selalu bisa disimpan. Lihat [Jadwal](#jadwal). | `limit`, `current` |
-| `SCHEDULE_RUN_REFUSED` | `409` | Run now saat sebuah slot akan dilewati: run jadwal itu masih terbuka, proyek ditangguhkan, belum ada deployment live, atau node-nya belum punya capability `scheduled-jobs`. Tidak ada yang dicatat. | `reason`: `overlap`, `project_suspended`, `no_live_deployment`, `node_unsupported` |
+| `SCHEDULE_RUN_REFUSED` | `409` | Run now saat sebuah slot akan dilewati: run jadwal itu masih terbuka, proyek ditangguhkan, belum ada deployment live, node-nya belum punya capability `scheduled-jobs`, atau deployment live disajikan sebagai file statis tanpa container. Tidak ada yang dicatat. | `reason`: `overlap`, `project_suspended`, `no_live_deployment`, `node_unsupported`, `static_files` |
 | `SCHEDULE_RUN_NOT_OPEN` | `409` | Stop run pada run yang sudah selesai. | - |
 | `PROJECT_REGION_UNAVAILABLE` | `409` | Deploy project yang harus berjalan di region (miliknya sendiri atau default profil workspace) yang tidak punya node yang diizinkan menerima pekerjaan sama sekali. Node region itu yang hanya offline ditunggu. Lihat [Region dan Penempatan](#region-dan-penempatan). | `region` |
 | `DEPLOYMENT_ALREADY_FINISHED` | `409` | Membatalkan deployment yang sudah `succeeded` atau `failed`. | `status` |
 | `DEPLOYMENT_NOT_ROLLBACK_TARGET` | `409` | Rollback ke deployment yang tidak bisa dijadikan tujuan. Lihat [Rollback dan jeda auto-deploy](#rollback-dan-jeda-auto-deploy). | `reason`: `not_succeeded` (deployment itu tidak `succeeded`), `already_active` (deployment itu yang sedang melayani), `no_commit` (tidak mencatat commit), `branch_changed` (branch-nya bukan branch project sekarang), `settings_unavailable` (pengaturan yang dipakainya tidak tercatat) |
 | `PROJECT_NOT_RUNNING` | `409` | Restart project yang tidak punya deployment aktif, atau yang `runtime_status`-nya bukan `running` atau `crashed`. Lihat [Restart](#restart). | `runtime_status` |
+| `STATIC_FILES_NEVER_SLEEP` | `409` | Membangunkan lewat Console project yang deployment aktifnya disajikan router node sebagai file statis tanpa container (`serving_mode: files`): tidak pernah tidur, jadi tidak ada yang dibangunkan. Endpoint bangun publik menjawab `202` untuk project seperti ini. Lihat [Situs Statis tanpa Container](#situs-statis-tanpa-container). | - |
+| `STATIC_FILES_NO_CONTAINER` | `409` | Restart, atau rekonsiliasi admin, project yang deployment aktifnya disajikan sebagai file statis tanpa container: tidak ada container untuk dinyalakan ulang atau direkonsiliasi, dan tidak ada command yang dibuat. | - |
 | `PROJECT_RUNTIME_BUSY` | `409` | Restart saat ada deployment project yang `queued` atau sedang berjalan, atau `RestartProject`, `StopProject`, `SleepProject`, atau `WakeProject` project itu belum selesai. Aman diulang setelahnya. | - |
 | `GITHUB_RATE_LIMITED` | `503` | GitHub membatasi permintaan Sakala dan tidak ada jawaban tersimpan. Header `Retry-After` berisi detik tunggu. | `retry_after` |
 | `GITHUB_UNAVAILABLE` | `503` | GitHub menjawab error (misalnya `5xx`), jawabannya tidak bisa dibaca, atau tidak bisa dihubungi saat membaca repository, branch, atau commit. Masalahnya bukan di repository kamu; aman diulang. Lihat [Pembacaan GitHub Publik](#pembacaan-github-publik). | - |
@@ -740,6 +742,26 @@ Kedua endpoint membuat `WakeProject` untuk node dan deployment yang menyimpan co
 
 Sleep karena sepi berbeda dari suspend. Sleep yang masih berjalan tidak menahan suspend atau unsuspend admin. Men-suspend project yang sedang tidur membuat `SleepProject` dengan alasan suspend seperti biasa; setelah selesai `runtime_status` menjadi `stopped` dan `active_deployment_id` kosong, sama seperti suspend lain, dan bangun ditolak sejak suspend diterima.
 
+### Situs Statis tanpa Container
+
+Dikendalikan `SAKALA_STATIC_FILES_ENABLED` (default mati). Situs statis yang dibangun Railpack (folder file atau SPA JavaScript, tanpa start command, worker, release command, atau Caddyfile sendiri) bisa disajikan router node langsung dari folder, tanpa container. Desainnya di `audit/DESIGN_SEO_SLEEP_2026-12-11.md` bagian a, dan kontrak wire-nya di [Agent API](AGENT_API.md#situs-statis-tanpa-container).
+
+- **Siapa yang memutuskan.** Selama flag menyala, setiap `DeployProject` ke node ber-capability `static-files` membawa `static_files: true`. Node memeriksa image hasil build (atau image yang dipakai ulang) dan menjawab `serving: files` atau `container`. API menyimpannya di `deployments.serving_mode`; hasil tanpa `serving` tetap `container`. Flag mati, atau node tanpa capability, berarti payload dan perilaku sama byte per byte dengan sebelumnya.
+- **`ProjectResource.serving_mode`**: `files`, `container`, atau `null` tanpa deployment aktif. Nilainya milik deployment aktif, jadi selama deploy berikutnya berjalan nilai lama tetap terlihat.
+- **Kuota.** Deployment `files` dihitung 0 container untuk `max_active_containers` dan batas kelas Learn. Deployment yang masih berjalan tetap dihitung sebagai container (admission tetap konservatif), karena hasilnya baru diketahui saat selesai.
+- **Tidak pernah tidur.** Sapuan [Tidur Otomatis](#tidur-otomatis) dan akhir kelas Learn melewatinya.
+- **Command yang tidak pernah dikirim.** Node menggagalkan `WakeProject`, `RestartProject`, `HealthCheck`, `RefreshRoute`, dan `RunJob` untuk situs seperti ini, jadi API tidak membuatnya:
+  - bangun lewat Console: `409 STATIC_FILES_NEVER_SLEEP`, diperiksa sebelum `runtime_status`;
+  - bangun publik (halaman tidur dan Sakala Edge yang menahan navigasi): `202` dengan body kosong, seperti project lain yang tidak tidur;
+  - restart dan rekonsiliasi admin (`ReconcileWorkload`): `409 STATIC_FILES_NO_CONTAINER`;
+  - jadwal: run dilewati, dan run now dijawab `409 SCHEDULE_RUN_REFUSED`, keduanya dengan `reason` `static_files`;
+  - `HealthCheck` dan `RefreshRoute` tidak pernah dibuat API untuk project mana pun.
+- **Suspend.** Node menolak sleep untuk situs `files` (`static_files_never_sleep`), jadi suspend dan deployment yang selesai setelah suspend mengirim `StopProject` dengan `request_context.source` `suspension`, bukan `SleepProject` dengan halaman `unavailable`. Node menghapus route dan folder-nya, router menjawab `404` untuk domain itu, dan audit-nya tetap `project.suspend_completed` atau `project.suspend_failed`. Selama stop itu terbuka, suspend kedua dan unsuspend menunggu seperti biasa. Unsuspend tidak menemukan container yang disimpan (`wake: nothing_to_wake`), jadi owner men-deploy ulang; redeploy dengan commit yang sama memakai ulang image-nya.
+- **Uptime** dibaca `not_monitored` dengan `not_monitored_reason` `static_files`. Log runtime dan metrik container tidak ada, karena tidak ada proses yang berjalan.
+- **Learn.** Pemeriksaan tugas setelah deploy berupa request HTTP biasa, jadi tetap berjalan.
+
+Situs statis yang sudah berjalan sebagai container pindah pada deploy berikutnya, atau sekaligus lewat `php artisan projects:serve-static-files --dry-run`, lalu `--force` (lihat [Konfigurasi](CONFIGURATION.md#situs-statis-tanpa-container)).
+
 ### Restart
 
 `POST /api/v1/app/projects/{project}/restart` menyalakan ulang container deployment aktif tanpa build dan tanpa membuat deployment baru; kode dan variabel tidak berubah. Tanpa body. Otorisasinya sama dengan deploy (`ProjectPolicy::deploy`): owner, admin, dan member workspace, serta admin Sakala. Viewer dan pengguna lain `403` tanpa `code`, anggota project yang ditangguhkan `409 PROJECT_SUSPENDED`, dan pengguna yang belum menyetujui dokumen terbaru `403 LEGAL_ACCEPTANCE_REQUIRED`.
@@ -855,7 +877,7 @@ Aturan, per project:
 | Field | Tipe | Keterangan |
 | --- | --- | --- |
 | `status` | `unknown`, `up`, `down`, `not_monitored` | `unknown` sampai ada pemeriksaan yang cukup. |
-| `not_monitored_reason` | `sleeping`, `stopped`, `deploying`, `suspended`, `node_unsupported`, `no_recent_checks`, atau `null` | Diturunkan saat dibaca, keadaan project lebih dulu: ditangguhkan, tidur, deployment berjalan, lalu tidak berjalan (`stopped`, juga untuk crash, gagal, dan belum pernah di-deploy), lalu node tanpa capability `workload-probes`, lalu `no_recent_checks`. `null` kecuali `status` `not_monitored`. |
+| `not_monitored_reason` | `sleeping`, `stopped`, `deploying`, `suspended`, `static_files`, `node_unsupported`, `no_recent_checks`, atau `null` | Diturunkan saat dibaca, keadaan project lebih dulu: ditangguhkan, tidur, deployment berjalan, lalu tidak berjalan (`stopped`, juga untuk crash, gagal, dan belum pernah di-deploy), lalu deployment aktif yang disajikan sebagai file statis tanpa container (`static_files`; probe uptime hanya untuk container di v1), lalu node tanpa capability `workload-probes`, lalu `no_recent_checks`. `null` kecuali `status` `not_monitored`. |
 | `status_since`, `last_checked_at` | ISO 8601 atau `null` | `null` sebelum pemeriksaan pertama. |
 | `consecutive_failures` | integer | |
 | `last_failure` | objek atau `null` | Pemeriksaan gagal terakhir: `reason`, `status_code` (integer atau `null`), `checked_at`. |
@@ -1707,7 +1729,7 @@ Respons jadwal juga membawa `next_run_at` (`null` selama nonaktif), `health` (`h
 `schedules:dispatch` berjalan setiap menit di satu server. Setiap slot jatuh tempo jadwal aktif dicatat sebagai satu run, unik per jadwal dan slot, lalu diputuskan dengan urutan berikut:
 
 1. Slot yang sudah lewat dari tenggat mulainya (10 menit setelah slot, atau slot berikutnya bila lebih cepat) dicatat `missed` dengan `reason` `dispatcher_late` dan tidak pernah dijalankan terlambat. Bila penjadwal terhenti beberapa slot, slot pertama yang terlewat dan slot terakhir dicatat, bukan setiap slot di antaranya.
-2. Proyek dihapus atau ditangguhkan, run jadwal yang sama masih terbuka, tidak ada deployment live, atau node-nya belum mengiklankan `scheduled-jobs`: `skipped` dengan `reason` `project_deleted`, `project_suspended`, `overlap`, `no_live_deployment`, atau `node_unsupported`.
+2. Proyek dihapus atau ditangguhkan, run jadwal yang sama masih terbuka, tidak ada deployment live, atau node-nya belum mengiklankan `scheduled-jobs`: `skipped` dengan `reason` `project_deleted`, `project_suspended`, `overlap`, `no_live_deployment`, atau `node_unsupported`, atau `static_files` bila deployment live disajikan sebagai file statis tanpa container (tidak ada container untuk menjalankan job, jadi `RunJob` tidak pernah dikirim).
 3. Workspace sudah menjalankan run sebanyak `max_concurrent_job_runs`: `waiting` dengan `reason` `concurrency_limit`. Dicoba lagi setiap menit, dan menjadi `missed` dengan alasan yang sama bila tenggatnya lewat.
 4. Selain itu `queued` dengan command `RunJob` yang dipin ke node deployment live.
 

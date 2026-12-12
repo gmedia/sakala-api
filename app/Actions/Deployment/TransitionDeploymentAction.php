@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Actions\Deployment;
 
-use App\Actions\Admin\CreateSleepProjectCommandAction;
 use App\Actions\Admin\CreateStopProjectCommandAction;
+use App\Actions\Admin\CreateSuspensionCommandAction;
 use App\Data\Deployment\DeploymentFailureData;
 use App\Data\Notification\ProjectAlertMailData;
 use App\Enums\DeploymentEventLevel;
@@ -15,7 +15,6 @@ use App\Enums\NotificationCategory;
 use App\Enums\ProjectAlert;
 use App\Enums\ProjectStatus;
 use App\Enums\RuntimeStatus;
-use App\Enums\SleepPage;
 use App\Events\Deployment\DeploymentUpdated;
 use App\Models\Deployment;
 use App\Models\Project;
@@ -31,7 +30,7 @@ final class TransitionDeploymentAction
         private readonly CreateDeploymentEventAction $createDeploymentEventAction,
         private readonly CreateDeploymentLogAction $createDeploymentLogAction,
         private readonly AllocateDeploymentRealtimeSequenceAction $allocateDeploymentRealtimeSequenceAction,
-        private readonly CreateSleepProjectCommandAction $createSleepProjectCommandAction,
+        private readonly CreateSuspensionCommandAction $createSuspensionCommand,
         private readonly CreateStopProjectCommandAction $createStopProjectCommandAction,
         private readonly UserNotifier $notifier,
         private readonly ProjectWorkloadService $workloads,
@@ -140,10 +139,11 @@ final class TransitionDeploymentAction
                     ...$activeDeployment,
                 ]);
 
-                $this->createSleepProjectCommandAction->handle(
+                // A static site served as files is stopped instead of put to
+                // sleep (CreateSuspensionCommandAction).
+                $this->createSuspensionCommand->handle(
                     deployment: $deployment,
                     reason: 'deployment_completed_after_suspend',
-                    page: SleepPage::Unavailable,
                 );
 
                 return;

@@ -105,6 +105,26 @@ Region dan alamat Edge sebuah node dilaporkan agent lewat heartbeat (lihat [Agen
 - `SAKALA_SIMULATE_DEPLOYMENTS`: `true` menjalankan `SimulatedDeploymentJob` yang memalsukan lifecycle deployment tanpa runtime node — hanya untuk pengembangan console lokal. Default `false`; jangan aktifkan bila ada agent yang terhubung karena keduanya akan menggerakkan record deployment yang sama.
 - `SAKALA_BUILD_TIMEOUT_SECONDS` (default `600`), `SAKALA_START_TIMEOUT_SECONDS` (default `120`), `SAKALA_COMMAND_TIMEOUT_SECONDS` (default `900`): batas waktu dalam detik untuk tahap build, start, dan pelaksanaan command deployment.
 
+## Situs statis tanpa container
+
+`SAKALA_STATIC_FILES_ENABLED` (default `false`): `true` membuat setiap `DeployProject` ke node ber-capability `static-files` membawa `static_files: true`, sehingga node boleh menyajikan situs statis Railpack dari router-nya tanpa container. Mati berarti payload dan perilaku sama dengan sebelumnya. Aturan dan jawaban API-nya ada di [API Conventions](API_CONVENTIONS.md#situs-statis-tanpa-container).
+
+Urutan menyalakan: mount router dan env agent dulu (`sakala-deployment` README, "Static sites without a container"), pastikan node mengiklankan `static-files`, baru flag ini. Situs yang sudah berjalan sebagai container pindah pada deploy berikutnya, atau sekaligus:
+
+```bash
+php artisan projects:serve-static-files --dry-run   # daftar kandidat, tidak mengubah apa pun
+php artisan projects:serve-static-files --force     # deploy ulang kandidat
+php artisan projects:serve-static-files --force --project=<slug-atau-id>
+```
+
+Kandidatnya project `active` yang `running` atau `sleeping`, deployment aktifnya `succeeded` sebagai container di node `static-files`, tanpa worker dan release command, yang menurut inspeksi disajikan Railpack sebagai file statis, dan tidak sedang di-deploy. Setiap kandidat di-deploy ulang dengan commit dan pengaturan yang tercatat di deployment aktifnya (`trigger: system`, atas nama yang men-deploy versi itu, atau pembuat project), sehingga node ber-`image-reuse` memakai ulang image-nya tanpa build. Semua batas kuota berlaku; yang tidak bisa dimulai dilaporkan dengan alasannya. Node tetap yang memutuskan: situs yang tidak lolos tetap container, dan deployment live yang sudah ditolak node (event `deployment.static_files.skipped`) atau yang dibuat perintah ini sendiri tidak dipilih lagi, jadi menjalankan perintah berulang kali tidak men-deploy ulang situs yang memang tidak bisa. Redeploy yang gagal membiarkan versi lama live, dan run berikutnya mencobanya lagi dengan idempotency key baru (`serve-static-files:<deployment live>:<percobaan>`). Perintah ini menolak berjalan selama flag mati.
+
+Mematikan atau menurunkan agent: set flag ke `false`, lalu deploy ulang setiap project yang `serving_mode`-nya `files` supaya kembali menjadi container, sebelum agent diturunkan ke versi tanpa `static-files` (agent lama tidak mengenal route `(files)`). Daftarnya:
+
+```sql
+SELECT p.slug FROM projects p JOIN deployments d ON d.id = p.active_deployment_id WHERE d.serving_mode = 'files';
+```
+
 ## Agent Reporting dan Log Retention
 
 - `SAKALA_LOG_MAX_LINE_LENGTH`: batas panjang satu message dalam byte.

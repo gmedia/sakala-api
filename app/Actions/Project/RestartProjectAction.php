@@ -13,6 +13,7 @@ use App\Enums\RuntimeStatus;
 use App\Exceptions\Runtime\ProjectNotRunningException;
 use App\Exceptions\Runtime\ProjectRuntimeBusyException;
 use App\Exceptions\Runtime\ProjectSuspendedException;
+use App\Exceptions\Runtime\StaticFilesNoContainerException;
 use App\Models\AgentCommand;
 use App\Models\AuditEvent;
 use App\Models\Deployment;
@@ -33,7 +34,8 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  * so a retry with the same `Idempotency-Key` returns the same command.
  *
  * Refused while the project is suspended, while it changes (a deployment is
- * queued or running, or another lifecycle command is open), and unless its
+ * queued or running, or another lifecycle command is open), when the node
+ * serves its active deployment as files (no container runs), and unless its
  * active deployment runs or crashed: a sleeping project wakes on its own, and
  * a stopped one needs a deployment.
  */
@@ -62,6 +64,7 @@ final class RestartProjectAction
      * @throws ProjectSuspendedException
      * @throws ProjectRuntimeBusyException
      * @throws ProjectNotRunningException
+     * @throws StaticFilesNoContainerException
      */
     public function handle(Project $project, User $user, ?string $idempotencyKey): ProjectControlResultData
     {
@@ -83,6 +86,12 @@ final class RestartProjectAction
 
             if ($this->isBusy($locked)) {
                 throw new ProjectRuntimeBusyException;
+            }
+
+            // The node would fail a RestartProject with
+            // `runtime_workload_not_found`: no container serves the files.
+            if ($this->workloads->activeWorkload($locked)?->servesFiles() === true) {
+                throw new StaticFilesNoContainerException;
             }
 
             $deployment = in_array($locked->runtime_status, self::RESTARTABLE, true)

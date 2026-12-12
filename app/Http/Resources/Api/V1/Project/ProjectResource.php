@@ -172,6 +172,15 @@ final class ProjectResource extends JsonResource
              */
             'replicas_ready' => $this->resource->servingReplicasReady(),
             /**
+             * How the node serves the active deployment: `files` when its router serves the static site without a
+             * container, so the project never sleeps, counts no container, and has nothing to wake, restart, or run a
+             * job in (no runtime logs, metrics, or uptime checks in v1); `container` otherwise. Null without an
+             * active deployment.
+             *
+             * @var 'container'|'files'|null
+             */
+            'serving_mode' => $this->resource->servingMode(),
+            /**
              * Region the project runs in, one of `GET app/regions`; `null` follows the workspace's default region, or
              * any region without one. Placement reads it only while the project has no workload on a node.
              */

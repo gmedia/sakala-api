@@ -10,6 +10,7 @@ use App\Enums\ProjectControlAction;
 use App\Enums\ProjectInspectionStatus;
 use App\Enums\ProjectStatus;
 use App\Enums\RuntimeStatus;
+use App\Enums\ServingMode;
 use App\Support\Project\DeploymentConfigFingerprint;
 use Carbon\CarbonImmutable;
 use Database\Factories\ProjectFactory;
@@ -148,8 +149,13 @@ class Project extends Model
 
     public const WAKING_WORKERS_ATTRIBUTE = 'waking_worker_containers';
 
-    /** SQL of one deployment's containers: its web replicas and its worker containers (ADR-022). */
-    private const DEPLOYMENT_CONTAINERS_SQL = 'deployments.replicas + deployments.worker_containers';
+    /**
+     * SQL of one deployment's containers: its web replicas and its worker
+     * containers (ADR-022), or none when the node serves its files without a
+     * container (ServingMode::Files). A deployment in progress is still
+     * `container`, so admission keeps counting the containers it may run.
+     */
+    private const DEPLOYMENT_CONTAINERS_SQL = "CASE WHEN deployments.serving_mode = '".ServingMode::Files->value."' THEN 0 ELSE deployments.replicas + deployments.worker_containers END";
 
     /**
      * The column default, so a project answered right after it is created
@@ -267,6 +273,20 @@ class Project extends Model
             (int) $this->getAttribute(self::DEPLOYING_WORKERS_ATTRIBUTE),
             (int) $this->getAttribute(self::WAKING_WORKERS_ATTRIBUTE),
         );
+    }
+
+    /**
+     * How the node serves the active deployment: `files` when its router
+     * serves the static site without a container. Null without an active
+     * deployment, like `active_deployment_id`.
+     */
+    public function servingMode(): ?ServingMode
+    {
+        if ($this->active_deployment_id === null) {
+            return null;
+        }
+
+        return $this->activeDeployment?->serving_mode;
     }
 
     /** The active deployment while it serves traffic: not crashed, not asleep. */

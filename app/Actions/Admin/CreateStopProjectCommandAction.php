@@ -22,6 +22,9 @@ final class CreateStopProjectCommandAction
      * also removes every image of the project once the container is gone.
      * Every other stop keeps the images, so the payload stays empty.
      *
+     * `$source` is stored as `request_context.source` only when given; a
+     * suspension passes AgentCommand::SUSPENSION_STOP_SOURCE.
+     *
      * @param  array<string, mixed>  $responseContext
      */
     public function handle(
@@ -31,6 +34,7 @@ final class CreateStopProjectCommandAction
         ?string $idempotencyKey = null,
         ?array $responseContext = null,
         bool $removeImages = false,
+        ?string $source = null,
     ): AgentCommand {
         if ($deployment->agent_node_id === null) {
             throw new \RuntimeException(
@@ -62,6 +66,7 @@ final class CreateStopProjectCommandAction
                 'actor_id' => $user?->id !== null
                     ? (string) $user->id
                     : null,
+                ...($source !== null ? ['source' => $source] : []),
             ],
 
             'response_context' => $responseContext,

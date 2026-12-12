@@ -106,12 +106,13 @@ final class UnsuspendProjectAction
 
             // The command would still stop whatever the owner deploys next. An
             // idle sleep would not: it targets the deployment it was made for.
+            // A static site's suspension is a StopProject.
             $sleeping = AgentCommand::query()
                 ->where('project_id', $locked->id)
-                ->where('type', AgentCommandType::SleepProject)
+                ->whereIn('type', [AgentCommandType::SleepProject, AgentCommandType::StopProject])
                 ->open()
                 ->get()
-                ->contains(static fn (AgentCommand $command): bool => ! $command->isIdleSleep());
+                ->contains(static fn (AgentCommand $command): bool => $command->carriesOutSuspension());
 
             if ($sleeping) {
                 abort(409, 'Command penangguhan proyek ini masih berjalan. Tunggu sampai selesai.');

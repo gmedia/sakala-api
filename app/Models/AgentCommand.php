@@ -79,6 +79,13 @@ class AgentCommand extends Model
     public const IDLE_SLEEP_REASON = 'idle';
 
     /**
+     * `request_context.source` of the StopProject a suspension sends instead
+     * of a SleepProject for a deployment the node serves as files
+     * (CreateSuspensionCommandAction).
+     */
+    public const SUSPENSION_STOP_SOURCE = 'suspension';
+
+    /**
      * `error_code` of a lifecycle command whose deployment has no container on
      * the node. Retrying the same command cannot succeed.
      */
@@ -149,6 +156,31 @@ class AgentCommand extends Model
         return $this->type === AgentCommandType::SleepProject
             && ($this->request_context['reason'] ?? null) === self::IDLE_SLEEP_REASON
             && ($this->request_context['actor_type'] ?? null) === AuditEvent::SYSTEM_ACTOR_TYPE;
+    }
+
+    /**
+     * Whether this StopProject takes a suspended static site offline
+     * (CreateSuspensionCommandAction) rather than stopping a project for an
+     * admin, a delete, or a deferred finalization.
+     */
+    public function isSuspensionStop(): bool
+    {
+        return $this->type === AgentCommandType::StopProject
+            && ($this->request_context['source'] ?? null) === self::SUSPENSION_STOP_SOURCE;
+    }
+
+    /**
+     * Whether this command carries out a suspension: a SleepProject other
+     * than the idle sweep's, or a suspension's StopProject for a static site.
+     * While one is open, a second suspension or an unsuspend waits.
+     */
+    public function carriesOutSuspension(): bool
+    {
+        return match ($this->type) {
+            AgentCommandType::SleepProject => ! $this->isIdleSleep(),
+            AgentCommandType::StopProject => $this->isSuspensionStop(),
+            default => false,
+        };
     }
 
     /**

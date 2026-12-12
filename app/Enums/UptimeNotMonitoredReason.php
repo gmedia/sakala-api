@@ -13,6 +13,11 @@ enum UptimeNotMonitoredReason: string
     /** A deployment of the project is in progress. */
     case Deploying = 'deploying';
     case Suspended = 'suspended';
+    /**
+     * The node serves the active deployment as a static site without a
+     * container (ServingMode::Files); probes cover containers only (v1).
+     */
+    case StaticFiles = 'static_files';
     /** The node serving it does not advertise the `workload-probes` capability. */
     case NodeUnsupported = 'node_unsupported';
     /** The node sent no check for UptimePolicy::staleAfterSeconds(). */

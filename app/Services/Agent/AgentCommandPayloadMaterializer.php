@@ -10,6 +10,7 @@ use App\Models\AgentCommand;
 use App\Models\AgentNode;
 use App\Models\ProjectDomain;
 use App\Services\CustomDomain\CustomDomainPolicy;
+use App\Support\Runtime\RuntimeFeatures;
 use Illuminate\Support\Facades\Crypt;
 
 /**
@@ -28,6 +29,9 @@ final class AgentCommandPayloadMaterializer
     /** Key of a project's custom domains on the route-writing commands and UpdateProjectDomains (ADR-024). */
     public const CUSTOM_DOMAINS_KEY = 'custom_domains';
 
+    /** Key of the static site request on DeployProject (sakala-agent `static-files`). */
+    public const STATIC_FILES_KEY = 'static_files';
+
     /**
      * @return array<string, mixed>|object
      */
@@ -35,6 +39,7 @@ final class AgentCommandPayloadMaterializer
     {
         $payload = $command->type->carriesPayload() ? ($command->payload ?? []) : [];
         $payload = $this->withCustomDomains($command, $viewer, $payload);
+        $payload = $this->withStaticFiles($command, $viewer, $payload);
 
         if ($payload === []) {
             return (object) [];
@@ -119,6 +124,30 @@ final class AgentCommandPayloadMaterializer
         }
 
         $payload[self::CUSTOM_DOMAINS_KEY] = ProjectDomain::activeHostnamesFor($command->project_id);
+
+        return $payload;
+    }
+
+    /**
+     * `static_files: true` on a DeployProject for a node with the
+     * `static-files` capability while the feature is on, decided when the
+     * node polls like `custom_domains`, so a command that waited for a node
+     * follows the node it lands on. The agent still decides per image and
+     * answers `serving: files|container`. Without both, the payload is what
+     * it was before the feature.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function withStaticFiles(AgentCommand $command, AgentNode $viewer, array $payload): array
+    {
+        if ($command->type !== AgentCommandType::DeployProject
+            || ! RuntimeFeatures::staticFilesEnabled()
+            || ! $viewer->hasCapability(AgentNode::STATIC_FILES_CAPABILITY)) {
+            return $payload;
+        }
+
+        $payload[self::STATIC_FILES_KEY] = true;
 
         return $payload;
     }

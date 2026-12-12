@@ -26,6 +26,12 @@ enum ScheduleRunReason: string
     /** The node of the live deployment does not advertise `scheduled-jobs`. */
     case NodeUnsupported = 'node_unsupported';
 
+    /**
+     * The node serves the live deployment as a static site without a
+     * container (ServingMode::Files): there is no container to run a job in.
+     */
+    case StaticFiles = 'static_files';
+
     /** The dispatcher reached the slot after its start deadline, for example while the API was down. */
     case DispatcherLate = 'dispatcher_late';
 
@@ -41,6 +47,7 @@ enum ScheduleRunReason: string
             self::ProjectDeleted => 'Dilewati karena proyek ini sudah dihapus.',
             self::NoLiveDeployment => 'Dilewati karena proyek ini belum punya deployment yang berjalan. Deploy proyek dulu.',
             self::NodeUnsupported => 'Dilewati karena server yang menjalankan proyek ini belum mendukung jadwal. Tunggu operator memperbarui agent di server.',
+            self::StaticFiles => 'Dilewati karena proyek ini disajikan sebagai situs statis tanpa container, jadi tidak ada container untuk menjalankan job.',
             self::DispatcherLate => 'Terlewat karena penjadwal Sakala tidak sempat memulainya sebelum batas mulai, misalnya saat Sakala sedang gangguan.',
             self::NotStarted => 'Terlewat karena server proyek tidak memulainya sebelum batas mulai, misalnya karena sedang offline atau sibuk.',
         };

@@ -28,6 +28,7 @@ final class ScheduleRunRefusedException extends RuntimeException implements Shou
             ScheduleRunReason::ProjectSuspended => 'Proyek ini sedang ditangguhkan, jadi jadwalnya tidak bisa dijalankan.',
             ScheduleRunReason::NoLiveDeployment => 'Proyek ini belum punya deployment yang berjalan. Deploy proyek dulu, lalu jalankan jadwal ini lagi.',
             ScheduleRunReason::NodeUnsupported => 'Server yang menjalankan proyek ini belum mendukung jadwal. Tunggu operator memperbarui agent di server, lalu coba lagi.',
+            ScheduleRunReason::StaticFiles => 'Proyek ini disajikan sebagai situs statis tanpa container, jadi jadwalnya tidak bisa dijalankan.',
             default => $reason->message(),
         });
     }

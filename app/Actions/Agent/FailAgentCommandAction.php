@@ -202,6 +202,7 @@ final class FailAgentCommandAction
                 // and never again for this deployment when the node said the
                 // container is missing (IdleSleepBackoffService).
                 $action = match (true) {
+                    $command->isSuspensionStop() => 'project.suspend_failed',
                     $command->type === AgentCommandType::StopProject => 'project.stop_failed',
                     $command->isIdleSleep() => 'project.idle_sleep_failed',
                     default => 'project.suspend_failed',
