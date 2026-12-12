@@ -133,7 +133,9 @@ Console lalu ganti kata sandimu." Token asli tidak pernah ikut.
 - Keluar atau dikeluarkan dari workspace (`RemoveWorkspaceMemberAction`), dan
   staf kelas yang kehilangan akses ke ruang peserta, menghapus token akun itu
   untuk workspace tersebut, masing-masing dengan `api_token.revoked` alasan
-  `membership_ended`.
+  `membership_ended`. Pencabutan akses staf ke ruang peserta tidak mengunci
+  workspace ruang itu, jadi token yang dibuat tepat bersamaan bisa tertinggal;
+  token itu tetap ditolak saat autentikasi karena keanggotaan dibaca ulang.
 - Menghapus workspace menghapus tokennya lewat foreign key.
 - Ganti kata sandi, reset kata sandi, dan hapus akun mencabut semua token
   dengan satu `api_token.revoked_all` berisi `count` dan alasan
