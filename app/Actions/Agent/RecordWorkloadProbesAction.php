@@ -23,7 +23,8 @@ use Illuminate\Support\Facades\Log;
 /**
  * Run the uptime state machine on one round of a node's checks
  * (`metadata.workloads.probes`), inside the heartbeat transaction after the
- * crash report, so a crash email sent by this heartbeat already counts.
+ * crash report, so a project that report marks crashed is already not
+ * monitored.
  *
  * - Only the node serving a project's active deployment speaks for it, and
  *   only about that deployment; anything else is ignored.

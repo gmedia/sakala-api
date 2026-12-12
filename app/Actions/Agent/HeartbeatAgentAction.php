@@ -63,8 +63,9 @@ final class HeartbeatAgentAction
                 $this->recordWorkerCrashes->handleWithinTransaction($agent, $data->crashedWorkloads);
             }
 
-            // After the crash report: a crash email sent by this heartbeat
-            // already holds back the down email of the same deployment.
+            // After the crash report: a project it marks crashed is not
+            // monitored, so its failed checks open no incident and send no
+            // down email next to the crash email.
             if ($data->workloadProbes !== null) {
                 $this->recordWorkloadProbes->handleWithinTransaction($agent, $data->workloadProbes);
             }

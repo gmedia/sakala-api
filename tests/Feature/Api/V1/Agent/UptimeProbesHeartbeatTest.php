@@ -82,6 +82,28 @@ function sendUptimeProbes(AgentNode $node, array $probes): TestResponse
 }
 
 /**
+ * A heartbeat with probes and a complete crash report that lists the web
+ * process of each deployment in $crashed (an empty list: nothing crashed).
+ *
+ * @param  list<Deployment>  $crashed
+ */
+function sendUptimeHeartbeat(AgentNode $node, array $probes, array $crashed): TestResponse
+{
+    $payload = uptimePayload($probes);
+    $payload['metadata']['workloads']['crashed_details'] = array_map(fn (Deployment $deployment): array => [
+        'project_id' => $deployment->project_id,
+        'deployment_id' => $deployment->id,
+        'exit_code' => 1,
+        'oom_killed' => false,
+        'finished_at' => now()->subSeconds(5)->toIso8601ZuluString(),
+    ], $crashed);
+    $payload['metadata']['detail_counts']['crashed_details'] = count($crashed);
+
+    return test()->withHeaders(idleSleepHeaders($node))
+        ->postJson('/api/agent/v1/heartbeat', $payload);
+}
+
+/**
  * One round per minute, each with one check of the project's active
  * deployment, the clock moving a minute after each.
  *
@@ -394,19 +416,58 @@ test('three failed checks in a row open an incident at the first failure, ring t
         ->and(uptimeState($project)->consecutive_failures)->toBe(5);
 });
 
-test('a crash email already sent for the deployment holds back the down email, and so the recovery email', function (): void {
+test('a crash mark left from before a restart does not hold back the down email', function (): void {
+    // As after RestartProject of a crashed project: running again, while only
+    // a complete crash report clears the mark, and these heartbeats carry none.
     $node = idleSleepNode();
-    [$project, $deployment] = idleSleepProject($node, deploymentOverrides: ['crash_notified_at' => now()]);
+    [$project, $deployment] = idleSleepProject($node, deploymentOverrides: ['crash_notified_at' => now()->subMinutes(10)]);
 
     uptimeRounds($node, $project, $deployment, ['down', 'down', 'down', 'up', 'up']);
 
     expect(ProjectUptimeIncident::query()->sole())
-        ->notified_at->toBeNull()
-        ->ended_reason->toBe(UptimeIncidentEndReason::Recovered)
+        ->notified_at->not->toBeNull()
+        ->recovery_notified_at->not->toBeNull()
+        ->and(uptimeMails($project, ProjectAlert::AppUnreachable))->toHaveCount(1)
+        ->and(uptimeMails($project, ProjectAlert::AppRecovered))->toHaveCount(1)
+        ->and($deployment->fresh()->crash_notified_at)->not->toBeNull();
+});
+
+test('a crash reported with the third failed check sends only the crash email, however long it lasts', function (): void {
+    $node = idleSleepNode();
+    [$project, $deployment] = idleSleepProject($node);
+    uptimeRounds($node, $project, $deployment, ['down', 'down']);
+
+    foreach (range(1, 3) as $round) {
+        sendUptimeHeartbeat($node, [uptimeProbe($project, $deployment, 'down')], crashed: [$deployment])->assertOk();
+        test()->travel(1)->minutes();
+    }
+
+    expect($project->fresh()->runtime_status)->toBe(RuntimeStatus::Crashed)
+        ->and(uptimeState($project)->status)->toBe(UptimeStatus::NotMonitored)
+        ->and(ProjectUptimeIncident::query()->exists())->toBeFalse()
+        ->and(uptimeMails($project, ProjectAlert::AppCrashed))->toHaveCount(1)
         ->and(uptimeMails($project, ProjectAlert::AppUnreachable))->toBe([])
-        ->and(uptimeMails($project, ProjectAlert::AppRecovered))->toBe([])
-        ->and(uptimeBells($project, 'Aplikasi tidak menjawab'))->toBe(1)
-        ->and(uptimeBells($project, 'Aplikasi menjawab lagi'))->toBe(1);
+        ->and(uptimeBells($project, 'Aplikasi tidak menjawab'))->toBe(0);
+});
+
+test('once the crash report stops listing the deployment, its checks count again and a down is emailed', function (): void {
+    // The agent stops listing a crash loop once the app stays up for its
+    // stable window; an app that then fails its checks is a new problem.
+    $node = idleSleepNode();
+    [$project, $deployment] = idleSleepProject($node);
+    sendUptimeHeartbeat($node, [uptimeProbe($project, $deployment, 'down')], crashed: [$deployment])->assertOk();
+    test()->travel(1)->minutes();
+
+    foreach (range(1, 3) as $round) {
+        sendUptimeHeartbeat($node, [uptimeProbe($project, $deployment, 'down')], crashed: [])->assertOk();
+        test()->travel(1)->minutes();
+    }
+
+    expect($project->fresh()->runtime_status)->toBe(RuntimeStatus::Running)
+        ->and($deployment->fresh()->crash_notified_at)->toBeNull()
+        ->and(uptimeState($project)->status)->toBe(UptimeStatus::Down)
+        ->and(uptimeMails($project, ProjectAlert::AppCrashed))->toHaveCount(1)
+        ->and(uptimeMails($project, ProjectAlert::AppUnreachable))->toHaveCount(1);
 });
 
 test('turning off the uptime email keeps the bell and sends no recovery email', function (): void {
