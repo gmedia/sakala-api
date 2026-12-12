@@ -145,10 +145,33 @@ final class CustomDomainPolicy
         return $failingSince->addMinutes($this->disableAfterMinutes());
     }
 
-    /** When a pending claim added at `$createdAt` becomes `failed`. */
-    public function pendingExpiresAt(CarbonImmutable $createdAt): CarbonImmutable
+    /**
+     * When the verified, failing `$domain` is disabled if its DNS is not
+     * fixed; null when it is not failing. While its checks are inconclusive
+     * the clock stands still, so the moment moves later as time passes.
+     */
+    public function disableAtFor(ProjectDomain $domain): ?CarbonImmutable
     {
-        return $createdAt->addMinutes(self::positiveOr('sakala.custom_domains.pending_expire_minutes', self::DEFAULT_PENDING_EXPIRE_MINUTES));
+        if ($domain->status !== CustomDomainStatus::Verified || $domain->failing_since === null) {
+            return null;
+        }
+
+        $disableAt = $this->disableAt($domain->failing_since);
+
+        return $domain->dns_unknown_since === null
+            ? $disableAt
+            : $disableAt->addSeconds((int) $domain->dns_unknown_since->diffInSeconds(CarbonImmutable::now(), true));
+    }
+
+    /**
+     * When a pending claim added at `$createdAt` becomes `failed`, its window
+     * made longer by the `$pausedSeconds` its checks were inconclusive.
+     */
+    public function pendingExpiresAt(CarbonImmutable $createdAt, int $pausedSeconds = 0): CarbonImmutable
+    {
+        return $createdAt
+            ->addMinutes(self::positiveOr('sakala.custom_domains.pending_expire_minutes', self::DEFAULT_PENDING_EXPIRE_MINUTES))
+            ->addSeconds(max(0, $pausedSeconds));
     }
 
     /** Until when a disabled domain comes back on its own. */
@@ -167,12 +190,13 @@ final class CustomDomainPolicy
         $now = CarbonImmutable::now();
 
         return match ($domain->status) {
-            CustomDomainStatus::Pending => $now->addMinutes(
-                $domain->created_at !== null
-                && $now->lessThan($domain->created_at->addMinutes(self::positiveOr('sakala.custom_domains.pending_fast_window_minutes', self::DEFAULT_PENDING_FAST_WINDOW_MINUTES)))
-                    ? self::PENDING_FAST_INTERVAL_MINUTES
-                    : self::positiveOr('sakala.custom_domains.pending_interval_minutes', self::DEFAULT_PENDING_INTERVAL_MINUTES),
-            ),
+            CustomDomainStatus::Pending => $now->addMinutes(match (true) {
+                $domain->created_at === null => self::positiveOr('sakala.custom_domains.pending_interval_minutes', self::DEFAULT_PENDING_INTERVAL_MINUTES),
+                $now->lessThan($domain->created_at->addMinutes(self::positiveOr('sakala.custom_domains.pending_fast_window_minutes', self::DEFAULT_PENDING_FAST_WINDOW_MINUTES))) => self::PENDING_FAST_INTERVAL_MINUTES,
+                // Past the window, a claim is still pending only because its checks are inconclusive: checked like a verified domain.
+                $now->greaterThanOrEqualTo($this->pendingExpiresAt($domain->created_at, $domain->pending_paused_seconds)) => self::positiveOr('sakala.custom_domains.recheck_minutes', self::DEFAULT_RECHECK_MINUTES),
+                default => self::positiveOr('sakala.custom_domains.pending_interval_minutes', self::DEFAULT_PENDING_INTERVAL_MINUTES),
+            }),
             CustomDomainStatus::Verified => $now->addMinutes(self::positiveOr('sakala.custom_domains.recheck_minutes', self::DEFAULT_RECHECK_MINUTES)),
             CustomDomainStatus::Disabled => $domain->admin_disabled_at !== null
                 || $domain->disabled_at === null

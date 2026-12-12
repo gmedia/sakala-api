@@ -189,6 +189,66 @@ test('a DNS error fails the part it hit with dns_error', function (): void {
     expect(checkClaim($domain)->reasons)->toBe([Reason::DnsError]);
 });
 
+test('could not ask is inconclusive; NXDOMAIN and a wrong record are answers that count', function (Closure $dns, array $reasons, bool $inconclusive, bool $lookupFailed): void {
+    $domain = claim('www.contoh.com');
+    publishDnsFor($this->dns, $domain);
+    $dns($this->dns, $domain);
+
+    $result = checkClaim($domain);
+
+    expect($result->passed())->toBeFalse()
+        ->and($result->reasons)->toBe($reasons)
+        ->and($result->inconclusive())->toBe($inconclusive)
+        ->and($result->dnsError !== null)->toBe($lookupFailed);
+})->with([
+    'timeout reaching the resolver or the name servers' => [
+        static function (FakeDnsResolver $dns, ProjectDomain $domain): void {
+            $dns->failing = [$domain->txtName(), $domain->hostname, 'contoh.com', CUSTOM_DOMAIN_TARGET];
+        },
+        [Reason::DnsError],
+        true,
+        true,
+    ],
+    'the target does not resolve' => [
+        static function (FakeDnsResolver $dns): void {
+            $dns->addresses[CUSTOM_DOMAIN_TARGET] = [];
+            unset($dns->cnames['www.contoh.com']);
+            $dns->addresses['www.contoh.com'] = ['198.51.100.7'];
+        },
+        [Reason::DnsError],
+        true,
+        true,
+    ],
+    'NXDOMAIN: the names are gone' => [
+        static function (FakeDnsResolver $dns, ProjectDomain $domain): void {
+            unpublishDnsFor($dns, $domain);
+        },
+        [Reason::TxtMissing, Reason::NoAddress],
+        false,
+        false,
+    ],
+    'a wrong record' => [
+        static function (FakeDnsResolver $dns, ProjectDomain $domain): void {
+            $dns->txt[$domain->txtName()] = ['sakala-verify=someone-else'];
+            $dns->cnames['www.contoh.com'] = 'hosting-lama.example.net';
+            $dns->addresses['hosting-lama.example.net'] = ['198.51.100.7'];
+        },
+        [Reason::TxtMismatch, Reason::PointsElsewhere],
+        false,
+        false,
+    ],
+    'a timeout next to a wrong record' => [
+        static function (FakeDnsResolver $dns, ProjectDomain $domain): void {
+            $dns->failing = [$domain->txtName()];
+            $dns->cnames['www.contoh.com'] = 'hosting-lama.example.net';
+            $dns->addresses['hosting-lama.example.net'] = ['198.51.100.7'];
+        },
+        [Reason::DnsError, Reason::PointsElsewhere],
+        false,
+        true,
+    ],
+]);
+
 test('every failing part is reported, ownership first', function (): void {
     $domain = claim('www.contoh.com');
     $this->dns->addresses['www.contoh.com'] = ['198.51.100.7'];

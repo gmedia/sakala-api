@@ -61,7 +61,8 @@ final class ProjectDomainResource extends JsonResource
             /**
              * `pending` until TXT, pointing, and CAA pass together; `verified` routes; `failed` when a pending claim
              * did not pass in 72 hours; `disabled` after 72 hours of failing checks or by an admin; `released` when
-             * another project verified the name of this disabled claim.
+             * another project verified the name of this disabled claim. A check that only found `dns_error` (Sakala
+             * could not ask DNS) never counts: it neither fails, warns, nor disables.
              */
             'status' => $domain->status->value,
             /** The stable name the domain points at (`SAKALA_CUSTOM_DOMAIN_TARGET`). Never an IP address. */
@@ -100,16 +101,18 @@ final class ProjectDomainResource extends JsonResource
             /** When the next automatic check runs; null when none is planned (failed, released, admin-disabled, or past 30 days disabled). */
             'next_check_at' => $domain->next_check_at?->toAtomString(),
             'verified_at' => $domain->verified_at?->toAtomString(),
-            /** Set while a verified domain fails its checks: the first failing check since the last pass. */
+            /**
+             * Set while a verified domain fails its checks: the first failing check since the last pass, moved later
+             * by any time its checks were inconclusive (`dns_error` only), which does not count.
+             */
             'failing_since' => $domain->failing_since?->toAtomString(),
             /**
-             * When a failing verified domain is disabled if its DNS is not fixed; null otherwise.
+             * When a failing verified domain is disabled if its DNS is not fixed; null otherwise. While the checks are
+             * inconclusive (`dns_error` only) the clock stands still, so this moves later as time passes.
              *
              * @var string|null
              */
-            'disable_at' => $domain->status === CustomDomainStatus::Verified && $domain->failing_since !== null
-                ? $policy->disableAt($domain->failing_since)->toAtomString()
-                : null,
+            'disable_at' => $policy->disableAtFor($domain)?->toAtomString(),
             'failed_at' => $domain->failed_at?->toAtomString(),
             'disabled_at' => $domain->disabled_at?->toAtomString(),
             /**

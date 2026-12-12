@@ -34,7 +34,7 @@ final class CustomDomainReasonMessage
                 ? "{$host} belum punya record yang mengarah ke mana pun. Buat CNAME flattening, ALIAS, atau ANAME dari {$host} ke {$target}."
                 : "{$host} belum punya record yang mengarah ke mana pun. Buat record CNAME {$host} ke {$target}.",
             CustomDomainCheckReason::CaaForbidsIssuer => "Record CAA domain ini tidak mengizinkan Let's Encrypt, penerbit sertifikat HTTPS yang dipakai Sakala, jadi sertifikat untuk {$host} tidak bisa terbit. Tambahkan record CAA dengan nilai 0 issue \"letsencrypt.org\", atau hapus record CAA yang membatasi.",
-            CustomDomainCheckReason::DnsError => "Server DNS {$host} tidak menjawab atau menjawab dengan error saat diperiksa. Biasanya ini sementara, dan Sakala memeriksa lagi otomatis. Kalau terus terjadi, cek pengaturan nameserver domain ini di registrar.",
+            CustomDomainCheckReason::DnsError => "Sakala belum bisa menanyakan DNS {$host}: resolver Sakala atau nameserver domain ini tidak menjawab, atau menjawab dengan error. Hasil ini sendiri tidak dihitung sebagai pemeriksaan gagal, jadi domain tidak dinonaktifkan karenanya; hanya masalah lain yang tampil bersamanya yang dihitung. Sakala memeriksa lagi otomatis. Kalau terus terjadi, cek pengaturan nameserver domain ini di registrar.",
             CustomDomainCheckReason::DomainTaken => "{$host} sudah aktif di proyek lain di Sakala. Satu domain hanya bisa aktif di satu proyek. Hapus dulu domain itu dari proyek lain tersebut.",
         };
     }

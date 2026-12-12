@@ -12,7 +12,7 @@ Kontrak dengan agent ada di [Agent API](AGENT_API.md#custom-domain), kontrak den
 2. Pengguna memasang dua record yang ditampilkan Console: TXT `_sakala.<domain>` berisi `sakala-verify=<token>`, dan CNAME `<domain>` ke target (`edge.sakala.app` di hosted). Untuk apex, record kedua adalah CNAME flattening, ALIAS, atau ANAME.
 3. `custom-domains:check` memeriksa klaim `pending` setiap menit selama 30 menit pertama, lalu setiap 15 menit. Tombol "Periksa sekarang" memeriksa saat itu juga.
 4. Begitu lolos, klaim `verified`: Edge menulis site untuk domain itu dan Caddy menerbitkan sertifikat Let's Encrypt, sementara node yang menyimpan route project menerima `UpdateProjectDomains`.
-5. Domain `verified` diperiksa setiap 6 jam. Gagal terus selama 24 jam: email peringatan. Gagal terus selama 72 jam: `disabled`, route dicabut, email. Domain `disabled` diperiksa sekali sehari dan aktif lagi sendiri begitu DNS-nya benar, selama 30 hari.
+5. Domain `verified` diperiksa setiap 6 jam. Gagal terus selama 24 jam: email peringatan. Gagal terus selama 72 jam: `disabled`, route dicabut, email. Domain `disabled` diperiksa sekali sehari dan aktif lagi sendiri begitu DNS-nya benar, selama 30 hari. Pemeriksaan yang gagal karena Sakala tidak bisa bertanya ke DNS tidak pernah dihitung (lihat [Saat Sakala tidak bisa bertanya](#saat-sakala-tidak-bisa-bertanya)).
 
 ## Nama domain
 
@@ -54,7 +54,7 @@ Semua endpoint project berada di `/api/v1/app/projects/{project}/domains` dan me
 | `last_check.routing_match` | `cname`, `addresses`, atau `null` | Cara pemeriksaan terakhir yang lolos menemukan domain mengarah ke Sakala. `addresses` hanya untuk apex: flattening, atau record A manual yang tidak bisa dibedakan dan akan putus saat alamat Sakala berubah; Console sebaiknya memberi peringatan itu. |
 | `next_check_at` | RFC 3339 atau `null` | Pemeriksaan otomatis berikutnya; `null` bila tidak ada (`failed`, `released`, dinonaktifkan admin, atau lewat 30 hari `disabled`). |
 | `verified_at` | RFC 3339 atau `null` | Terakhir kali menjadi `verified`. |
-| `failing_since`, `disable_at` | RFC 3339 atau `null` | Untuk domain `verified` yang sedang gagal: pemeriksaan gagal pertama sejak lolos terakhir, dan kapan domain dinonaktifkan bila DNS belum diperbaiki. |
+| `failing_since`, `disable_at` | RFC 3339 atau `null` | Untuk domain `verified` yang sedang gagal: pemeriksaan gagal pertama sejak lolos terakhir, dan kapan domain dinonaktifkan bila DNS belum diperbaiki. Waktu ketika pemeriksaan hanya mendapat `dns_error` tidak dihitung: selama itu `disable_at` ikut bergeser lebih lambat, dan setelah pemeriksaan berikutnya mendapat jawaban, `failing_since` digeser lebih lambat sepanjang waktu itu. |
 | `failed_at`, `disabled_at`, `released_at` | RFC 3339 atau `null` | |
 | `reactivation_ends_at` | RFC 3339 atau `null` | Batas domain `disabled` aktif lagi sendiri; `null` bila dinonaktifkan admin. |
 | `admin_disabled`, `admin_disabled_reason` | boolean, string atau `null` | Admin menonaktifkan domain ini; alasannya dikirim juga ke pemilik. |
@@ -71,7 +71,7 @@ Setiap pemeriksaan menjalankan tiga bagian, dan klaim lolos hanya bila ketiganya
 - **Arah.** Subdomain: rantai CNAME (paling banyak 8 langkah, termasuk lewat nama milik pengguna sendiri) harus sampai ke target. Subdomain yang punya record A atau AAAA sendiri ditolak dengan `cname_required`, juga bila alamatnya alamat Edge, karena domain seperti itu putus saat alamat Edge berubah. Apex: rantai CNAME ke target diterima, dan alamat hasil flattening juga diterima bila semua alamat A dan AAAA apex ada di alamat target saat itu, dengan minimal satu IPv4. Alamat target di-resolve dari `SAKALA_CUSTOM_DOMAIN_TARGET` setiap kali, jadi pindah IP Edge cukup dengan mengubah DNS target.
 - **CAA.** Record CAA terdekat, dari domain naik sampai registered domain-nya, harus mengizinkan `letsencrypt.org` bila punya tag `issue`. Record kritis (flag 128) dengan tag yang tidak dikenal juga menolak. Tanpa CAA, lolos.
 
-Pertanyaan DNS dikirim langsung ke nameserver otoritatif zona domain itu (dicari lewat record NS dari resolver rekursif), supaya jawaban NXDOMAIN yang tersimpan di cache resolver tidak membuat pengguna menunggu. Resolver rekursif (`SAKALA_CUSTOM_DOMAIN_RESOLVERS`, default `/etc/resolv.conf`) hanya dipakai untuk mencari nameserver dan me-resolve target. Library DNS-nya `mikepultz/netdns2`, di balik interface `App\Services\CustomDomain\Dns\DnsResolver`; test memakai resolver palsu dan tidak pernah menyentuh DNS sungguhan. Semua pertanyaan dijalankan sebelum transaksi database, jadi tidak ada row lock yang menunggu nameserver.
+Pertanyaan DNS dikirim langsung ke nameserver otoritatif zona domain itu (dicari lewat record NS dari resolver rekursif, naik paling tinggi sampai registered domain, jadi server public suffix seperti `ac.id` tidak pernah ditanya), supaya jawaban NXDOMAIN yang tersimpan di cache resolver tidak membuat pengguna menunggu. Resolver rekursif (`SAKALA_CUSTOM_DOMAIN_RESOLVERS`, default `/etc/resolv.conf`) hanya dipakai untuk mencari nameserver dan me-resolve target. Library DNS-nya `mikepultz/netdns2`, di balik interface `App\Services\CustomDomain\Dns\DnsResolver`; test memakai resolver palsu dan tidak pernah menyentuh DNS sungguhan. Semua pertanyaan dijalankan sebelum transaksi database, jadi tidak ada row lock yang menunggu nameserver.
 
 | `code` | Arti |
 | --- | --- |
@@ -82,16 +82,33 @@ Pertanyaan DNS dikirim langsung ke nameserver otoritatif zona domain itu (dicari
 | `extra_addresses` | Apex punya alamat target ditambah alamat lain, misalnya AAAA sisa hosting lama. |
 | `no_address` | Domain tidak punya CNAME maupun alamat. |
 | `caa_forbids_issuer` | CAA tidak mengizinkan Let's Encrypt. |
-| `dns_error` | Nameserver timeout, menolak, atau SERVFAIL. Dihitung sebagai gagal. |
+| `dns_error` | Sakala tidak bisa bertanya: resolver Sakala atau nameserver domain timeout, menolak, SERVFAIL, atau jawabannya rusak, atau target sendiri tidak me-resolve. **Tidak dihitung** sebagai gagal; lihat di bawah. |
 | `domain_taken` | Semua record lolos, tetapi project lain sudah `verified` dengan nama ini lebih dulu. |
+
+### Saat Sakala tidak bisa bertanya
+
+Pemeriksaan membedakan dua hal. **DNS domain salah atau tidak ada** dihitung: jawaban NXDOMAIN, record yang tidak ada, dan record yang nilainya salah (semua kode di atas selain `dns_error`). **Sakala tidak bisa bertanya** tidak dihitung: setiap error lookup, yaitu timeout ke resolver Sakala (`SAKALA_CUSTOM_DOMAIN_RESOLVERS`, di hosted Unbound lokal) atau ke nameserver otoritatif, jawaban REFUSED atau SERVFAIL dari server mana pun, jawaban yang rusak, dan target yang tidak me-resolve. Semuanya menjadi `dns_error`, termasuk saat mencari zona: pertanyaan NS yang gagal, atau zona yang nameserver-nya tidak punya alamat IPv4, tidak pernah dilewati ke zona induk (server induk hanya menjawab dengan rujukan, yang akan terbaca sebagai "record tidak ada"). REFUSED dan SERVFAIL dari nameserver otoritatif sengaja ikut tidak dihitung: dari satu titik pemeriksaan, zona yang rusak tidak bisa dibedakan dari server yang menolak atau membatasi Sakala, dan salah menonaktifkan domain yang sehat lebih mahal daripada membiarkan domain yang zonanya rusak tetap `verified` (pengunjung toh tidak bisa me-resolve-nya).
+
+Pemeriksaan disebut **inconclusive** bila gagal dan semua alasannya `dns_error`. Bila ada satu saja alasan yang dihitung, misalnya `dns_error` di TXT dan `points_elsewhere` di arah, pemeriksaan itu gagal biasa. Pemeriksaan inconclusive:
+
+- mencatat hasilnya (`last_check.reasons` berisi `dns_error`, `last_check.checked_at`), jadi Console dan admin tetap melihat error-nya;
+- tidak mengisi atau memajukan `failing_since`, tidak mengirim email peringatan 24 jam, tidak menonaktifkan, dan domain `verified` tetap `verified`;
+- tidak membuat klaim `pending` menjadi `failed`, dan waktunya tidak memakan jendela 72 jam klaim itu: setelah pemeriksaan berikutnya mendapat jawaban, panjang rangkaian inconclusive ditambahkan ke jendelanya (`pending_paused_seconds`). Selama rangkaian masih berjalan dan jendelanya sudah lewat, klaim diperiksa setiap 6 jam (seperti domain `verified`), bukan setiap 15 menit;
+- mengisi `dns_unknown_since` (awal rangkaian pemeriksaan inconclusive) dan menulis log `warning` dengan pesan tetap `Custom domain DNS check was inconclusive: Sakala could not ask DNS. It does not count toward disabling the domain.` (`CheckCustomDomainAction::INCONCLUSIVE_LOG_MESSAGE`), dengan `project_domain_id`, `hostname`, `status`, `dns_unknown_since`, dan `error` (error lookup pertama). Operator memasang alert pada pesan itu.
+
+Pemeriksaan berikutnya yang mendapat jawaban mengosongkan `dns_unknown_since`. Bila domain `verified` sudah gagal sebelum rangkaian itu, `failing_since` digeser lebih lambat sepanjang rangkaian itu, jadi jam 24 dan 72 jam hanya menghitung waktu ketika DNS benar-benar menjawab gagal.
+
+**Bila terus berlangsung.** Domain tidak pernah dinonaktifkan otomatis karena `dns_error`, berapa lama pun. Begitu sebuah klaim yang masih diperiksa otomatis sudah inconclusive selama `SAKALA_CUSTOM_DOMAIN_DISABLE_AFTER_MINUTES` (default 72 jam, saat domain yang gagal sungguhan dinonaktifkan), semua admin mendapat notifikasi Console "Pemeriksaan DNS custom domain macet" dengan jumlah klaimnya, paling banyak sekali sehari untuk seluruh instalasi. Admin lalu memeriksa resolver, mencari klaimnya lewat `GET admin/custom-domains?dns_unknown=true`, dan menonaktifkan manual bila zona domainnya memang rusak. Filter itu memakai hasil pemeriksaan terakhir, jadi juga menampilkan klaim yang tidak lagi diperiksa otomatis (dinonaktifkan admin, `failed`, `released`, atau lewat 30 hari `disabled`) bila pemeriksaan terakhirnya inconclusive; notifikasi admin hanya menghitung klaim yang masih diperiksa otomatis.
+
+Yang sengaja tidak dijeda: masa 30 hari domain `disabled` untuk aktif lagi sendiri tetap berjalan selama rangkaian inconclusive ("Periksa sekarang" tetap bisa mengaktifkannya lagi setelah itu), dan penanda notifikasi admin harian diambil sebelum transaksi pemeriksaan commit, jadi rollback yang jarang terjadi bisa menunda notifikasi itu sampai hari berikutnya (sama seperti notifikasi admin verifikasi kampus).
 
 ## Status
 
 | Status | Pemeriksaan lolos | Pemeriksaan gagal |
 | --- | --- | --- |
-| `pending` | `verified`, kecuali nama itu `verified` di project lain (`domain_taken`, tetap `pending`) | tetap; menjadi `failed` setelah 72 jam sejak ditambahkan |
+| `pending` | `verified`, kecuali nama itu `verified` di project lain (`domain_taken`, tetap `pending`) | tetap; menjadi `failed` pada pemeriksaan gagal (bukan inconclusive) setelah 72 jam sejak ditambahkan, tidak termasuk waktu pemeriksaannya inconclusive |
 | `failed` | `verified` (hanya lewat "Periksa sekarang") | tetap |
-| `verified` | jam `failing_since` dikosongkan | `failing_since` dicatat; email peringatan di 24 jam; `disabled` di 72 jam |
+| `verified` | jam `failing_since` dikosongkan | `failing_since` dicatat; email peringatan di 24 jam; `disabled` di 72 jam. Pemeriksaan inconclusive tidak menggerakkan apa pun. |
 | `disabled` | `verified` lagi, kecuali dinonaktifkan admin | tetap; pemeriksaan otomatis berhenti 30 hari setelah `disabled_at` |
 | `released` | tidak diperiksa | tidak diperiksa |
 
@@ -134,7 +151,7 @@ Di bawah `/api/v1/admin`, `404` selama fitur mati:
 
 | Endpoint | Keterangan |
 | --- | --- |
-| `GET custom-domains` | Semua domain dari project yang tidak dihapus, terbaru dulu, dengan pagination admin. Filter `status`, `search` (hostname), `project_id`, `workspace_id`, `failing` (`true` untuk domain `verified` yang sedang gagal). Setiap item: `domain` (`ProjectDomainResource`), `project` (`id`, `name`, `slug`, `workspace_id`), `created_by`. |
+| `GET custom-domains` | Semua domain dari project yang tidak dihapus, terbaru dulu, dengan pagination admin. Filter `status`, `search` (hostname), `project_id`, `workspace_id`, `failing` (`true` untuk domain `verified` yang sedang gagal), `dns_unknown` (`true` untuk domain yang pemeriksaan terakhirnya inconclusive). Setiap item: `domain` (`ProjectDomainResource`), `project` (`id`, `name`, `slug`, `workspace_id`), `created_by`, `dns_unknown_since` (RFC 3339 atau `null`: awal rangkaian pemeriksaan inconclusive). |
 | `POST custom-domains/{domain}/disable` | Body `reason` (3 sampai 500 karakter). Domain menjadi `disabled`, route dicabut, pemilik diberi tahu dengan alasannya, dan domain tidak pernah aktif sendiri sampai admin mengaktifkannya. Untuk abuse seperti phishing. |
 | `POST custom-domains/{domain}/enable` | Mencabut penonaktifan admin. Domain tetap `disabled`, diperiksa segera, dan menjadi `verified` lagi bila DNS-nya lolos. `422` bila domain tidak sedang dinonaktifkan admin. |
 

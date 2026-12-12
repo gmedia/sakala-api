@@ -39,6 +39,8 @@ use Illuminate\Support\Collection;
  * @property CarbonImmutable|null $verified_at When it last became verified.
  * @property CarbonImmutable|null $failing_since First failing check of a verified domain since its last pass.
  * @property CarbonImmutable|null $warned_at When the warning email for the current failing run was sent.
+ * @property CarbonImmutable|null $dns_unknown_since First of the latest run of inconclusive checks (`dns_error` only); null after a check that got an answer.
+ * @property int $pending_paused_seconds Length of the inconclusive runs a pending claim went through, added to its window.
  * @property CarbonImmutable|null $failed_at When a pending claim gave up.
  * @property CarbonImmutable|null $disabled_at
  * @property CarbonImmutable|null $admin_disabled_at Set while an admin keeps it disabled; it then never comes back on its own.
@@ -62,6 +64,8 @@ use Illuminate\Support\Collection;
     'verified_at',
     'failing_since',
     'warned_at',
+    'dns_unknown_since',
+    'pending_paused_seconds',
     'failed_at',
     'disabled_at',
     'admin_disabled_at',
@@ -73,6 +77,11 @@ class ProjectDomain extends Model
 {
     /** @use HasFactory<ProjectDomainFactory> */
     use HasFactory, HasUuids, SoftDeletes;
+
+    /** The column default, so a claim not read back from the database has it too. */
+    protected $attributes = [
+        'pending_paused_seconds' => 0,
+    ];
 
     /** @return BelongsTo<Project, $this> */
     public function project(): BelongsTo
@@ -170,6 +179,8 @@ class ProjectDomain extends Model
             'verified_at' => 'immutable_datetime',
             'failing_since' => 'immutable_datetime',
             'warned_at' => 'immutable_datetime',
+            'dns_unknown_since' => 'immutable_datetime',
+            'pending_paused_seconds' => 'integer',
             'failed_at' => 'immutable_datetime',
             'disabled_at' => 'immutable_datetime',
             'admin_disabled_at' => 'immutable_datetime',

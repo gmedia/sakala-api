@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services\CustomDomain\Dns;
 
 use App\Data\CustomDomain\CaaRecordData;
+use App\Services\CustomDomain\CustomDomainNameParser;
 use App\Services\CustomDomain\CustomDomainPolicy;
+use Closure;
 use NetDNS2\Data\Text;
 use NetDNS2\ENUM\RR\Code;
 use NetDNS2\Exception as NetDnsException;
@@ -23,8 +25,17 @@ use NetDNS2\RR\TXT;
  * authoritative name servers of its zone, as a certificate authority does,
  * so a negative answer cached by a recursive resolver does not keep a user
  * who checked too early waiting for its TTL. The zone is found by asking a
- * recursive resolver for NS records from the name upward; when no zone is
- * found that way, the recursive resolver answers instead.
+ * recursive resolver for NS records from the name upward, no higher than
+ * its registrable domain; when no zone is found that way, the recursive
+ * resolver answers instead.
+ *
+ * An answer, NXDOMAIN included, is the domain's DNS. Anything else is a
+ * DnsLookupException ("could not ask", `dns_error`, which never counts):
+ * a timeout or error reaching the recursive resolver or the name servers,
+ * SERVFAIL or REFUSED from either, and a zone whose name servers have no
+ * IPv4 address. Finding the zone never swallows such an error and moves on
+ * to a parent zone, whose servers would answer the name with a referral
+ * that reads as "no record".
  *
  * One instance serves one check: zone lookups are cached on the instance,
  * never across checks, so a moved zone is seen at the next check.
@@ -34,13 +45,20 @@ final class NetDnsResolver implements DnsResolver
     /** Name servers of a zone asked at most; one answering is enough. */
     private const MAX_NAME_SERVERS = 4;
 
-    /** @var array<string, Resolver|null> Authoritative resolver by queried name; null when the recursive one answers. */
+    /** @var array<string, array<string, mixed>|null> Options of the authoritative resolver by queried name; null when the recursive one answers. */
     private array $authoritative = [];
 
-    private ?Resolver $recursive = null;
+    /** @var array<string, Resolver> netdns2 resolvers by their options, reused within the check. */
+    private array $resolvers = [];
 
+    /**
+     * @param  (Closure(array<string, mixed>, string, string): list<RR>)|null  $transport  Asks one question with the
+     *                                                                                     given resolver options and returns the answer section; tests replace the network with it.
+     */
     public function __construct(
         private readonly CustomDomainPolicy $policy,
+        private readonly CustomDomainNameParser $names,
+        private readonly ?Closure $transport = null,
     ) {}
 
     public function txt(string $name): array
@@ -131,14 +149,19 @@ final class NetDnsResolver implements DnsResolver
     }
 
     /**
+     * @param  array<string, mixed>  $options
      * @return list<RR>
      *
      * @throws DnsLookupException
      */
-    private function ask(Resolver $resolver, string $name, string $type): array
+    private function ask(array $options, string $name, string $type): array
     {
         try {
-            return array_values($resolver->query($name, $type)->answer);
+            if ($this->transport !== null) {
+                return ($this->transport)($options, $name, $type);
+            }
+
+            return array_values($this->resolver($options)->query($name, $type)->answer);
         } catch (NetDnsException $exception) {
             if ($exception->getCode() === Code::NXDOMAIN->value) {
                 return [];
@@ -148,29 +171,46 @@ final class NetDnsResolver implements DnsResolver
         }
     }
 
+    /** @param  array<string, mixed>  $options */
+    private function resolver(array $options): Resolver
+    {
+        return $this->resolvers[serialize($options)] ??= new Resolver($options);
+    }
+
     /**
-     * A resolver that asks the authoritative name servers of the zone
-     * `$name` is in, without recursion; null when no zone was found.
+     * Options of a resolver that asks the authoritative name servers of the
+     * zone `$name` is in, without recursion; null when no zone was found
+     * from `$name` up to its registrable domain.
+     *
+     * @return array<string, mixed>|null
+     *
+     * @throws DnsLookupException
      */
-    private function authoritativeFor(string $name): ?Resolver
+    private function authoritativeFor(string $name): ?array
     {
         if (array_key_exists($name, $this->authoritative)) {
             return $this->authoritative[$name];
         }
 
+        $registrable = $this->names->registrableDomain($name);
         $labels = explode('.', $name);
 
-        // The zone cut is the closest name with NS records; a TLD is never asked.
+        // The zone cut is the closest name with NS records. A public suffix
+        // (`ac.id`, a TLD) is never asked: its servers only refer onward.
         while (count($labels) >= 2) {
             $candidate = implode('.', $labels);
             $servers = $this->nameServerAddresses($candidate);
 
             if ($servers !== []) {
-                return $this->authoritative[$name] = new Resolver([
+                return $this->authoritative[$name] = [
                     'nameservers' => $servers,
                     'recurse' => false,
                     'timeout' => $this->policy->dnsTimeoutSeconds(),
-                ]);
+                ];
+            }
+
+            if ($candidate === $registrable) {
+                break;
             }
 
             array_shift($labels);
@@ -179,45 +219,50 @@ final class NetDnsResolver implements DnsResolver
         return $this->authoritative[$name] = null;
     }
 
-    /** @return list<string> IPv4 addresses of the zone's name servers; empty when `$zone` is not a zone. */
+    /**
+     * IPv4 addresses of the zone's name servers; empty when `$zone` is not
+     * a zone (no NS records, or NXDOMAIN).
+     *
+     * @return list<string>
+     *
+     * @throws DnsLookupException When the NS question fails, or the zone has name servers but none could be resolved.
+     */
     private function nameServerAddresses(string $zone): array
     {
-        try {
-            $records = array_filter(
-                $this->ask($this->recursive(), $zone, 'NS'),
-                static fn (RR $record): bool => $record->type->label() === 'NS' && self::normalize((string) $record->name) === $zone,
-            );
-        } catch (DnsLookupException) {
+        $records = array_values(array_filter(
+            $this->ask($this->recursive(), $zone, 'NS'),
+            static fn (RR $record): bool => $record instanceof NS && self::normalize((string) $record->name) === $zone,
+        ));
+
+        if ($records === []) {
             return [];
         }
 
         $addresses = [];
+        $lastError = null;
 
-        foreach (array_slice(array_values($records), 0, self::MAX_NAME_SERVERS) as $record) {
-            if (! $record instanceof NS) {
-                continue;
-            }
-
+        foreach (array_slice($records, 0, self::MAX_NAME_SERVERS) as $record) {
             try {
                 foreach ($this->ask($this->recursive(), self::normalize($record->nsdname->value()), 'A') as $address) {
                     if ($address instanceof A) {
                         $addresses[] = $address->address->value();
                     }
                 }
-            } catch (DnsLookupException) {
-                continue;
+            } catch (DnsLookupException $exception) {
+                $lastError = $exception;
             }
+        }
+
+        if ($addresses === []) {
+            throw $lastError ?? new DnsLookupException("DNS NS {$zone}: no name server has an IPv4 address");
         }
 
         return array_values(array_unique($addresses));
     }
 
-    private function recursive(): Resolver
+    /** @return array<string, mixed> */
+    private function recursive(): array
     {
-        if ($this->recursive !== null) {
-            return $this->recursive;
-        }
-
         $options = ['timeout' => $this->policy->dnsTimeoutSeconds()];
         $resolvers = $this->policy->resolvers();
 
@@ -225,7 +270,7 @@ final class NetDnsResolver implements DnsResolver
             $options['nameservers'] = $resolvers;
         }
 
-        return $this->recursive = new Resolver($options);
+        return $options;
     }
 
     private static function normalize(string $name): string

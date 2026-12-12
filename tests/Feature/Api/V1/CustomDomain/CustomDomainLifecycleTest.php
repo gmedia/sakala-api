@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\CustomDomain\CheckCustomDomainAction;
 use App\Actions\Project\DeleteProjectAction;
 use App\Data\Notification\ProjectAlertMailData;
 use App\Enums\AgentCommandStatus;
@@ -18,10 +19,14 @@ use App\Models\User;
 use App\Notifications\Project\ProjectAlertMailNotification;
 use App\Notifications\UserAlertNotification;
 use App\Support\CustomDomain\CustomDomainAudit;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Tests\Support\Fakes\FakeDnsResolver;
 
 uses(RefreshDatabase::class);
 
@@ -224,14 +229,269 @@ test('one passing check clears the failing clock', function (): void {
     expect($domain->fresh())->failing_since->toBeNull()->warned_at->toBeNull()->status->toBe(CustomDomainStatus::Verified);
 });
 
-test('a DNS timeout counts as a failing check', function (): void {
+// ─── Sakala could not ask DNS: inconclusive checks never count ───────────────
+
+/** Every DNS question about the claim, and the target, times out: Sakala's resolver is down. */
+function resolverDown(FakeDnsResolver $dns, ProjectDomain $domain): void
+{
+    $dns->failing = [$domain->txtName(), $domain->hostname, 'contoh.com', CUSTOM_DOMAIN_TARGET];
+}
+
+test('what a check of a verified domain found decides whether it counts', function (Closure $dns, bool $counts, array $reasons): void {
     $domain = projectDomain($this->project, ['hostname' => 'b.contoh.com', 'next_check_at' => now()], verified: true);
     publishDnsFor($this->dns, $domain);
-    $this->dns->failing = [$domain->txtName()];
+    $dns($this->dns, $domain);
 
     runDomainCheck();
 
-    expect($domain->fresh())->failing_since->not->toBeNull()->check_reasons->toBe(['dns_error']);
+    $domain = $domain->fresh();
+
+    expect($domain->status)->toBe(CustomDomainStatus::Verified)
+        ->and($domain->check_reasons)->toBe($reasons)
+        ->and($domain->last_checked_at?->toDateTimeString())->toBe(now()->toDateTimeString())
+        ->and($domain->failing_since !== null)->toBe($counts)
+        ->and($domain->dns_unknown_since !== null)->toBe(! $counts)
+        ->and(domainAudits($domain, CustomDomainAudit::FAILING))->toBe($counts ? 1 : 0);
+})->with([
+    'timeout' => [static fn (FakeDnsResolver $dns, ProjectDomain $domain) => resolverDown($dns, $domain), false, ['dns_error']],
+    'NXDOMAIN' => [static fn (FakeDnsResolver $dns, ProjectDomain $domain) => unpublishDnsFor($dns, $domain), true, ['txt_missing', 'no_address']],
+    'wrong record' => [static function (FakeDnsResolver $dns, ProjectDomain $domain): void {
+        $dns->txt[$domain->txtName()] = ['sakala-verify=someone-else'];
+    }, true, ['txt_mismatch']],
+    'timeout next to a wrong record' => [static function (FakeDnsResolver $dns, ProjectDomain $domain): void {
+        $dns->failing = [$domain->txtName()];
+        $dns->cnames[$domain->hostname] = 'hosting-lama.example.net';
+        $dns->addresses['hosting-lama.example.net'] = ['198.51.100.7'];
+    }, true, ['dns_error', 'points_elsewhere']],
+]);
+
+test('a resolver outage of four days never warns or disables a verified domain, tells the admins once, and recovers cleanly', function (): void {
+    Log::spy();
+    $admin = User::factory()->create(['role' => UserRole::Admin]);
+    publishDnsFor($this->dns, $this->domain);
+    runDomainCheck();
+    $commands = updateDomainCommands($this->project)->count();
+
+    resolverDown($this->dns, $this->domain);
+    $this->travel(6)->hours();
+    runDomainCheck();
+    $outageStart = now()->toDateTimeString();
+
+    $this->actingAs($this->owner)->getJson(domainsUrl($this->project))
+        ->assertJsonPath('data.0.status', 'verified')
+        ->assertJsonPath('data.0.last_check.reasons.0.code', 'dns_error')
+        ->assertJsonPath('data.0.failing_since', null)
+        ->assertJsonPath('data.0.disable_at', null);
+
+    for ($hours = 6; $hours < 96; $hours += 6) {
+        $this->travel(6)->hours();
+        runDomainCheck();
+    }
+
+    $domain = $this->domain->fresh();
+
+    expect($domain->status)->toBe(CustomDomainStatus::Verified)
+        ->and($domain->failing_since)->toBeNull()
+        ->and($domain->warned_at)->toBeNull()
+        ->and($domain->check_reasons)->toBe(['dns_error'])
+        ->and($domain->dns_unknown_since?->toDateTimeString())->toBe($outageStart)
+        ->and($domain->next_check_at?->toDateTimeString())->toBe(now()->addHours(6)->toDateTimeString())
+        ->and(domainEmails($this->owner, ProjectAlert::CustomDomainFailing))->toBe(0)
+        ->and(domainEmails($this->owner, ProjectAlert::CustomDomainDisabled))->toBe(0)
+        ->and(domainAudits($domain, CustomDomainAudit::FAILING))->toBe(0)
+        ->and(domainAudits($domain, CustomDomainAudit::DISABLED))->toBe(0)
+        ->and(updateDomainCommands($this->project))->toHaveCount($commands);
+
+    Log::shouldHaveReceived('warning')->with(CheckCustomDomainAction::INCONCLUSIVE_LOG_MESSAGE, Mockery::on(
+        static fn (array $context): bool => $context['project_domain_id'] === $domain->id && str_contains((string) $context['error'], 'timeout'),
+    ))->atLeast()->once();
+
+    // 72 hours after the first inconclusive check the admins hear about it, once a day at most.
+    $notices = Notification::sent($admin, UserAlertNotification::class)
+        ->filter(static fn (UserAlertNotification $n): bool => $n->title === 'Pemeriksaan DNS custom domain macet');
+    expect($notices)->toHaveCount(1)
+        ->and(Notification::sent($this->owner, UserAlertNotification::class)
+            ->filter(static fn (UserAlertNotification $n): bool => $n->title === 'Pemeriksaan DNS custom domain macet'))->toHaveCount(0);
+
+    $this->actingAs($admin)->getJson('/api/v1/admin/custom-domains?dns_unknown=1')
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.domain.hostname', 'www.contoh.com')
+        ->assertJsonPath('data.0.dns_unknown_since', CarbonImmutable::parse($outageStart)->toAtomString());
+    $this->getJson('/api/v1/admin/custom-domains?dns_unknown=0')->assertJsonCount(0, 'data');
+
+    // The resolver is back and the records never changed.
+    $this->dns->failing = [];
+    $this->travel(6)->hours();
+    runDomainCheck();
+
+    expect($this->domain->fresh())
+        ->status->toBe(CustomDomainStatus::Verified)
+        ->check_reasons->toBe([])
+        ->dns_unknown_since->toBeNull()
+        ->failing_since->toBeNull();
+});
+
+test('the failing clock of a verified domain stops while Sakala cannot ask, and runs on after the outage', function (): void {
+    publishDnsFor($this->dns, $this->domain);
+    runDomainCheck();
+
+    // Really failing for 12 hours: the records are gone.
+    unpublishDnsFor($this->dns, $this->domain);
+    $this->travel(6)->hours();
+    runDomainCheck();
+    $failingSince = CarbonImmutable::now();
+    $this->travel(6)->hours();
+    runDomainCheck();
+
+    // Then the resolver is down for 48 hours, past the 24-hour warning and up to the 72-hour mark.
+    resolverDown($this->dns, $this->domain);
+
+    for ($hours = 0; $hours < 48; $hours += 6) {
+        $this->travel(6)->hours();
+        runDomainCheck();
+    }
+
+    expect($this->domain->fresh())
+        ->status->toBe(CustomDomainStatus::Verified)
+        ->warned_at->toBeNull()
+        ->failing_since->toDateTimeString()->toBe($failingSince->toDateTimeString());
+
+    // The Console sees the clock standing still: 42 hours since the first inconclusive check.
+    $this->actingAs($this->owner)->getJson(domainsUrl($this->project))
+        ->assertJsonPath('data.0.disable_at', $failingSince->addHours(72 + 42)->toAtomString());
+
+    // It answers again, still failing: the 48 hours did not count.
+    $this->dns->failing = [];
+    $this->travel(6)->hours();
+    runDomainCheck();
+
+    $domain = $this->domain->fresh();
+    $paused = $failingSince->addHours(48);
+
+    expect($domain->status)->toBe(CustomDomainStatus::Verified)
+        ->and($domain->dns_unknown_since)->toBeNull()
+        ->and($domain->failing_since?->toDateTimeString())->toBe($paused->toDateTimeString())
+        ->and(domainEmails($this->owner, ProjectAlert::CustomDomainFailing))->toBe(0);
+
+    // 18 counted hours of failing, then 24: the warning.
+    $this->travel(6)->hours();
+    runDomainCheck();
+    expect(domainEmails($this->owner, ProjectAlert::CustomDomainFailing))->toBe(0);
+
+    $this->travel(6)->hours();
+    runDomainCheck();
+    expect(domainEmails($this->owner, ProjectAlert::CustomDomainFailing))->toBe(1)
+        ->and(now()->toDateTimeString())->toBe($paused->addHours(24)->toDateTimeString());
+
+    // 72 counted hours: disabled, not before.
+    $this->travel($paused->addHours(72)->diffInMinutes(now(), true) - 1)->minutes();
+    $this->domain->update(['next_check_at' => now()]);
+    runDomainCheck();
+    expect($this->domain->fresh()->status)->toBe(CustomDomainStatus::Verified);
+
+    $this->travel(1)->minutes();
+    $this->domain->update(['next_check_at' => now()]);
+    runDomainCheck();
+    expect($this->domain->fresh()->status)->toBe(CustomDomainStatus::Disabled);
+});
+
+test('a pending claim\'s 72 hours do not run while Sakala cannot ask, and the time left after the outage decides it', function (Closure $after, CustomDomainStatus $status): void {
+    // Added during an outage that lasts 78 hours.
+    resolverDown($this->dns, $this->domain);
+    runDomainCheck();
+    $this->travel(72)->hours();
+    runDomainCheck();
+
+    $domain = $this->domain->fresh();
+
+    expect($domain->status)->toBe(CustomDomainStatus::Pending)
+        ->and($domain->failed_at)->toBeNull()
+        ->and($domain->check_reasons)->toBe(['dns_error'])
+        ->and($domain->dns_unknown_since)->not->toBeNull()
+        // Past its window, it is checked like a verified domain until a check gets an answer.
+        ->and($domain->next_check_at?->toDateTimeString())->toBe(now()->addHours(6)->toDateTimeString())
+        ->and(domainAudits($domain, CustomDomainAudit::FAILED))->toBe(0);
+
+    $this->dns->failing = [];
+    $after($this->dns, $domain);
+    $this->travel(6)->hours();
+    runDomainCheck();
+
+    // The 78 hours did not count: the claim has its whole window again, checked as often as a new one.
+    $domain = $this->domain->fresh();
+
+    expect($domain->status)->toBe($status)
+        ->and($domain->dns_unknown_since)->toBeNull()
+        ->and($domain->pending_paused_seconds)->toBe(78 * 3600);
+
+    if ($status !== CustomDomainStatus::Pending) {
+        return;
+    }
+
+    expect($domain->next_check_at?->toDateTimeString())->toBe(now()->addMinutes(15)->toDateTimeString());
+
+    $this->travel(72 * 60 - 1)->minutes();
+    $this->domain->update(['next_check_at' => now()]);
+    runDomainCheck();
+    expect($this->domain->fresh()->status)->toBe(CustomDomainStatus::Pending);
+
+    $this->travel(1)->minutes();
+    $this->domain->update(['next_check_at' => now()]);
+    runDomainCheck();
+    expect($this->domain->fresh())->status->toBe(CustomDomainStatus::Failed)->failed_at->not->toBeNull();
+})->with([
+    'records published' => [static fn (FakeDnsResolver $dns, ProjectDomain $domain) => publishDnsFor($dns, $domain), CustomDomainStatus::Verified],
+    'NXDOMAIN' => [static fn (FakeDnsResolver $dns, ProjectDomain $domain) => unpublishDnsFor($dns, $domain), CustomDomainStatus::Pending],
+    'wrong record' => [static function (FakeDnsResolver $dns, ProjectDomain $domain): void {
+        publishDnsFor($dns, $domain);
+        $dns->txt[$domain->txtName()] = ['sakala-verify=someone-else'];
+    }, CustomDomainStatus::Pending],
+]);
+
+test('a disabled domain stays disabled, and keeps its daily check, while Sakala cannot ask', function (): void {
+    $domain = projectDomain($this->project, [
+        'hostname' => 'b.contoh.com',
+        'status' => CustomDomainStatus::Disabled,
+        'disabled_at' => now()->subDays(2),
+        'next_check_at' => now(),
+    ]);
+    publishDnsFor($this->dns, $domain);
+    resolverDown($this->dns, $domain);
+
+    runDomainCheck();
+
+    expect($domain->fresh())
+        ->status->toBe(CustomDomainStatus::Disabled)
+        ->check_reasons->toBe(['dns_error'])
+        ->dns_unknown_since->not->toBeNull()
+        ->next_check_at->toDateTimeString()->toBe(now()->addDay()->toDateTimeString());
+    expect(domainAudits($domain, CustomDomainAudit::REACTIVATED))->toBe(0);
+});
+
+test('the admin notice about checks that cannot ask comes at most once a day, and only for claims still checked', function (): void {
+    $admin = User::factory()->create(['role' => UserRole::Admin]);
+    $stuck = projectDomain($this->project, ['hostname' => 'b.contoh.com', 'next_check_at' => now(), 'dns_unknown_since' => now()->subHours(73)], verified: true);
+    // An admin-disabled claim is no longer checked on its own: not counted.
+    projectDomain($this->project, ['hostname' => 'c.contoh.com', 'status' => CustomDomainStatus::Disabled, 'admin_disabled_at' => now(), 'disabled_at' => now(), 'next_check_at' => null, 'dns_unknown_since' => now()->subDays(5)]);
+    resolverDown($this->dns, $stuck);
+
+    $notices = static fn (): Collection => Notification::sent($admin, UserAlertNotification::class)
+        ->filter(static fn (UserAlertNotification $n): bool => $n->title === 'Pemeriksaan DNS custom domain macet')
+        ->values();
+
+    runDomainCheck();
+    expect($notices())->toHaveCount(1)
+        ->and($notices()[0]->message)->toStartWith('1 custom domain');
+
+    $this->travel(6)->hours();
+    runDomainCheck();
+    expect($notices())->toHaveCount(1);
+
+    $this->travel(18)->hours();
+    runDomainCheck();
+    expect($notices())->toHaveCount(2)
+        ->and($stuck->fresh()->status)->toBe(CustomDomainStatus::Verified);
 });
 
 test('a domain disabled for 30 days is no longer checked on its own, but check now still brings it back', function (): void {

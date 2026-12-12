@@ -31,9 +31,23 @@ enum CustomDomainCheckReason: string
     /** A CAA record of the domain or a parent allows certificate authorities other than Let's Encrypt only. */
     case CaaForbidsIssuer = 'caa_forbids_issuer';
 
-    /** A name server timed out, refused, or failed (SERVFAIL); the result is unknown and counts as failing. */
+    /**
+     * Sakala could not get an answer: its resolver or the domain's name
+     * servers timed out, refused, or failed (SERVFAIL), or the target itself
+     * did not resolve. The result is unknown, so it never counts as failing.
+     */
     case DnsError = 'dns_error';
 
     /** Every record passed, but another project verified the same name first. */
     case DomainTaken = 'domain_taken';
+
+    /**
+     * Whether the reason is something found in the domain's DNS, which counts
+     * toward failing a claim. `dns_error` means Sakala could not ask, which
+     * may be Sakala's own fault, so it never counts.
+     */
+    public function counts(): bool
+    {
+        return $this !== self::DnsError;
+    }
 }

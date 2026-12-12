@@ -7,21 +7,32 @@ namespace App\Services\CustomDomain;
 use App\Data\Notification\ProjectAlertMailData;
 use App\Enums\NotificationCategory;
 use App\Enums\ProjectAlert;
+use App\Enums\UserRole;
 use App\Models\Project;
 use App\Models\ProjectDomain;
 use App\Models\User;
 use App\Services\Notification\UserNotifier;
 use App\Support\CustomDomain\CustomDomainReasonMessage;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Tells the people who manage a project what happened to one of its custom
  * domains (ADR-024): in the Console's notification list, and by email to
  * the workspace owners and the person who added the domain for anything
- * they must act on. Everything is sent after the surrounding transaction
- * commits (UserNotifier).
+ * they must act on. Admins are told, in the app, when checks have been
+ * inconclusive for too long. Everything is sent after the surrounding
+ * transaction commits (UserNotifier).
  */
 final class CustomDomainNotifier
 {
+    /** Cache marker of the admin notice about inconclusive checks: at most one per window. */
+    private const DNS_UNKNOWN_MARKER = 'custom-domain-admin-notice:dns-unknown';
+
+    /** Seconds between two admin notices about inconclusive checks: one day. */
+    private const DNS_UNKNOWN_NOTICE_WINDOW_SECONDS = 24 * 60 * 60;
+
+    private const MINUTES_PER_HOUR = 60;
+
     public function __construct(
         private readonly UserNotifier $notifier,
         private readonly CustomDomainPolicy $policy,
@@ -69,6 +80,30 @@ final class CustomDomainNotifier
         $this->email($domain, ProjectAlert::CustomDomainReleased, advice: false);
     }
 
+    /**
+     * `$count` claims have had nothing but inconclusive checks (Sakala could
+     * not ask DNS) for at least as long as a failing domain takes to be
+     * disabled. They stay as they are; a person looks instead. Once a day at
+     * most for the whole installation: one resolver outage hits every claim.
+     */
+    public function dnsUnknownTooLong(int $count): void
+    {
+        if ($count < 1 || ! Cache::add(self::DNS_UNKNOWN_MARKER, true, self::DNS_UNKNOWN_NOTICE_WINDOW_SECONDS)) {
+            return;
+        }
+
+        $hours = intdiv($this->policy->disableAfterMinutes(), self::MINUTES_PER_HOUR);
+        $message = sprintf(
+            '%d custom domain tidak bisa diperiksa DNS-nya selama %d jam atau lebih: resolver Sakala atau nameserver domain itu tidak menjawab. Domain itu tetap seperti statusnya dan tidak dinonaktifkan otomatis. Periksa resolver (SAKALA_CUSTOM_DOMAIN_RESOLVERS) dan log pemeriksaan, lalu lihat daftar admin custom domain dengan filter dns_unknown=true. Kalau zona domainnya memang rusak, nonaktifkan manual.',
+            $count,
+            $hours,
+        );
+
+        User::query()->where('role', UserRole::Admin)->orderBy('id')->each(function (User $admin) use ($message): void {
+            $this->notifier->send($admin, NotificationCategory::Workspace, 'Pemeriksaan DNS custom domain macet', $message, mandatory: true);
+        });
+    }
+
     private function inApp(ProjectDomain $domain, string $title, string $message): void
     {
         $project = $this->project($domain);
@@ -91,7 +126,16 @@ final class CustomDomainNotifier
             return;
         }
 
-        $reason = $advice ? ($domain->checkReasons()[0] ?? null) : null;
+        // The advice is about something the user can fix: the first reason that counts.
+        $reason = null;
+
+        foreach ($advice ? $domain->checkReasons() : [] as $candidate) {
+            if ($candidate->counts()) {
+                $reason = $candidate;
+
+                break;
+            }
+        }
 
         $this->notifier->emailProject($project, new ProjectAlertMailData(
             alert: $alert,

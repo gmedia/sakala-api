@@ -26,6 +26,8 @@ final class IndexAdminCustomDomainRequest extends FormRequest
             'workspace_id' => ['sometimes', 'uuid'],
             /** `true` for verified domains whose checks are failing (`failing_since` set), `false` to leave them out. */
             'failing' => ['sometimes', 'boolean'],
+            /** `true` for domains whose latest checks were all inconclusive (`dns_unknown_since` set: Sakala could not ask DNS), `false` to leave them out. */
+            'dns_unknown' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -39,6 +41,7 @@ final class IndexAdminCustomDomainRequest extends FormRequest
             projectId: $this->filled('project_id') ? $this->string('project_id')->toString() : null,
             workspaceId: $this->filled('workspace_id') ? $this->string('workspace_id')->toString() : null,
             failing: $this->has('failing') ? $this->boolean('failing') : null,
+            dnsUnknown: $this->has('dns_unknown') ? $this->boolean('dns_unknown') : null,
         );
     }
 }
