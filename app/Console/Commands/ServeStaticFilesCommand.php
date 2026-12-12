@@ -74,7 +74,7 @@ final class ServeStaticFilesCommand extends Command
         ], $results));
 
         $started = count(array_filter($results, static fn (StaticFilesCandidateData $result): bool => $result->outcome?->deploymentId !== null));
-        $this->components->info("{$started} of ".count($results).' redeploy(s) started. Each finished deployment says `serving_mode: files`, or `container` when its node kept it a container.');
+        $this->components->info("{$started} of ".count($results).' redeploy(s) started. Once each finishes, `serving_mode` of the project says `files`, or `container` when its node kept it a container (docs/CONFIGURATION.md lists the projects served as files).');
 
         return self::SUCCESS;
     }

@@ -107,7 +107,9 @@ final class ProjectControlController extends Controller
      * Ask the serving node to reconcile the project's workload.
      *
      * A static site the node serves without a container (`serving_mode: files`) has no workload to reconcile:
-     * 409 `STATIC_FILES_NO_CONTAINER`, and nothing is queued.
+     * 409 `STATIC_FILES_NO_CONTAINER`, and nothing is queued. The other 409 answers (suspended project,
+     * reconciliation or deployment in progress, no deployment to target, reused `Idempotency-Key`) carry only
+     * `message`, without `code`.
      *
      * @throws StaticFilesNoContainerException
      */

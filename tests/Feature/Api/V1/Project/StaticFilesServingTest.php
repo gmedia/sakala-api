@@ -12,6 +12,7 @@ use App\Enums\RuntimeStatus;
 use App\Enums\ScheduleRunReason;
 use App\Enums\ServingMode;
 use App\Enums\UptimeStatus;
+use App\Exceptions\Runtime\ActiveContainerLimitExceededException;
 use App\Models\AgentCommand;
 use App\Models\AgentNode;
 use App\Models\AuditEvent;
@@ -196,6 +197,23 @@ test('a deployment in progress still counts its containers, so admission stays c
     Deployment::factory()->for($project)->create(['status' => DeploymentStatus::Queued, 'sequence' => 2, 'replicas' => 1]);
 
     expect(staticFilesHeldContainers($project))->toBe(1);
+});
+
+test('redeploying a site served as files needs free slots for its containers, because it may come back as one', function (): void {
+    $node = rollbackNode(STATIC_FILES_NODE_CAPABILITIES);
+    ['team' => $team, 'project' => $site] = rollbackProject(profile: ['max_active_containers' => 1]);
+    $live = Deployment::factory()->for($site)->create([
+        'agent_node_id' => $node->id, 'status' => DeploymentStatus::Succeeded, 'sequence' => 1,
+        'serving_mode' => ServingMode::Files, 'commit_sha' => ROLLBACK_OLD_COMMIT, 'finished_at' => now()->subHour(),
+    ]);
+    $site->update(['active_deployment_id' => $live->id, 'runtime_status' => RuntimeStatus::Running, 'status' => ProjectStatus::Active]);
+    $other = Project::factory()->inWorkspace($team['workspace'], $team['owner'])->create(['status' => ProjectStatus::Active, 'runtime_status' => RuntimeStatus::Running]);
+    $running = Deployment::factory()->for($other)->create(['agent_node_id' => $node->id, 'status' => DeploymentStatus::Succeeded, 'sequence' => 1]);
+    $other->update(['active_deployment_id' => $running->id]);
+
+    expect(staticFilesHeldContainers($site->fresh()))->toBe(0)
+        ->and(staticFilesHeldContainers($other->fresh()))->toBe(1)
+        ->and(fn () => rollbackDeploy($site, $team['owner'], ROLLBACK_NEW_COMMIT))->toThrow(ActiveContainerLimitExceededException::class);
 });
 
 // ─── Sleep: the idle sweep, class seats ──────────────────────────────────────

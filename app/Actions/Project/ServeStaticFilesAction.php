@@ -38,13 +38,26 @@ use Illuminate\Database\Eloquent\Builder;
  * Each redeploy goes through the normal deployment path with every limit, for
  * whoever deployed the live version (else the project's creator), triggered as
  * `system`; one that cannot start is skipped with a reason
- * (AttachedProjectDeployer). The idempotency key is per live deployment, so a
- * second run never redeploys the same version twice.
+ * (AttachedProjectDeployer). A live deployment this command created, or one
+ * the node already kept as a container (`deployment.static_files.skipped`), is
+ * not a candidate again, so repeated runs do not redeploy a site that never
+ * qualifies. A redeploy that failed leaves the old version live, and the next
+ * run tries it again under a new idempotency key.
  */
 final class ServeStaticFilesAction
 {
-    /** Prefix of the idempotency key of each redeploy, followed by the live deployment's ID. */
+    /**
+     * Prefix of the idempotency key of each redeploy, followed by the live
+     * deployment's ID and the attempt number, so a redeploy that failed is
+     * tried again on the next run instead of being found again.
+     */
     public const IDEMPOTENCY_PREFIX = 'serve-static-files:';
+
+    /**
+     * Event the node sends when it was asked for files and ran a container
+     * (sakala-agent `static-files`), with the reason in `metadata.reason`.
+     */
+    public const STATIC_FILES_SKIPPED_EVENT = 'deployment.static_files.skipped';
 
     public function __construct(
         private readonly AttachedProjectDeployer $deployer,
@@ -67,7 +80,13 @@ final class ServeStaticFilesAction
                 ->where('status', DeploymentStatus::Succeeded)
                 ->where('serving_mode', ServingMode::Container)
                 ->where('worker_containers', 0)
-                ->whereNotNull('agent_node_id'))
+                ->whereNotNull('agent_node_id')
+                // The node already looked at this image and kept a container,
+                // so another redeploy would only do the same again.
+                ->whereDoesntHave('events', fn (Builder $events) => $events->where('type', self::STATIC_FILES_SKIPPED_EVENT))
+                ->where(fn (Builder $own) => $own
+                    ->whereNull('idempotency_key')
+                    ->orWhere('idempotency_key', 'not like', self::IDEMPOTENCY_PREFIX.'%')))
             ->whereDoesntHave('deployments', fn (Builder $deployments) => $deployments->active())
             ->with(['activeDeployment.agentNode', 'activeDeployment.requester', 'user'])
             ->orderBy('id')
@@ -115,7 +134,7 @@ final class ServeStaticFilesAction
 
             return $candidate->withOutcome($this->deployer->deploy($project, $requester, new CreateDeploymentData(
                 branch: $live->branch,
-                idempotencyKey: self::IDEMPOTENCY_PREFIX.$live->id,
+                idempotencyKey: $this->idempotencyKey($live),
                 trigger: DeploymentTrigger::System,
                 commit_sha: $live->commit_sha,
                 commit_message: $live->commit_message,
@@ -123,5 +142,21 @@ final class ServeStaticFilesAction
                 keepsPinnedCommit: $live->runsPinnedCommit(),
             )));
         }, $candidates);
+    }
+
+    /**
+     * `serve-static-files:<live deployment>:<attempt>`: attempts before this
+     * one all ended (a candidate has no deployment in progress), so a new
+     * number starts a new deployment instead of returning a failed one.
+     */
+    private function idempotencyKey(Deployment $live): string
+    {
+        $prefix = self::IDEMPOTENCY_PREFIX.$live->id.':';
+        $attempts = Deployment::query()
+            ->where('project_id', $live->project_id)
+            ->where('idempotency_key', 'like', $prefix.'%')
+            ->count();
+
+        return $prefix.($attempts + 1);
     }
 }

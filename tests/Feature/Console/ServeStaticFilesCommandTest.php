@@ -10,8 +10,10 @@ use App\Enums\ProjectStatus;
 use App\Enums\ServingMode;
 use App\Models\AgentNode;
 use App\Models\Deployment;
+use App\Models\DeploymentEvent;
 use App\Models\Project;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -130,7 +132,7 @@ test('--force redeploys the live version from its image, once', function (): voi
         ->and($redeploy->build_mode)->toBe(DeploymentBuildMode::Reused)
         ->and($redeploy->image_source_deployment_id)->toBe($live->id)
         ->and($redeploy->requested_by)->toBe($live->requested_by)
-        ->and($redeploy->idempotency_key)->toBe(ServeStaticFilesAction::IDEMPOTENCY_PREFIX.$live->id)
+        ->and($redeploy->idempotency_key)->toBe(ServeStaticFilesAction::IDEMPOTENCY_PREFIX.$live->id.':1')
         ->and($redeploy->agent_node_id)->toBe($live->agent_node_id);
 
     // In progress now: a second run leaves it alone.
@@ -154,4 +156,35 @@ test('a redeploy that cannot start is reported with its reason and the others go
 
     expect(Deployment::query()->where('project_id', $open->id)->count())->toBe(2)
         ->and(Deployment::query()->where('project_id', $blocked->id)->count())->toBe(1);
+});
+
+test('a site the node already kept as a container, or one this command redeployed, is not picked again', function (string $case): void {
+    ['project' => $project, 'live' => $live] = serveStaticLiveSite();
+
+    match ($case) {
+        'node kept a container' => DeploymentEvent::factory()->for($live)->create([
+            'type' => ServeStaticFilesAction::STATIC_FILES_SKIPPED_EVENT,
+            'metadata' => ['reason' => 'caddyfile_changed'],
+        ]),
+        default => $live->update(['idempotency_key' => ServeStaticFilesAction::IDEMPOTENCY_PREFIX.Str::uuid().':1']),
+    };
+
+    expect(app(ServeStaticFilesAction::class)->candidates())->toBe([]);
+})->with(['node kept a container', 'redeployed by this command']);
+
+test('a redeploy that failed leaves the live version a candidate, and the next run starts a new attempt', function (): void {
+    ['project' => $project, 'live' => $live] = serveStaticLiveSite();
+
+    $this->artisan('projects:serve-static-files', ['--force' => true])->assertSuccessful();
+    $first = Deployment::query()->where('project_id', $project->id)->where('sequence', 2)->sole();
+    $first->update(['status' => DeploymentStatus::Failed, 'finished_at' => now()]);
+
+    $this->artisan('projects:serve-static-files', ['--force' => true])
+        ->expectsOutputToContain('1 of 1 redeploy(s) started.')
+        ->assertSuccessful();
+
+    $second = Deployment::query()->where('project_id', $project->id)->where('sequence', 3)->sole();
+
+    expect($first->idempotency_key)->toBe(ServeStaticFilesAction::IDEMPOTENCY_PREFIX.$live->id.':1')
+        ->and($second->idempotency_key)->toBe(ServeStaticFilesAction::IDEMPOTENCY_PREFIX.$live->id.':2');
 });

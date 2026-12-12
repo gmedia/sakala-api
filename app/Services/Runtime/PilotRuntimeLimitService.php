@@ -663,8 +663,12 @@ class PilotRuntimeLimitService
         // only containers beyond the ones it runs need a free slot: going from 1
         // to 3 needs 2. A sleeping one holds no slot, so its redeploy takes
         // all of its containers like a wake. Worker containers count like
-        // replicas (ADR-022).
-        $serving = $project->isServing() ? $project->activeDeployment : null;
+        // replicas (ADR-022). A static site the node serves as files holds no
+        // slot either (Project::DEPLOYMENT_CONTAINERS_SQL), and its redeploy
+        // may come back as containers, so it needs all of them free too.
+        $serving = $project->isServing() && $project->activeDeployment?->servesFiles() !== true
+            ? $project->activeDeployment
+            : null;
         $heldWorkers = $serving === null ? 0 : $serving->worker_containers;
 
         if ($workerContainers > $heldWorkers) {
