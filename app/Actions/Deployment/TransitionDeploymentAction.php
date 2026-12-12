@@ -66,6 +66,7 @@ final class TransitionDeploymentAction
             DeploymentStatus::Cloning => 'Cloning the repository.',
             DeploymentStatus::Analyzing => 'Analyzing the codebase.',
             DeploymentStatus::Building => 'Building the application.',
+            DeploymentStatus::Releasing => 'Running the release command.',
             DeploymentStatus::Deploying => 'Deploying the application.',
             DeploymentStatus::Routing => 'Configuring routing.',
             DeploymentStatus::HealthChecking => 'Performing health checks.',
