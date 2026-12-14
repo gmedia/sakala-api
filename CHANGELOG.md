@@ -4,6 +4,8 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-14
+
 ### Added
 
 - **Personal access tokens, managed from the Console, behind `SAKALA_API_TOKENS_ENABLED` (off by default).** PR B of the token API design (`audit/DESIGN_API_TOKENS_CLI_2026-12-12.md`, api #130); the token surface `/api/token/v1` follows in PR C, so no route accepts a token yet. Migration `2026_12_12_000003` adds `personal_access_tokens.workspace_id` (foreign key, `ON DELETE CASCADE`; nullable in the schema, refused at authentication when null), `last_used_ip`, `last_used_user_agent`, and an index `(workspace_id, tokenable_type, tokenable_id)`. `App\Models\PersonalAccessToken` replaces Sanctum's model. A bearer token passes only while the flag is on, it is bound to a workspace its user still belongs to, and it has an expiry that has not passed (`ApiTokenAuthentication`, fail closed). Five scopes (`projects:read`, `logs:read`, `deploy`, `variables:read`, `variables:write`) with a minimum workspace role each (`ApiTokenScope`); `ProjectPolicy::before()` denies a token any project outside its workspace and never gives it the admin bypass. Session-only endpoints `GET`, `POST`, `DELETE /api/v1/app/api-tokens`, `POST /api-tokens/{id}/regenerate`, and `DELETE /api-tokens/{id}` (`404` while off): the plaintext (`skl_pat_…`, without Sanctum's `id|`) is returned once on create and regenerate, only its SHA-256 is stored, lifetimes are 7, 30 (default), or 90 days capped by `SAKALA_API_TOKEN_MAX_DAYS`, at most 10 unexpired tokens per account (`SAKALA_API_TOKENS_MAX_PER_USER`, `422 API_TOKEN_LIMIT_EXCEEDED` with `limit` and `current`, counted under a `users` row lock, `FOR NO KEY UPDATE`), a scope above the role answers `422 API_TOKEN_SCOPE_NOT_ALLOWED` with `scopes` and `role`, and creating plus regenerating share a limiter of 10 per hour per account (`SAKALA_API_TOKEN_CREATE_RATE_LIMIT`). Last use (time, IP, user agent cut to 255) is written at most once a minute per token, or at once when the IP or user agent changes. A new token is announced in-app (`account_security`) and by email while email delivery is on. Audit events `api_token.created`, `.regenerated`, `.revoked` (`reason` `user`, `self`, `membership_ended`) and `.revoked_all` (`count`, `reason` `user`, `password_changed`, `password_reset`, `account_deleted`), never with the token or an IP. Leaving or losing a workspace (also a class seat) deletes that account's tokens for it; deleting a workspace cascades; `sanctum:prune-expired --hours=720` runs daily. `GET app/pilot-limits` gains `api_tokens` (`enabled`, `max_per_user`, `expiry_days`, `default_expiry_days`, `scopes` with `minimum_role`, `presets`), and the account export gains `api_tokens` (metadata only).
@@ -504,7 +506,8 @@ All notable changes to Sakala API will be documented in this file. The format fo
 - A correctly signed GitHub webhook whose `X-GitHub-Delivery` is not a UUID gets `422` instead of a 500 from PostgreSQL.
 - A manual deployment of a commit whose first line is longer than 500 characters no longer gets a 500 from PostgreSQL. `commit_message` is now the first line without control characters, cut to 500 characters, for manual and push deployments alike; a push used to keep the whole multi-line message.
 
-[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/gmedia/sakala-api/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/gmedia/sakala-api/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/gmedia/sakala-api/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/gmedia/sakala-api/compare/v0.12.0...v0.13.0
