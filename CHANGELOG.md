@@ -4,6 +4,13 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-17
+
+### Security
+
+- **Symfony security releases of 16 December 2026 (#266).** `symfony/error-handler`, `http-foundation`, `http-kernel`, `mailer`, `mime`, and `routing` 8.2.0 to 8.2.2 (with `event-dispatcher` and `var-dumper` 8.2.1, `polyfill-deepclone` and `polyfill-mbstring` 1.44.1), clearing 27 advisories. CVE-2026-149607 in `symfony/mime` was reachable: an address such as `"<someone@elsewhere>"@kampus.ac.id` passed the `email` rule, but `Address::create()` turned it into `someone@elsewhere`, so a verification, email change, invitation, or campus verification code could reach a mailbox at another domain. Production checked on 17 December: no stored address contains a quote, angle bracket, parenthesis, space, or backslash. Lock file only.
+- **Guzzle 8.8.1 (#269).** `guzzlehttp/guzzle` 8.7.0 to 8.8.1 and `guzzlehttp/psr7` 3.6.1 to 3.6.2, clearing GHSA-jxpx-53gf-mvvw (a request's `Proxy` header used as the HTTP proxy on CLI application servers). The API runs php-fpm behind nginx, so exposure was unlikely. Lock file only.
+
 ## [0.15.0] - 2026-12-14
 
 ### Added
