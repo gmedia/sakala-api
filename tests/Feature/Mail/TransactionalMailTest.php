@@ -543,7 +543,7 @@ test('deleting the account confirms it to the old address, with nothing to click
 });
 
 test('a legal change reaches every verified account once, with the date, the changes, and the page', function (): void {
-    // The proposed announcement day of privasi-v5, with the shipped configuration.
+    // The announcement day of privasi-v5, with the shipped configuration.
     $this->travelTo(CarbonImmutable::parse('2026-12-18 10:00:00', 'Asia/Jakarta'));
     $user = User::factory()->create(['email' => 'rani@example.test', 'name' => 'Rani Lestari']);
 

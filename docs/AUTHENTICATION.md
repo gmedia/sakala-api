@@ -330,7 +330,7 @@ Versi yang berlaku ada di `config/sakala.php`, dan `GET /api/v1/auth/options` me
 { "data": { "legal": { "terms_version": "syarat-v1", "acceptable_use_version": "penggunaan-wajar-v1", "privacy_notice_version": "privasi-v4" } } }
 ```
 
-Yang dikirim dan dicatat selalu versi yang sedang berlaku. Contoh di atas adalah jawaban sebelum 25 Desember 2026 (usulan, belum diputuskan), saat `privasi-v5` sudah terbit tetapi belum berlaku.
+Yang dikirim dan dicatat selalu versi yang sedang berlaku. Contoh di atas adalah jawaban sebelum 25 Desember 2026, saat `privasi-v5` sudah terbit tetapi belum berlaku.
 
 Formulir punya satu kotak centang wajib, yaitu `accept_terms`, untuk satu pernyataan: "Saya berusia minimal 18 tahun atau sudah mendapat persetujuan orang tua atau wali, dan menyetujui Syarat Layanan dan Kebijakan Penggunaan Wajar." Bersamanya Console mengirim `terms_version` dan `acceptable_use_version` yang ditampilkannya, supaya persetujuan tidak tercatat untuk versi yang tidak pernah dilihat orang itu. Versi lama dijawab `422`.
 
