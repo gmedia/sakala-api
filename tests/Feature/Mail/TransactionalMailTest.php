@@ -543,21 +543,21 @@ test('deleting the account confirms it to the old address, with nothing to click
 });
 
 test('a legal change reaches every verified account once, with the date, the changes, and the page', function (): void {
-    // The proposed announcement day of privasi-v4, with the shipped configuration.
-    $this->travelTo(CarbonImmutable::parse('2026-12-07 10:00:00', 'Asia/Jakarta'));
+    // The proposed announcement day of privasi-v5, with the shipped configuration.
+    $this->travelTo(CarbonImmutable::parse('2026-12-18 10:00:00', 'Asia/Jakarta'));
     $user = User::factory()->create(['email' => 'rani@example.test', 'name' => 'Rani Lestari']);
 
-    $this->artisan('legal:announce-change', ['version' => 'privasi-v4', '--interval' => 0])->assertSuccessful();
+    $this->artisan('legal:announce-change', ['version' => 'privasi-v5', '--interval' => 0])->assertSuccessful();
 
     $email = onlyMailTo('rani@example.test');
     $html = (string) $email->getHtmlBody();
     $text = (string) $email->getTextBody();
 
-    expect($email->getSubject())->toBe('Pemberitahuan Privasi Sakala berubah mulai 14 Desember 2026')
+    expect($email->getSubject())->toBe('Pemberitahuan Privasi Sakala berubah mulai 25 Desember 2026')
         ->and(primaryLink($email))->toBe(MAIL_SITE.'/privasi')
         ->and($text)->toContain('Halo Rani Lestari,')
-        ->and($text)->toContain('Versi baru, privasi-v4, berlaku mulai 14 Desember 2026. Sampai tanggal itu, yang berlaku masih privasi-v3.')
-        ->and($text)->toContain('- Ada bagian baru tentang custom domain. Untuk menerbitkan sertifikat TLS')
+        ->and($text)->toContain('Versi baru, privasi-v5, berlaku mulai 25 Desember 2026. Sampai tanggal itu, yang berlaku masih privasi-v4.')
+        ->and($text)->toContain('- Log tidak ikut dicadangkan, jadi log tidak kembali kalau Sakala dipulihkan dari backup.')
         ->and($text)->toContain('tidak meminta persetujuanmu')
         ->and(substr_count($html, '<li'))->toBe(7);
 
@@ -567,7 +567,7 @@ test('a legal change reaches every verified account once, with the date, the cha
     // gets no single link to count.
     expectWellFormedMail($email, null, [(string) $user->password]);
 
-    $this->artisan('legal:announce-change', ['version' => 'privasi-v4', '--interval' => 0])->assertSuccessful();
+    $this->artisan('legal:announce-change', ['version' => 'privasi-v5', '--interval' => 0])->assertSuccessful();
 
     expect(deliveredMail())->toHaveCount(1);
 });
