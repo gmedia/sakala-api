@@ -239,7 +239,7 @@ final class DeploymentResource extends JsonResource
                 'user_fixable' => $failure->userFixable,
                 /** @var string|null */
                 'detail' => $this->resource->failure_detail,
-                /** @var 'queued'|'cloning'|'analyzing'|'building'|'deploying'|'routing'|'health_checking'|null */
+                /** @var 'queued'|'cloning'|'analyzing'|'building'|'releasing'|'deploying'|'routing'|'health_checking'|null */
                 'stage' => $this->resource->failure_stage?->value,
             ],
             'created_at' => $this->resource->created_at
