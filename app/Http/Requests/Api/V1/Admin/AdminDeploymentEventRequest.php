@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Api\V1\Admin;
 
 use App\Data\Deployment\DeploymentPaginateData;
+use App\Rules\KeysetCursor;
 use Illuminate\Foundation\Http\FormRequest;
 
 /** Same parameters as the member endpoint for deployment events. */
@@ -14,7 +15,7 @@ final class AdminDeploymentEventRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'cursor' => ['sometimes', 'string'],
+            'cursor' => ['sometimes', 'string', KeysetCursor::sequence()],
             'per_page' => ['sometimes', 'integer', 'between:1,10'],
         ];
     }

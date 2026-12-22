@@ -14,11 +14,13 @@ use App\Models\ManagedBucket;
 use App\Models\ManagedDatabase;
 use App\Models\ManagedValkey;
 use App\Models\Project;
+use App\Models\User;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Support\Project\AutoDeployPausePresenter;
 use App\Support\Project\PendingChangesPresenter;
 use App\Support\Project\ProjectPreviewPresenter;
 use App\Support\Project\ProjectSuspensionPresenter;
+use App\Support\Project\TokenVariableWrites;
 use App\Support\Project\VariableBuildPolicy;
 use App\Support\Runtime\RuntimeFeatures;
 use App\Support\Workspace\WorkspaceSummaryPresenter;
@@ -122,6 +124,9 @@ final class ProjectResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $user = $request->user();
+        $forToken = $user instanceof User && $user->actsThroughAccessToken();
+
         return [
             'id' => $this->resource->id,
             'name' => $this->resource->name,
@@ -217,22 +222,26 @@ final class ProjectResource extends JsonResource
             /**
              * True while the serving deployment was created with another deploy-relevant configuration: branch, port,
              * build configuration, replicas, environment variables, or the attached database or bucket (attaching,
-             * detaching, and a rotated password or key). Changing a value back makes it false again.
+             * detaching, and a rotated password or key). Changing a value back makes it false again, except that a
+             * personal access token always sees true once a token wrote a variable since, whatever the value.
              *
              * @var bool
              */
-            'redeploy_required' => $this->resource->requiresRedeploy(),
+            'redeploy_required' => $forToken
+                ? TokenVariableWrites::requiresRedeploy($this->resource)
+                : $this->resource->requiresRedeploy(),
             /**
              * What a redeploy would apply, by name and kind, never a value: the project's variables added, changed, and
              * removed, the settings that differ, worker processes (empty lists while workers are off), and attached
              * resources (`attached`, `detached`, `replaced`, or `updated` for a rotated password or key). Compared with
              * the active deployment `deployment_sequence`. Null while `redeploy_required` is false, when that deployment
              * was created before Sakala recorded what it ran with, and when no list would hold anything (a feature flag
-             * turned off since): show the plain notice then. A change set back to its old value is not listed. See docs/API_CONVENTIONS.md#perubahan-yang-menunggu-deploy.
+             * turned off since): show the plain notice then. A change set back to its old value is not listed, except
+             * that a personal access token always sees a variable a token wrote since in `changed`. See docs/API_CONVENTIONS.md#perubahan-yang-menunggu-deploy.
              *
              * @var array{deployment_id: string, deployment_sequence: int, variables: array{added: list<string>, changed: list<string>, removed: list<string>}, settings: list<PendingSettingChange>, processes: array{added: list<string>, changed: list<string>, removed: list<string>}, resources: list<array{type: PendingResourceType, change: PendingResourceChange}>}|null
              */
-            'pending_changes' => PendingChangesPresenter::present($this->resource),
+            'pending_changes' => PendingChangesPresenter::present($this->resource, $forToken),
             /** @var string|null */
             'active_deployment_id' => $this->resource->active_deployment_id,
             'latest_deployment' => LatestDeploymentResource::fromProject(

@@ -7,6 +7,7 @@ namespace App\Support\Scramble;
 use App\Enums\ApiTokenScope;
 use App\Exceptions\ApiToken\TokenInvalidException;
 use App\Exceptions\ApiToken\TokenScopeMissingException;
+use App\Exceptions\ApiToken\TokenVariableReservedException;
 use App\Exceptions\Auth\LegalAcceptanceRequiredException;
 use App\Http\Middleware\EnsureLegalAcceptance;
 use Dedoc\Scramble\Scramble;
@@ -26,6 +27,7 @@ use Dedoc\Scramble\Support\Generator\Types\StringType;
 use Dedoc\Scramble\Support\RouteInfo;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Routing\Router;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The token API (/api/token/v1, api #130) as a separate OpenAPI document,
@@ -125,6 +127,10 @@ final class TokenApiDocumentation
     {
         $operation->security = [new SecurityRequirement([self::SECURITY_SCHEME => $scopes])];
 
+        if (in_array(ApiTokenScope::VariablesWrite->value, $scopes, true)) {
+            self::describeReservedVariable($operation);
+        }
+
         if ($scopes !== []) {
             $operation->description = trim(sprintf('Needs the `%s` scope. %s', implode('`, `', $scopes), $operation->description));
         }
@@ -143,6 +149,40 @@ final class TokenApiDocumentation
                 }
             }
         }
+    }
+
+    /**
+     * The 422 of writing a variable: a validation error, or
+     * TOKEN_VARIABLE_RESERVED, which has the same shape plus `code` and `key`.
+     * Deleting validates nothing, so it only answers the latter.
+     */
+    private static function describeReservedVariable(Operation $operation): void
+    {
+        $validates = strtolower((string) $operation->method) !== 'delete';
+        $body = (new ObjectType)
+            ->addProperty('message', (new StringType)->setDescription('Errors overview.'))
+            ->addProperty('errors', (new ObjectType)
+                ->setDescription('A detailed description of each field that failed validation; `key` with `TOKEN_VARIABLE_RESERVED`.')
+                ->additionalProperties((new ArrayType)->setItems(new StringType)))
+            ->addProperty('code', (new StringType)->enum([TokenVariableReservedException::CODE])->setDescription($validates ? 'Absent for a validation error.' : ''))
+            ->addProperty('key', (new StringType)->setDescription('Only with `TOKEN_VARIABLE_RESERVED`: the refused name.'))
+            ->setRequired($validates ? ['message', 'errors'] : ['message', 'errors', 'code', 'key']);
+
+        $reserved = 'the name decides what the build or the container runs or loads (`RAILPACK_*`, `LD_PRELOAD`, `NODE_OPTIONS`, and similar), so a token may not create, change, or delete it (`TOKEN_VARIABLE_RESERVED`); change it in the Console.';
+        $response = Response::make(TokenVariableReservedException::STATUS)
+            ->setDescription($validates ? 'Validation error (no `code`), or '.$reserved : ucfirst($reserved))
+            ->setContent('application/json', Schema::fromType($body));
+
+        $operation->responses = [
+            ...array_filter($operation->responses ?? [], static fn (mixed $existing): bool => ! self::isValidationResponse($existing)),
+            $response,
+        ];
+    }
+
+    private static function isValidationResponse(mixed $response): bool
+    {
+        return ($response instanceof Response && (int) $response->code === TokenVariableReservedException::STATUS)
+            || ($response instanceof Reference && $response->referenceType === 'responses' && ltrim((string) $response->fullName, '\\') === ValidationException::class);
     }
 
     private static function tokenInvalidResponse(): Response

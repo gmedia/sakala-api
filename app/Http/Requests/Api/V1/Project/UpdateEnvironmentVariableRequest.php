@@ -20,7 +20,7 @@ final class UpdateEnvironmentVariableRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'value' => ['sometimes', 'required', 'string'],
+            'value' => ['sometimes', 'required', 'string', 'encoding:UTF-8'],
             'is_secret' => ['sometimes', 'required', 'boolean'],
         ];
     }

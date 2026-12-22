@@ -8,6 +8,7 @@ use App\Data\Project\GetProjectCollectionData;
 use App\Models\PersonalAccessToken;
 use App\Models\Project;
 use App\Models\User;
+use App\Rules\PageNumber;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -36,11 +37,11 @@ final class IndexTokenProjectRequest extends FormRequest
     {
         return [
             // Defaults to 1.
-            'page' => ['sometimes', 'integer', 'min:1'],
+            'page' => ['sometimes', 'integer', 'min:1', new PageNumber],
             // Defaults to 20.
             'per_page' => ['sometimes', 'integer', 'between:1,'.self::MAX_PER_PAGE],
             // Only the project with this slug, if it is in the token's workspace: a list of one, or empty.
-            'slug' => ['sometimes', 'string', 'max:80'],
+            'slug' => ['sometimes', 'string', 'encoding:UTF-8', 'max:80'],
         ];
     }
 

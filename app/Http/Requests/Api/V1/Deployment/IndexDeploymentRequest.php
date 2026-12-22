@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Api\V1\Deployment;
 
 use App\Data\Deployment\GetDeploymentCollectionData;
+use App\Rules\PageNumber;
 use Illuminate\Foundation\Http\FormRequest;
 
 final class IndexDeploymentRequest extends FormRequest
@@ -19,7 +20,7 @@ final class IndexDeploymentRequest extends FormRequest
     {
         return [
             // Defaults to 1.
-            'page' => ['sometimes', 'integer', 'min:1'],
+            'page' => ['sometimes', 'integer', 'min:1', new PageNumber],
             // Defaults to 6.
             'per_page' => ['sometimes', 'integer', 'between:1,6'],
             // A deployment number (`sequence`): only that deployment, or an empty list.
