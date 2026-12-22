@@ -4,6 +4,8 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-23
+
 ### Added
 
 - **Metric rows per process, step 1 of 2, and `active_minutes`.** Prerequisite of metering (`audit/DESIGN_TAHAP3_2026-12-22.md`, section 4). Migration `2026_12_22_000002` adds `process` (default `web`) to `project_metric_minutes` and `project_metric_hours` with a unique index `(deployment_id, process, replica, bucket)` built `CONCURRENTLY`, and `project_metric_hours.active_minutes`: the minutes of the hour with at least one sample, null when unknown. `projects:roll-up-metrics` rolls up each process on its own and fills `active_minutes` for hours the previous release wrote while their minute rows are kept. `GET app/projects/{project}/metrics` reads `web` rows only; its response is unchanged. Worker samples are still dropped: the old unique key stays for one release, because containers of the previous release upsert on it during a rollout and after a rollback. **The release that drops it and stores worker samples must come after this one runs everywhere** (`docs/DATABASE.md#baris-per-proses`). `docs/AGENT_API.md` no longer claims that worker samples are kept in the node's metadata.
@@ -547,7 +549,8 @@ All notable changes to Sakala API will be documented in this file. The format fo
 - A correctly signed GitHub webhook whose `X-GitHub-Delivery` is not a UUID gets `422` instead of a 500 from PostgreSQL.
 - A manual deployment of a commit whose first line is longer than 500 characters no longer gets a 500 from PostgreSQL. `commit_message` is now the first line without control characters, cut to 500 characters, for manual and push deployments alike; a push used to keep the whole multi-line message.
 
-[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.15.2...HEAD
+[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/gmedia/sakala-api/compare/v0.15.2...v0.16.0
 [0.15.2]: https://github.com/gmedia/sakala-api/compare/v0.15.1...v0.15.2
 [0.15.1]: https://github.com/gmedia/sakala-api/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/gmedia/sakala-api/compare/v0.14.0...v0.15.0
