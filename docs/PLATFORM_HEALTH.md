@@ -3,8 +3,10 @@
 `php artisan platform:health` memeriksa bagian platform yang hanya diketahui API: node runtime, Sakala Edge, queue, dan scheduler. Perintah ini tidak mengubah state platform dan tidak mengirim notifikasi. Script timer di host (`platform-alerts.sh` di `sakala-deployment`) yang menjalankannya lalu memutuskan kapan mengirim alert; unit systemd, backup, disk, dan sertifikat diperiksa script itu sendiri.
 
 ```bash
-docker compose exec -T api php artisan platform:health --json
+docker compose exec -T api timeout 30 php artisan platform:health --json
 ```
+
+Pakai `timeout` di dalam container: kalau koneksi ke database menggantung (paket dibuang, bukan ditolak), PHP bisa menunggu beberapa menit, dan `timeout` di host hanya menghentikan `docker compose exec`, bukan proses di dalamnya.
 
 Tanpa `--json`, hasil yang sama dicetak satu baris per pemeriksaan untuk dibaca manusia; bentuk teksnya bukan kontrak.
 
@@ -14,7 +16,7 @@ Tanpa `--json`, hasil yang sama dicetak satu baris per pemeriksaan untuk dibaca 
 | --- | --- |
 | `0` | Semua pemeriksaan berjalan. **Bukan berarti semuanya sehat**: baca `status`. |
 | `1` | Paling sedikit satu pemeriksaan tidak bisa berjalan (`status` `error`), misalnya database mati. Baris JSON tetap dicetak kalau aplikasinya masih bisa boot. |
-| Lainnya | Perintah tidak selesai (container mati, `timeout`, PHP fatal). Baris JSON bisa tidak ada. |
+| Lainnya | Perintah tidak selesai (container mati, `124` dari `timeout`, PHP fatal). Baris JSON bisa tidak ada. |
 
 Jadi exit code selain `0` sendiri sudah layak jadi alert. Penyebab `error` ada di log API, tidak pernah di output.
 
