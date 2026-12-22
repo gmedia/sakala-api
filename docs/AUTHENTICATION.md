@@ -74,10 +74,12 @@ masa berlaku 7, 30 (default), atau 90 hari, paling lama
 | `logs:read` | Log build dan pencarian log runtime | `viewer` |
 | `deploy` | Deploy atau redeploy, rollback, batal | `member` |
 | `variables:read` | Nama variabel, `is_secret`, nilai non-secret | `viewer` |
-| `variables:write` | Membuat, mengubah, menghapus variabel; secret bisa ditulis, tidak pernah dibaca | `member` |
+| `variables:write` | Membuat, mengubah, menghapus variabel; API tidak pernah mengirim nilai secret kembali | `member` |
 
-Tidak ada scope yang membaca nilai secret, mengelola token, atau membawa hak
-admin. Preset Console: `read_only` (`projects:read`, `logs:read`),
+Tidak ada scope yang membuat API mengirim nilai secret, mengelola token, atau
+membawa hak admin. Namun pemegang `variables:write` bersama `deploy` bisa
+memengaruhi apa yang dilakukan aplikasi yang berjalan dengan secret-nya, jadi token
+seperti itu (termasuk preset `full`) harus dijaga seperti secret project itu sendiri. Preset Console: `read_only` (`projects:read`, `logs:read`),
 `ci_deploy` (ditambah `deploy`), dan `full` (kelima scope). Daftar scope, peran
 minimalnya, preset, dan batasnya juga ada di `GET app/pilot-limits` pada
 `api_tokens`.
@@ -178,10 +180,24 @@ ada di [Token API](TOKEN_API.md); di sini aturan keamanannya.
   anggota, database, bucket, Valkey, akun, notifikasi, admin, agent, dan token.
   `TokenApiRouteTableTest` menjaga allowlist, urutan middleware, dan bahwa tidak
   ada route lain yang menerima bearer token.
-- Token menulis secret tetapi tidak pernah membacanya: `PATCH` yang mengubah
+- API tidak pernah mengirim nilai secret ke token: `PATCH` yang mengubah
   `is_secret` menjadi `false` tanpa `value` baru dijawab `422`
   (`UpdateEnvironmentVariableAction`). Audit rollback dan deploy commit tertentu
   lewat token juga tidak menyimpan IP atau user agent.
+- Token tidak bisa menambah, mengubah, atau menghapus variabel yang menentukan apa
+  yang dijalankan atau dimuat build dan container (`TokenReservedVariable`):
+  `422 TOKEN_VARIABLE_RESERVED`. Session Console tetap bisa. Daftar nama itu
+  mempersempit, tidak menutup: aplikasi juga membaca variabelnya sendiri, misalnya
+  alamat layanan yang dihubunginya, dan itu tidak bisa didaftar. Batas yang
+  sebenarnya adalah siapa yang memegang token dengan `variables:write` dan `deploy`.
+- Jawaban ke token tidak membenarkan tebakan atas nilai secret
+  (`TokenVariableWrites`). Setiap nilai yang ditulis lewat token mendapat
+  `environment_variables.token_write_id` baru, juga bila nilainya sama, dan
+  deployment mencatat ID itu di `config_snapshot.token_writes`. ID yang berbeda
+  dihitung sebagai perubahan di `redeploy_required` dan `pending_changes` yang
+  dilihat token, dan membuat deployment berikutnya mem-build bila variabelnya
+  dibaca saat build (`PlanDeploymentBuildAction`), siapa pun yang men-deploy.
+  `updated_at` project juga selalu bergerak. Console tetap membandingkan nilai.
 - Error: `AuthenticationException` di `api/token/*` dipetakan ke `401
   TOKEN_INVALID` ("Token tidak valid atau sudah berakhir. Buat token baru di
   Console."), dan `MissingAbilityException` ke `403 TOKEN_SCOPE_MISSING` dengan
@@ -228,7 +244,8 @@ atau semua token selama flag mati, diganti token kosong tanpa workspace, sehingg
 deploy dilewati dengan alasan requester tidak bisa deploy. Kolomnya sengaja
 tanpa foreign key: `ON DELETE SET NULL` akan mengubah pekerjaan dari token yang
 dicabut menjadi pekerjaan session dengan bypass admin. `TokenOriginDeferredWorkTest`
-membuktikan ketiganya.
+membuktikan ketiganya, juga saat project sudah pindah workspace atau pemilik token
+sudah dikeluarkan dari workspace itu.
 
 ### Cookie dan Aplikasi Pengguna
 

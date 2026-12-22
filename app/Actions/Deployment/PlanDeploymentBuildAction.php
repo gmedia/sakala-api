@@ -7,7 +7,9 @@ namespace App\Actions\Deployment;
 use App\Data\Deployment\DeploymentBuildPlanData;
 use App\Models\AgentNode;
 use App\Models\Deployment;
+use App\Models\EnvironmentVariable;
 use App\Models\Project;
+use App\Support\Project\TokenVariableWrites;
 
 /**
  * The one place that decides whether a new deployment builds an image or
@@ -25,7 +27,10 @@ use App\Models\Project;
  * 3. the candidate runs the same commit;
  * 4. it has a build fingerprint (deployments from before image reuse do not)
  *    equal to the new one (DeploymentConfigFingerprint::forBuild(), or the
- *    recorded one of the deployment whose settings the new one runs with);
+ *    recorded one of the deployment whose settings the new one runs with),
+ *    and no personal access token wrote a build-time variable since the
+ *    candidate, whatever the value (TokenVariableWrites): reusing the image
+ *    only for an equal value would confirm a guess of a secret;
  * 5. the new deployment is pinned to the candidate's node, and the node
  *    advertises AgentNode::IMAGE_REUSE_CAPABILITY;
  * 6. the deployment that built the image is known: the candidate, or its
@@ -41,6 +46,9 @@ use App\Models\Project;
  */
 final class PlanDeploymentBuildAction
 {
+    /**
+     * @param  iterable<EnvironmentVariable>|null  $variables  what `$buildFingerprint` was made from; null for a recorded fingerprint, which says nothing about the project's variables now
+     */
     public function handle(
         Project $lockedProject,
         ?AgentNode $node,
@@ -48,6 +56,7 @@ final class PlanDeploymentBuildAction
         ?string $buildFingerprint,
         bool $forceBuild,
         ?Deployment $rollbackTarget = null,
+        ?iterable $variables = null,
     ): DeploymentBuildPlanData {
         if ($forceBuild || $buildFingerprint === null) {
             return DeploymentBuildPlanData::build();
@@ -59,6 +68,7 @@ final class PlanDeploymentBuildAction
             || $candidate->commit_sha !== $commitSha
             || $candidate->build_fingerprint === null
             || ! hash_equals($candidate->build_fingerprint, $buildFingerprint)
+            || ($variables !== null && TokenVariableWrites::affectBuildSince($candidate, $lockedProject, $variables))
             || $node === null
             || $candidate->agent_node_id !== $node->id
             || ! $node->hasCapability(AgentNode::IMAGE_REUSE_CAPABILITY)) {

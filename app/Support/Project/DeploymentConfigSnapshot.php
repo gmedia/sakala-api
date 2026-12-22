@@ -33,13 +33,17 @@ use Illuminate\Database\Eloquent\Model;
  * and the Valkey store only while RuntimeFeatures::valkeyEnabled(), as the
  * fingerprint counts them.
  *
+ * `token_writes` holds the write IDs of the variables a personal access token
+ * wrote (TokenVariableWrites), and is absent when there are none.
+ *
  * @phpstan-type ResourcePart array{id: string, fingerprint: string}
  * @phpstan-type Snapshot array{
  *     version: int,
  *     settings: array<string, string|int|null>,
  *     variables: array<string, string>,
  *     processes: array<string, string>,
- *     resources: array<string, ResourcePart|null>
+ *     resources: array<string, ResourcePart|null>,
+ *     token_writes?: array<string, string>
  * }
  */
 final class DeploymentConfigSnapshot
@@ -53,6 +57,8 @@ final class DeploymentConfigSnapshot
      */
     public static function forProject(Project $project, iterable $variables): array
     {
+        $tokenWrites = TokenVariableWrites::of($variables);
+
         return [
             'version' => self::VERSION,
             'settings' => self::settings($project),
@@ -73,6 +79,7 @@ final class DeploymentConfigSnapshot
                     ? self::resource($project->loadMissing('valkeys')->valkeys->first(), $project->valkey_fingerprint)
                     : null,
             ],
+            ...($tokenWrites === [] ? [] : ['token_writes' => $tokenWrites]),
         ];
     }
 

@@ -10,6 +10,7 @@ use App\Exceptions\Deployment\LogSearchTooBroadException;
 use App\Models\DeploymentLog;
 use App\Models\Project;
 use App\Models\ProjectProcess;
+use App\Rules\KeysetCursor;
 use App\Services\Deployment\RuntimeLogBudget;
 use App\Services\Deployment\RuntimeLogPolicy;
 use Illuminate\Contracts\Pagination\CursorPaginator;
@@ -70,7 +71,7 @@ final class SearchRuntimeLogsAction
 
             if (in_array($exception->getCode(), self::INVALID_DATETIME_SQLSTATES, true)) {
                 throw ValidationException::withMessages([
-                    'cursor' => [RuntimeLogPolicy::INVALID_CURSOR_MESSAGE],
+                    'cursor' => [KeysetCursor::INVALID_MESSAGE],
                 ]);
             }
 

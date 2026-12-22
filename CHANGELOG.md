@@ -14,6 +14,15 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 - `POST /api/v1/app/projects/{project}/deployments` checks `Idempotency-Key` like rollback already did: trimmed, and `422` when it is empty or longer than 191 characters. Before, an empty key was ignored and one over 255 characters answered `500`.
 - The database, bucket, Valkey, and workspace policies bind a request made with a token to the token's workspace and never give it the admin bypass; the class and assignment policies refuse every token request. No token route reaches them yet.
+- Cursors of deployment logs and events (member and admin), schedule runs, and a run's output are checked by one rule (`KeysetCursor`, also used by runtime log search): a cursor the endpoint did not hand out answers `422` on `cursor`. Before, one that could not be decoded returned the first page again, and one of another shape answered `500`.
+- A `page` of the deployment list whose row offset overflows, and an `Idempotency-Key` or a runtime log search term that is not UTF-8, answer `422`. All of them answered `500`.
+
+### Security
+
+- **Hardening of the token API after an independent review.** Not released yet, and the flag is off everywhere.
+  - A token cannot create, change, or delete variables that decide what a build or a container runs or loads (`TokenReservedVariable`: `RAILPACK_*`, `LD_*`, `NODE_OPTIONS`, `PYTHONPATH`, and similar): `422 TOKEN_VARIABLE_RESERVED` with `key` and `errors.key`. The Console is unchanged. `docs/TOKEN_API.md` and `docs/AUTHENTICATION.md` now say plainly that a token with `variables:write` and `deploy` must be guarded like the project's secrets.
+  - What a token sees no longer depends on whether a value it wrote equals the deployed one: `redeploy_required` and `pending_changes` count every token write since the active deployment, the project's `updated_at` always moves, and a deployment after a token wrote a build-time variable builds instead of reusing the image. Migration `2026_12_22_000001` adds `environment_variables.token_write_id` (nullable). The Console keeps comparing values.
+  - `GET /api/token/v1/projects` answers `422` instead of `500` for a `slug` that is not UTF-8 or a `page` whose row offset overflows.
 
 ## [0.15.2] - 2026-12-22
 

@@ -16,6 +16,7 @@ use App\Http\Resources\Api\V1\Project\EnvironmentVariableValueResource;
 use App\Models\EnvironmentVariable;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\Project\TokenVariableWrites;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
@@ -41,19 +42,20 @@ class EnvironmentVariableController extends Controller
     /**
      * Add a variable to the project.
      *
-     * Secret unless `is_secret` is false. 422 on `key` when the project already has it.
+     * Secret unless `is_secret` is false. 422 on `key` when the project already has it. A personal access token gets
+     * 422 `TOKEN_VARIABLE_RESERVED` for a name that decides what the build or the container runs.
      */
     public function store(
         Project $project,
         EnvironmentVariableRequest $request,
         CreateEnvironmentVariableAction $action
     ): JsonResponse {
-        $environmentVariable = $action->handle(
-            $request->toData()
-        );
+        /** @var User $user */
+        $user = $request->user();
+        $environmentVariable = $action->handle($user, $request->toData());
 
         return (new EnvironmentVariableResource($environmentVariable))
-            ->withRedeployRequired((bool) $project->refresh()->requiresRedeploy())
+            ->withRedeployRequired(self::redeployRequired($user, $project->refresh()))
             ->response()
             ->setStatusCode(201);
     }
@@ -61,7 +63,8 @@ class EnvironmentVariableController extends Controller
     /**
      * Update a value or its secret flag. The running deployment keeps the old
      * value until the next deployment: see `redeploy_required`. A personal access token that sets `is_secret` to
-     * false on a secret must send a new `value` with it, else 422 on `is_secret`.
+     * false on a secret must send a new `value` with it, else 422 on `is_secret`, and gets 422
+     * `TOKEN_VARIABLE_RESERVED` for a name that decides what the build or the container runs.
      *
      * @scramble-return EnvironmentVariableResource
      */
@@ -71,14 +74,19 @@ class EnvironmentVariableController extends Controller
         UpdateEnvironmentVariableRequest $request,
         UpdateEnvironmentVariableAction $action,
     ): EnvironmentVariableResource {
-        $updated = $action->handle($request->user(), $environmentVariable, $request->newValue(), $request->newIsSecret());
+        /** @var User $user */
+        $user = $request->user();
+        $updated = $action->handle($user, $environmentVariable, $request->newValue(), $request->newIsSecret());
 
         return (new EnvironmentVariableResource($updated))
-            ->withRedeployRequired($project->refresh()->requiresRedeploy());
+            ->withRedeployRequired(self::redeployRequired($user, $project->refresh()));
     }
 
     /**
      * Delete a variable of the project.
+     *
+     * A personal access token gets 422 `TOKEN_VARIABLE_RESERVED` for a name that decides what the build or the
+     * container runs.
      */
     public function destroy(
         Project $project,
@@ -87,7 +95,9 @@ class EnvironmentVariableController extends Controller
     ): Response {
         $this->authorize('update', $project);
 
-        $action->handle($environmentVariable);
+        /** @var User $user */
+        $user = request()->user();
+        $action->handle($user, $environmentVariable);
 
         return response()->noContent();
     }
@@ -104,5 +114,11 @@ class EnvironmentVariableController extends Controller
 
         return (new EnvironmentVariableValueResource($action->handle($project, $environmentVariable, $user)))
             ->response();
+    }
+
+    /** A token never learns whether a value it wrote equals the deployed one. */
+    private static function redeployRequired(User $user, Project $project): bool
+    {
+        return $user->actsThroughAccessToken() ? TokenVariableWrites::requiresRedeploy($project) : $project->requiresRedeploy();
     }
 }

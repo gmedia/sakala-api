@@ -107,7 +107,7 @@ pemiliknya, dan penurunan peran langsung berlaku.
 | `logs:read` | Log build dan pencarian log runtime | `viewer` |
 | `deploy` | Deploy, rollback, batal | `member` |
 | `variables:read` | Daftar variabel: nama, `is_secret`, nilai non-secret | `viewer` |
-| `variables:write` | Menambah, mengubah, menghapus variabel; secret bisa ditulis, tidak pernah dibaca | `member` |
+| `variables:write` | Menambah, mengubah, menghapus variabel; API tidak pernah mengirim nilai secret kembali, tetapi lihat [Token yang bisa menulis variabel](#token-yang-bisa-menulis-variabel) | `member` |
 
 - Token tanpa scope route itu dijawab `403 TOKEN_SCOPE_MISSING` dengan
   `required_scopes`.
@@ -118,9 +118,27 @@ pemiliknya, dan penurunan peran langsung berlaku.
   project yang bukan milik akun itu di Console. Project yang dipindah ke
   workspace lain langsung tidak terjangkau.
 
+### Token yang bisa menulis variabel
+
+API tidak pernah mengirim nilai secret ke token. Itu bukan berarti pemegang
+token tidak bisa sampai ke secret: siapa pun yang memegang `variables:write`
+bersama `deploy` bisa memengaruhi apa yang dilakukan aplikasi yang berjalan
+dengan secret-nya, misalnya dengan mengganti alamat layanan yang dihubungi
+aplikasi lalu men-deploy. `variables:write` saja sudah cukup untuk menyiapkan
+perubahan yang berlaku pada deploy berikutnya, siapa pun yang men-deploy.
+
+Jaga token seperti itu sama ketatnya dengan secret project itu sendiri: simpan di
+secret store CI, beri masa berlaku pendek, dan cabut begitu dicurigai bocor. Bila
+bocor, ganti juga secret project-nya. Untuk CI yang hanya men-deploy, pakai token
+tanpa `variables:write`.
+
+Sebagai pembatas tambahan, token tidak bisa menulis nama variabel yang menentukan
+apa yang dijalankan (lihat [Variabel](#variabel)). Daftar nama tidak mungkin
+lengkap, jadi pembatas itu tidak menggantikan penjagaan di atas.
+
 ### Yang tidak ada di jalur ini
 
-Membaca nilai secret, membuat, mengubah, atau menghapus project, workspace dan
+Membaca nilai secret lewat API, membuat, mengubah, atau menghapus project, workspace dan
 anggotanya, database, bucket, Valkey, akun, notifikasi, admin, provisioning
 agent, dan pengelolaan token. Semua itu tetap hanya lewat Console. Token yang
 dikirim ke route Console (`/api/v1/...`) dijawab `401`.
@@ -168,7 +186,7 @@ Yang perlu dilakukan klien per status:
 | `403` | tidak ada | Peran pemilik tidak mengizinkan, atau project di luar workspace token. | Tampilkan `message`. Jangan diulang. |
 | `404` | tidak ada | Data tidak ada atau tidak terjangkau lewat route itu (misalnya deployment milik project lain), route tidak ada, atau fiturnya mati (lihat [Ketersediaan](#ketersediaan)). | Tampilkan "tidak ditemukan". |
 | `409` | ada atau tidak | Keadaan tidak memungkinkan, misalnya `DEPLOYMENT_ALREADY_FINISHED`, `DEPLOYMENT_NOT_ROLLBACK_TARGET`, `PROJECT_SUSPENDED`. Tanpa `code`: `Idempotency-Key` dipakai untuk request lain. | Tampilkan `message`. |
-| `422` | ada | Aturan bisnis, misalnya `BUILD_RATE_LIMIT_EXCEEDED`, `ACTIVE_DEPLOYMENT_LIMIT_EXCEEDED`, `LOG_SEARCH_TOO_BROAD`. | Tampilkan `message`; beberapa membawa angka untuk ditampilkan. |
+| `422` | ada | Aturan bisnis, misalnya `BUILD_RATE_LIMIT_EXCEEDED`, `ACTIVE_DEPLOYMENT_LIMIT_EXCEEDED`, `LOG_SEARCH_TOO_BROAD`, `TOKEN_VARIABLE_RESERVED` (juga membawa `errors`). | Tampilkan `message`; beberapa membawa angka untuk ditampilkan. |
 | `422` | tidak ada | Validasi; `errors` berisi pesan per field. | Tampilkan pesan per field. |
 | `429` | tidak ada | Rate limit. | Tunggu `Retry-After` detik, lalu ulangi. |
 | `503` | `GITHUB_UNAVAILABLE`, `GITHUB_RATE_LIMITED` | GitHub bermasalah atau membatasi saat deploy membaca branch atau commit. `GITHUB_RATE_LIMITED` membawa `retry_after` dan header `Retry-After`. | Ulangi nanti dengan `Idempotency-Key` yang sama. |
@@ -242,7 +260,7 @@ Ada tiga bentuk, bergantung endpoint.
 
 **Halaman bernomor**: `GET /projects` (`per_page` 1 sampai 50, default 20) dan
 `GET /projects/{project}/deployments` (`per_page` 1 sampai 6, default 6). Kirim
-`page` (mulai 1). Halaman terakhir adalah `meta.last_page`; `links.next` bernilai
+`page` (mulai 1; nomor yang tidak masuk akal besarnya dijawab `422`). Halaman terakhir adalah `meta.last_page`; `links.next` bernilai
 `null` di halaman terakhir. URL di `links` dan `meta` absolut, dibentuk dari URL
 yang diterima server, yang di balik proxy bisa berbeda dari yang dipakai klien;
 klien sebaiknya menyusun URL sendiri dari `page`.
@@ -281,7 +299,8 @@ bukan `404`.
 log build (`per_page` 1 sampai 200, default 6, `order` `asc` atau `desc`). Kirim
 `meta.next_cursor` sebagai `cursor` dengan parameter lain yang sama, termasuk
 `order`. `meta.next_cursor` bernilai `null` di halaman terakhir. Cursor itu
-string opaque: jangan diurai atau dibuat sendiri.
+string opaque: jangan diurai atau dibuat sendiri. Cursor yang tidak dibuat endpoint
+itu dijawab `422` pada `cursor`; mulai lagi dari halaman pertama.
 
 <!-- contract: GET /projects/{project}/deployments/{deployment}/logs 200 -->
 ```json
@@ -363,8 +382,8 @@ sekitar 60 dari 120 request per menit.
 `POST /projects/{project}/deployments` dan `POST .../deployments/{deployment}/rollback`
 menerima header `Idempotency-Key` opsional.
 
-- Nilainya string tidak kosong setelah spasi di ujung dibuang, paling panjang 191
-  karakter; selain itu `422` pada `Idempotency-Key`. Pakai UUID baru per perintah
+- Nilainya string UTF-8 tidak kosong setelah spasi di ujung dibuang, paling panjang
+  191 karakter; selain itu `422` pada `Idempotency-Key`. Pakai UUID baru per perintah
   pengguna.
 - Key berlaku per project dan per akun pemilik token, bukan per token: key yang
   sama dari Console akun yang sama dianggap request yang sama.
@@ -412,9 +431,9 @@ lengkap parameter, body, dan response ada di [Tipe](#tipe).
 | `POST /projects/{project}/deployments/{deployment}/rollback` | `deploy` | Kembali ke deployment itu. `201`. `Idempotency-Key`. Butuh persetujuan dokumen terbaru. |
 | `POST /projects/{project}/deployments/{deployment}/cancel` | `deploy` | `200` atau `202`. Tetap bisa walaupun dokumen terbaru belum disetujui, seperti di Console. |
 | `GET /projects/{project}/environment-variables` | `variables:read` | Semua variabel sekaligus, terbaru dulu. Variabel secret tidak punya key `value`. |
-| `POST /projects/{project}/environment-variables` | `variables:write` | `201`. Secret kecuali `is_secret` `false`. |
-| `PATCH /projects/{project}/environment-variables/{environmentVariable}` | `variables:write` | `value` dan `is_secret`, keduanya opsional. |
-| `DELETE /projects/{project}/environment-variables/{environmentVariable}` | `variables:write` | `204`. |
+| `POST /projects/{project}/environment-variables` | `variables:write` | `201`. Secret kecuali `is_secret` `false`. `422 TOKEN_VARIABLE_RESERVED` untuk nama yang tertutup bagi token. |
+| `PATCH /projects/{project}/environment-variables/{environmentVariable}` | `variables:write` | `value` dan `is_secret`, keduanya opsional. `422 TOKEN_VARIABLE_RESERVED` seperti `POST`. |
+| `DELETE /projects/{project}/environment-variables/{environmentVariable}` | `variables:write` | `204`. `422 TOKEN_VARIABLE_RESERVED` seperti `POST`. |
 
 ### Deploy
 
@@ -439,9 +458,38 @@ auto-deploy bila menyala. Lihat
 
 Nilai variabel secret tidak pernah dikirim lewat jalur ini, juga untuk pemilik
 project: key `value` tidak ada di object-nya. Variabel non-secret membawa
-`value`. `POST` dan `PATCH` membawa `redeploy_required`: `true` bila deployment
-yang berjalan masih memakai nilai lama dan perlu deploy ulang. Nama variabel
-cocok dengan `^[A-Z_][A-Z0-9_]*$`, paling panjang 128.
+`value`. Nama variabel cocok dengan `^[A-Z_][A-Z0-9_]*$`, paling panjang 128.
+
+`POST` dan `PATCH` membawa `redeploy_required`: `true` bila ada yang ditulis atau
+berubah sejak deployment yang berjalan dibuat, jadi perlu deploy ulang. Untuk
+token, setiap `value` yang ditulis lewat token dihitung sebagai perubahan, juga
+bila nilainya sama dengan yang sedang berjalan. Kalau tidak, jawaban `false` akan
+membenarkan tebakan atas nilai secret. Aturan yang sama berlaku untuk
+`redeploy_required` dan `pending_changes.variables.changed` di
+`GET /projects/{project}`, dan untuk build: deployment setelah token menulis
+variabel yang dibaca saat build selalu mem-build, tidak memakai ulang image.
+Akibatnya, CI yang menulis ulang variabel yang sama di setiap deploy selalu
+melihat `redeploy_required` `true`; tulis variabel hanya bila memang berubah.
+
+Token tidak bisa menambah, mengubah, atau menghapus variabel yang menentukan apa
+yang dijalankan atau dimuat build dan container, misalnya
+`RAILPACK_*`, `LD_*`, `ENV`, `BASH_ENV`, `PATH`, `NODE_OPTIONS`, `NPM_CONFIG_*`,
+`PYTHONPATH`, `RUBYOPT`, `JAVA_TOOL_OPTIONS`, dan `PHP_INI_SCAN_DIR`. Jawabannya
+`422 TOKEN_VARIABLE_RESERVED`: bentuknya error validasi biasa (`errors.key`) ditambah
+`code` dan nama itu di `key`. Variabelnya tetap bisa diatur di Console. Daftar lengkapnya `TokenReservedVariable::PATTERNS` di kode API
+dan bisa bertambah, jadi klien tidak menyalinnya: cukup tampilkan `message`.
+
+<!-- contract: POST /projects/{project}/environment-variables 422 -->
+```json
+{
+  "message": "Variabel RAILPACK_START_CMD menentukan apa yang dijalankan aplikasi, jadi tidak bisa diubah lewat token. Ubah di Console.",
+  "code": "TOKEN_VARIABLE_RESERVED",
+  "key": "RAILPACK_START_CMD",
+  "errors": {
+    "key": ["Variabel RAILPACK_START_CMD menentukan apa yang dijalankan aplikasi, jadi tidak bisa diubah lewat token. Ubah di Console."]
+  }
+}
+```
 
 `PATCH` yang mengubah `is_secret` dari `true` ke `false` wajib membawa `value`
 baru di request yang sama; tanpa itu `422` pada `is_secret`, supaya token tidak
@@ -710,12 +758,12 @@ Body JSON: `EnvironmentVariableRequest`.
 | 401 | object {`message`: string, `code`: string (`TOKEN_INVALID`)} | `TOKEN_INVALID` |
 | 403 | object {`message`: string, `code`?: string (`TOKEN_SCOPE_MISSING`), `required_scopes`?: array of string (`projects:read`, `logs:read`, `deploy`, `variables:read`, `variables:write`)} | `TOKEN_SCOPE_MISSING` |
 | 404 | object {`message`: string} | - |
-| 422 | object {`message`: string, `errors`: object} | - |
+| 422 | object {`message`: string, `errors`: object, `code`?: string (`TOKEN_VARIABLE_RESERVED`), `key`?: string} | `TOKEN_VARIABLE_RESERVED` |
 | 429 | object {`message`: string} | - |
 
 ##### `PATCH /projects/{project}/environment-variables/{environmentVariable}`
 
-Update a value or its secret flag. The running deployment keeps the old value until the next deployment: see `redeploy_required`. A personal access token that sets `is_secret` to false on a secret must send a new `value` with it, else 422 on `is_secret`. Scope: `variables:write`.
+Update a value or its secret flag. The running deployment keeps the old value until the next deployment: see `redeploy_required`. A personal access token that sets `is_secret` to false on a secret must send a new `value` with it, else 422 on `is_secret`, and gets 422 `TOKEN_VARIABLE_RESERVED` for a name that decides what the build or the container runs. Scope: `variables:write`.
 
 | Parameter | Di | Tipe | Wajib | Arti |
 | --- | --- | --- | --- | --- |
@@ -730,7 +778,7 @@ Body JSON: `UpdateEnvironmentVariableRequest`.
 | 401 | object {`message`: string, `code`: string (`TOKEN_INVALID`)} | `TOKEN_INVALID` |
 | 403 | object {`message`: string, `code`?: string (`TOKEN_SCOPE_MISSING`), `required_scopes`?: array of string (`projects:read`, `logs:read`, `deploy`, `variables:read`, `variables:write`)} | `TOKEN_SCOPE_MISSING` |
 | 404 | object {`message`: string} | - |
-| 422 | object {`message`: string, `errors`: object} | - |
+| 422 | object {`message`: string, `errors`: object, `code`?: string (`TOKEN_VARIABLE_RESERVED`), `key`?: string} | `TOKEN_VARIABLE_RESERVED` |
 | 429 | object {`message`: string} | - |
 
 ##### `DELETE /projects/{project}/environment-variables/{environmentVariable}`
@@ -748,6 +796,7 @@ Delete a variable of the project. Scope: `variables:write`.
 | 401 | object {`message`: string, `code`: string (`TOKEN_INVALID`)} | `TOKEN_INVALID` |
 | 403 | object {`message`: string, `code`?: string (`TOKEN_SCOPE_MISSING`), `required_scopes`?: array of string (`projects:read`, `logs:read`, `deploy`, `variables:read`, `variables:write`)} | `TOKEN_SCOPE_MISSING` |
 | 404 | object {`message`: string} | - |
+| 422 | object {`message`: string, `errors`: object, `code`: string (`TOKEN_VARIABLE_RESERVED`), `key`: string} | `TOKEN_VARIABLE_RESERVED` |
 | 429 | object {`message`: string} | - |
 
 ##### `GET /projects/{project}/runtime-logs`
@@ -1056,8 +1105,8 @@ Revoke the token the request is made with. Scope: tidak ada.
 | `restart` | object | ya | ya | Non-null while a restart a member asked for is queued or running on the node; null once it succeeded, failed, or expired. `requested_at` is when it was asked for. |
 | `restart.requested_at` | string | tidak | ya |  |
 | `restart.status` | `ProjectRestartState` | tidak | ya |  |
-| `redeploy_required` | boolean | tidak | ya | True while the serving deployment was created with another deploy-relevant configuration: branch, port, build configuration, replicas, environment variables, or the attached database or bucket (attaching, detaching, and a rotated password or key). Changing a value back makes it false again. |
-| `pending_changes` | object | ya | ya | What a redeploy would apply, by name and kind, never a value: the project's variables added, changed, and removed, the settings that differ, worker processes (empty lists while workers are off), and attached resources (`attached`, `detached`, `replaced`, or `updated` for a rotated password or key). Compared with the active deployment `deployment_sequence`. Null while `redeploy_required` is false, when that deployment was created before Sakala recorded what it ran with, and when no list would hold anything (a feature flag turned off since): show the plain notice then. A change set back to its old value is not listed. See docs/API_CONVENTIONS.md#perubahan-yang-menunggu-deploy. |
+| `redeploy_required` | boolean | tidak | ya | True while the serving deployment was created with another deploy-relevant configuration: branch, port, build configuration, replicas, environment variables, or the attached database or bucket (attaching, detaching, and a rotated password or key). Changing a value back makes it false again, except that a personal access token always sees true once a token wrote a variable since, whatever the value. |
+| `pending_changes` | object | ya | ya | What a redeploy would apply, by name and kind, never a value: the project's variables added, changed, and removed, the settings that differ, worker processes (empty lists while workers are off), and attached resources (`attached`, `detached`, `replaced`, or `updated` for a rotated password or key). Compared with the active deployment `deployment_sequence`. Null while `redeploy_required` is false, when that deployment was created before Sakala recorded what it ran with, and when no list would hold anything (a feature flag turned off since): show the plain notice then. A change set back to its old value is not listed, except that a personal access token always sees a variable a token wrote since in `changed`. See docs/API_CONVENTIONS.md#perubahan-yang-menunggu-deploy. |
 | `pending_changes.deployment_id` | string | tidak | ya |  |
 | `pending_changes.deployment_sequence` | integer | tidak | ya |  |
 | `pending_changes.variables` | object | tidak | ya |  |

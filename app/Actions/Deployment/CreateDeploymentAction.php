@@ -381,6 +381,7 @@ final class CreateDeploymentAction
                     buildFingerprint: $buildFingerprint,
                     forceBuild: $data->forceBuild,
                     rollbackTarget: $data->rollbackTarget,
+                    variables: $recorded === null ? $variables : null,
                 );
 
                 // Only a build counts against the build rate: a deployment

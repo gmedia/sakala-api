@@ -10,12 +10,14 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
 
 /**
  * @property int $id
+ * @property string|null $token_write_id The last write of the value by a personal access token (TokenVariableWrites); null until one wrote it.
  */
 #[Fillable(['project_id', 'key', 'encrypted_value', 'is_secret'])]
-#[Hidden(['encrypted_value'])]
+#[Hidden(['encrypted_value', 'token_write_id'])]
 class EnvironmentVariable extends Model
 {
     /** @use HasFactory<EnvironmentVariableFactory> */
@@ -31,6 +33,12 @@ class EnvironmentVariable extends Model
     public static function isValidKey(mixed $key): bool
     {
         return is_string($key) && strlen($key) <= self::MAX_KEY_LENGTH && preg_match(self::KEY_PATTERN, $key) === 1;
+    }
+
+    /** Marks the value as written by a personal access token now, without saving (TokenVariableWrites). */
+    public function markWrittenByToken(): void
+    {
+        $this->token_write_id = (string) Str::uuid();
     }
 
     /** @return BelongsTo<Project, $this> */
