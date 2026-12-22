@@ -33,7 +33,7 @@ final class CreateEnvironmentVariableAction
             ]);
 
             if ($actor->actsThroughAccessToken()) {
-                $variable->markWrittenByToken();
+                $variable->renewTokenWriteId();
             }
 
             $variable->save();

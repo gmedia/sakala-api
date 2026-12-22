@@ -14,7 +14,7 @@ use Illuminate\Support\Str;
 
 /**
  * @property int $id
- * @property string|null $token_write_id The last write of the value by a personal access token (TokenVariableWrites); null until one wrote it.
+ * @property string|null $token_write_id Renewed by every write of the value once a personal access token wrote it (TokenVariableWrites); null until then.
  */
 #[Fillable(['project_id', 'key', 'encrypted_value', 'is_secret'])]
 #[Hidden(['encrypted_value', 'token_write_id'])]
@@ -35,8 +35,8 @@ class EnvironmentVariable extends Model
         return is_string($key) && strlen($key) <= self::MAX_KEY_LENGTH && preg_match(self::KEY_PATTERN, $key) === 1;
     }
 
-    /** Marks the value as written by a personal access token now, without saving (TokenVariableWrites). */
-    public function markWrittenByToken(): void
+    /** Records a write that a personal access token must see without a value comparison, without saving (TokenVariableWrites). */
+    public function renewTokenWriteId(): void
     {
         $this->token_write_id = (string) Str::uuid();
     }

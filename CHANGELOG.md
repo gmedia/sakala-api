@@ -15,7 +15,7 @@ All notable changes to Sakala API will be documented in this file. The format fo
 - `POST /api/v1/app/projects/{project}/deployments` checks `Idempotency-Key` like rollback already did: trimmed, and `422` when it is empty or longer than 191 characters. Before, an empty key was ignored and one over 255 characters answered `500`.
 - The database, bucket, Valkey, and workspace policies bind a request made with a token to the token's workspace and never give it the admin bypass; the class and assignment policies refuse every token request. No token route reaches them yet.
 - Cursors of deployment logs and events (member and admin), schedule runs, and a run's output are checked by one rule (`KeysetCursor`, also used by runtime log search): a cursor the endpoint did not hand out answers `422` on `cursor`. Before, one that could not be decoded returned the first page again, and one of another shape answered `500`.
-- A `page` of the deployment list whose row offset overflows, and an `Idempotency-Key` or a runtime log search term that is not UTF-8, answer `422`. All of them answered `500`.
+- A `page` of the deployment list whose row offset overflows, and an `Idempotency-Key`, a variable value, or a runtime log search term that is not UTF-8, answer `422`. All of them answered `500`.
 
 ### Security
 

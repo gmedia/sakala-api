@@ -44,8 +44,10 @@ final class UpdateEnvironmentVariableAction
             $writtenByToken = $value !== null && $actor->actsThroughAccessToken();
             $valueChanged = $writtenByToken || ($value !== null && $value !== $variable->encrypted_value);
 
-            if ($writtenByToken) {
-                $variable->markWrittenByToken();
+            // A Console write over a token's value renews the ID too: a token
+            // would otherwise learn whether it equals what the token wrote.
+            if ($writtenByToken || ($value !== null && $variable->token_write_id !== null)) {
+                $variable->renewTokenWriteId();
             }
 
             $variable->update(array_filter([

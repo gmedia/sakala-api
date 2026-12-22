@@ -15,17 +15,20 @@ use App\Models\Project;
  * whether anything still differs. Every value a token writes therefore gets a
  * new `token_write_id`, also when it equals the stored one, a deployment
  * records the IDs in its DeploymentConfigSnapshot, and a differing ID counts
- * as a change whatever the values are.
+ * as a change whatever the values are. Once a variable has an ID, a Console
+ * write renews it as well, and a variable that lost its ID (deleted and added
+ * again in the Console) differs too: comparing those values would tell a
+ * token whether the new secret is the one it wrote.
  *
- * Only token writes get an ID: a value nobody wrote through a token says
- * nothing about a guess, so there the value comparison stays, and a Console
- * session sees exactly what it did before.
+ * A variable no token ever wrote has no ID and is compared by value, which
+ * says nothing about a guess. A Console session always compares values, as
+ * before.
  */
 final class TokenVariableWrites
 {
     /**
-     * The write ID of each variable whose value a token wrote last or
-     * earlier, by key and sorted; a variable no token wrote is left out.
+     * The write ID of each variable a token wrote, by key and sorted; one no
+     * token wrote is left out.
      *
      * @param  iterable<EnvironmentVariable>  $variables
      * @return array<string, string>
@@ -46,20 +49,51 @@ final class TokenVariableWrites
     }
 
     /**
-     * Keys a token wrote since `$deployment` was created. A deployment
-     * without a readable snapshot recorded none, so every token write counts.
+     * Keys whose write ID differs from the one `$deployment` was created with.
+     * A deployment without a readable snapshot recorded none, so every token
+     * write counts.
      *
      * @param  iterable<EnvironmentVariable>  $variables  the project's variables now
      * @return list<string>
      */
     public static function since(Deployment $deployment, iterable $variables): array
     {
-        $deployed = DeploymentConfigSnapshot::read($deployment->config_snapshot)['token_writes'] ?? [];
-
-        return array_map(strval(...), array_keys(array_diff_assoc(self::of($variables), $deployed)));
+        return self::differing(DeploymentConfigSnapshot::read($deployment->config_snapshot)['token_writes'] ?? [], $variables);
     }
 
-    /** Project::requiresRedeploy() as a token may see it: also true once a token wrote a variable since. */
+    /**
+     * The write IDs behind `$deployment`'s `build_fingerprint`: its own, or
+     * for one that ran with recorded settings (a rollback) those of the
+     * deployment the fingerprint came from.
+     *
+     * @return array<string, string>
+     */
+    public static function ofBuild(Deployment $deployment): array
+    {
+        $snapshot = DeploymentConfigSnapshot::read($deployment->config_snapshot);
+
+        return $snapshot['build_token_writes'] ?? $snapshot['token_writes'] ?? [];
+    }
+
+    /**
+     * @param  array<string, string>  $recorded
+     * @param  iterable<EnvironmentVariable>  $variables
+     * @return list<string>
+     */
+    private static function differing(array $recorded, iterable $variables): array
+    {
+        $keys = [];
+
+        foreach ($variables as $variable) {
+            if ($variable->token_write_id !== ($recorded[$variable->key] ?? null)) {
+                $keys[] = $variable->key;
+            }
+        }
+
+        return $keys;
+    }
+
+    /** Project::requiresRedeploy() as a token may see it: also true once a write ID differs. */
     public static function requiresRedeploy(Project $project): bool
     {
         if ($project->requiresRedeploy()) {
@@ -73,7 +107,8 @@ final class TokenVariableWrites
     }
 
     /**
-     * Whether a token wrote a build-time variable since `$deployment`, so its
+     * Whether a build-time variable has another write ID than the one
+     * `$deployment`'s build fingerprint was made with (ofBuild()), so its
      * image must not be reused: reusing it only when the values are equal
      * would show in `build.mode`, and in how long the deployment takes.
      *
@@ -81,7 +116,7 @@ final class TokenVariableWrites
      */
     public static function affectBuildSince(Deployment $deployment, Project $project, iterable $variables): bool
     {
-        $written = self::since($deployment, $variables);
+        $written = self::differing(self::ofBuild($deployment), $variables);
 
         return $written !== []
             && (VariableBuildPolicy::everyVariableIsBuildTime($project) || array_any($written, BuildTimeVariable::matches(...)));

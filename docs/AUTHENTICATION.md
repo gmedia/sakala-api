@@ -192,8 +192,8 @@ ada di [Token API](TOKEN_API.md); di sini aturan keamanannya.
   sebenarnya adalah siapa yang memegang token dengan `variables:write` dan `deploy`.
 - Jawaban ke token tidak membenarkan tebakan atas nilai secret
   (`TokenVariableWrites`). Setiap nilai yang ditulis lewat token mendapat
-  `environment_variables.token_write_id` baru, juga bila nilainya sama, dan
-  deployment mencatat ID itu di `config_snapshot.token_writes`. ID yang berbeda
+  `environment_variables.token_write_id` baru, juga bila nilainya sama; sejak itu
+  tulisan Console atas variabel itu juga menggantinya. Deployment mencatat ID itu di `config_snapshot.token_writes`. ID yang berbeda
   dihitung sebagai perubahan di `redeploy_required` dan `pending_changes` yang
   dilihat token, dan membuat deployment berikutnya mem-build bila variabelnya
   dibaca saat build (`PlanDeploymentBuildAction`), siapa pun yang men-deploy.

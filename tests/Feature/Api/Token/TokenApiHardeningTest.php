@@ -17,6 +17,7 @@ use App\Support\Project\VariableBuildPolicy;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
 
 /*
  * Hardening of the token API after its independent security review: which
@@ -110,6 +111,8 @@ dataset('reserved variable names', [
     'php' => ['PHP_INI_SCAN_DIR'],
     'frankenphp' => ['FRANKENPHP_CONFIG'],
     'dotnet' => ['DOTNET_STARTUP_HOOKS'],
+    'flask application' => ['FLASK_APP'],
+    'cgo flags' => ['CGO_LDFLAGS'],
 ]);
 
 test('a token cannot create, change, or delete a variable that decides what runs', function (string $key): void {
@@ -153,7 +156,7 @@ test('a token still writes ordinary names that only look similar', function (str
     $served = hardeningServed();
 
     tokenApiCall($this, $served['token'], 'POST', "/api/token/v1/projects/{$served['project']->id}/environment-variables", ['key' => $key, 'value' => 'x'])->assertCreated();
-})->with(['APP_ENV', 'NODE_ENV', 'PATH_PREFIX', 'GIT_SHA', 'NPM_TOKEN', 'PYTHONUNBUFFERED', 'DOTNET_ENVIRONMENT', 'MY_RAILPACK_NOTE', 'ENVIRONMENT']);
+})->with(['APP_ENV', 'NODE_ENV', 'PATH_PREFIX', 'GIT_SHA', 'NPM_TOKEN', 'PYTHONUNBUFFERED', 'DOTNET_ENVIRONMENT', 'FLASK_ENV', 'MIX_ENV', 'MY_RAILPACK_NOTE', 'ENVIRONMENT']);
 
 test('a viewer gets 403 for a reserved name, not the rule', function (): void {
     $served = hardeningServed();
@@ -291,6 +294,47 @@ test('whether the next deployment reuses the image does not confirm a guess of a
     'Console, build-time variable' => ['VITE_LICENSE', false, DeploymentBuildMode::Reused],
 ]);
 
+test('a rollback in between does not let the next deployment confirm a guess of a build-time secret', function (string $guess): void {
+    rollbackNode();
+    ['team' => $team, 'project' => $project] = rollbackProject(['VITE_LICENSE' => HARDENING_SECRET], ['root_directory' => null]);
+    $token = issueApiToken($team['owner'], $team['workspace'])->plainTextToken;
+    $first = rollbackSucceed(rollbackDeploy($project, $team['owner'], ROLLBACK_OLD_COMMIT));
+    $variable = EnvironmentVariable::query()->where('project_id', $project->id)->sole();
+
+    tokenApiCall($this, $token, 'PATCH', "/api/token/v1/projects/{$project->id}/environment-variables/{$variable->id}", ['value' => $guess])->assertOk();
+    $second = rollbackSucceed(rollbackDeploy($project, $team['owner'], ROLLBACK_OLD_COMMIT));
+
+    // Back to the first version, and back again to that rollback: both carry its build fingerprint.
+    foreach ([$first, $second, 'rollback'] as $target) {
+        $target = $target === 'rollback' ? $rollback : $target;
+        $id = tokenApiCall($this, $token, 'POST', "/api/token/v1/projects/{$project->id}/deployments/{$target->id}/rollback")->assertCreated()->json('data.id');
+        $done = rollbackSucceed(Deployment::query()->findOrFail($id));
+        $rollback = $target->is($first) ? $done : $rollback;
+    }
+
+    expect(rollbackDeploy($project, $team['owner'], ROLLBACK_OLD_COMMIT)->build_mode)->toBe(DeploymentBuildMode::Built);
+})->with(['wrong guess' => 'nope', 'right guess' => HARDENING_SECRET]);
+
+test('what the Console writes over a token\'s value is not compared with it either', function (string $secret, bool $recreate): void {
+    $served = hardeningServed();
+    tokenApiCall($this, $served['token'], 'PATCH', "/api/token/v1/projects/{$served['project']->id}/environment-variables/{$served['variable']->id}", ['value' => 'guess'])->assertOk();
+    hardeningServe($served['project'], 2);
+
+    $uri = "/api/v1/app/projects/{$served['project']->id}/environment-variables";
+    $this->actingAs($served['user'], 'web');
+
+    if ($recreate) {
+        $this->deleteJson("{$uri}/{$served['variable']->id}")->assertNoContent();
+        $this->postJson($uri, ['key' => 'DB_PASSWORD', 'value' => $secret])->assertCreated();
+    } else {
+        $this->patchJson("{$uri}/{$served['variable']->id}", ['value' => $secret])->assertOk();
+    }
+
+    $pending = hardeningPending($this, $served);
+    expect($pending['redeploy_required'])->toBeTrue()
+        ->and($pending['pending_changes']['variables']['changed'])->toBe(['DB_PASSWORD']);
+})->with(['another value' => 'real-secret', 'the guessed value' => 'guess'])->with(['changed' => false, 'deleted and added again' => true]);
+
 // ─── Malformed input ─────────────────────────────────────────────────────────
 
 test('a malformed cursor is a 422 on logs and events', function (string $path, string $cursor): void {
@@ -314,6 +358,20 @@ test('an Idempotency-Key that is not UTF-8 is a 422', function (): void {
     tokenApiCall($this, $served['token'], 'POST', "/api/token/v1/projects/{$served['project']->id}/deployments", ['branch' => 'main'], ['Idempotency-Key' => "key-\xff"])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('Idempotency-Key');
+});
+
+test('a variable value or branch that is not UTF-8 is a 422', function (): void {
+    $served = hardeningServed();
+    $base = "/api/token/v1/projects/{$served['project']->id}";
+    $send = function (string $method, string $uri, array $form) use ($served): TestResponse {
+        auth()->forgetGuards();
+
+        return $this->flushHeaders()->withToken($served['token'])->call($method, $uri, $form, server: $this->transformHeadersToServerVars(['Accept' => 'application/json']));
+    };
+
+    $send('POST', "{$base}/environment-variables", ['key' => 'LABEL', 'value' => "\xff", 'is_secret' => '0'])->assertUnprocessable()->assertJsonValidationErrors('value');
+    $send('PATCH', "{$base}/environment-variables/{$served['variable']->id}", ['value' => "\xff"])->assertUnprocessable()->assertJsonValidationErrors('value');
+    $send('POST', "{$base}/deployments", ['branch' => "\xff"])->assertUnprocessable()->assertJsonValidationErrors('branch');
 });
 
 test('a page beyond any list is a 422', function (string $path, int $perPage): void {

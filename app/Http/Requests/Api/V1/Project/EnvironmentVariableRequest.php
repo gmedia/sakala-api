@@ -42,7 +42,7 @@ final class EnvironmentVariableRequest extends FormRequest
                 'regex:'.EnvironmentVariable::KEY_PATTERN,
                 Rule::unique('environment_variables')->where(fn ($query) => $query->where('project_id', $project->id)),
             ],
-            'value' => ['required', 'string'],
+            'value' => ['required', 'string', 'encoding:UTF-8'],
             // Secret unless the client says otherwise, so a forgotten flag never
             // makes a value readable.
             'is_secret' => ['sometimes', 'boolean'],
