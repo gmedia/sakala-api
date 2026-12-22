@@ -21,8 +21,8 @@ final class RecoveryCodes
 
     private const int GROUP_LENGTH = 5;
 
-    /** A normalized code, without its hyphen. */
-    public const string PATTERN = '/^[0-9A-HJKMNP-TV-Z]{10}$/D';
+    /** A normalized code, the form generate() gives. */
+    public const string PATTERN = '/^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/D';
 
     /** @return list<string> */
     public function generate(): array
@@ -99,7 +99,9 @@ final class RecoveryCodes
     /** Typed by hand: case, spaces, and hyphens do not matter, and I, L, and O read as 1, 1, and 0. */
     public static function normalize(#[SensitiveParameter] string $code): string
     {
-        return strtr(Str::upper((string) preg_replace('/[\s-]+/', '', $code)), ['I' => '1', 'L' => '1', 'O' => '0']);
+        $characters = strtr(Str::upper((string) preg_replace('/[\s-]+/', '', $code)), ['I' => '1', 'L' => '1', 'O' => '0']);
+
+        return implode('-', str_split($characters, self::GROUP_LENGTH));
     }
 
     private function group(): string

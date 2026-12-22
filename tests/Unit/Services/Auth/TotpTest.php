@@ -57,6 +57,6 @@ test('recovery codes are ten distinct Crockford codes, and typing slips are forg
     expect($codes)->toHaveCount(10)
         ->and(array_unique($codes))->toHaveCount(10)
         ->and($codes)->each->toMatch('/^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/')
-        ->and(RecoveryCodes::normalize(' 7k2qm x9d4t '))->toBe('7K2QMX9D4T')
-        ->and(RecoveryCodes::normalize('oil01-abcde'))->toBe('01101ABCDE');
+        ->and(RecoveryCodes::normalize(' 7k2qm x9d4t '))->toBe('7K2QM-X9D4T')
+        ->and(RecoveryCodes::normalize('oil01-abcde'))->toBe('01101-ABCDE');
 });

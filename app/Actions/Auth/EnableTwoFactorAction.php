@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\UserTwoFactor;
 use App\Services\Auth\Totp;
 use App\Services\Auth\TwoFactorPolicy;
+use App\Support\Database\RowLock;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -30,7 +31,7 @@ final class EnableTwoFactorAction
         $expiresAt = CarbonImmutable::now()->addMinutes(TwoFactorPolicy::ENROLMENT_MINUTES);
 
         DB::transaction(function () use ($user, $secret, $expiresAt): void {
-            User::query()->lockForUpdate()->findOrFail($user->id);
+            User::query()->lock(RowLock::NO_KEY_UPDATE)->findOrFail($user->id);
 
             $twoFactor = UserTwoFactor::query()->findOrNew($user->id);
 

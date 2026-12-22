@@ -28,7 +28,7 @@ beforeEach(function (): void {
 test('two requests with one code at once: the second waits and is refused', function (TwoFactorMethod $method): void {
     $user = User::factory()->create();
     $secret = enrolInTwoFactor($user, ['7K2QM-X9D4T']);
-    $proof = new TwoFactorProofData($method, $method === TwoFactorMethod::Totp ? totpCode($secret) : '7K2QMX9D4T');
+    $proof = new TwoFactorProofData($method, $method === TwoFactorMethod::Totp ? totpCode($secret) : '7K2QM-X9D4T');
     $verifier = app(TwoFactorVerifier::class);
 
     $blocked = whileTransactionHoldsLocks(

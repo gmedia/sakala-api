@@ -14,6 +14,7 @@ use App\Notifications\Account\TwoFactorNotification;
 use App\Services\Auth\RecoveryCodes;
 use App\Services\Auth\SessionGeneration;
 use App\Services\Auth\Totp;
+use App\Support\Database\RowLock;
 use App\Support\TwoFactor\TwoFactorAudit;
 use Illuminate\Support\Facades\DB;
 use SensitiveParameter;
@@ -49,7 +50,7 @@ final class ConfirmTwoFactorAction
         $hashes = $this->recoveryCodes->hash($codes);
 
         DB::transaction(function () use ($user, $secret, $step, $hashes): void {
-            $locked = User::query()->lockForUpdate()->findOrFail($user->id);
+            $locked = User::query()->lock(RowLock::NO_KEY_UPDATE)->findOrFail($user->id);
             $twoFactor = $this->pendingEnrolment($locked);
 
             // Enrolment started again meanwhile: the code belongs to the old secret.

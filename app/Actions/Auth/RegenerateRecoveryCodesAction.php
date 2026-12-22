@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\UserTwoFactor;
 use App\Notifications\Account\TwoFactorNotification;
 use App\Services\Auth\RecoveryCodes;
+use App\Support\Database\RowLock;
 use App\Support\TwoFactor\TwoFactorAudit;
 use Illuminate\Support\Facades\DB;
 
@@ -35,7 +36,7 @@ final class RegenerateRecoveryCodesAction
         $hashes = $this->recoveryCodes->hash($codes);
 
         DB::transaction(function () use ($user, $hashes): void {
-            $locked = User::query()->lockForUpdate()->findOrFail($user->id);
+            $locked = User::query()->lock(RowLock::NO_KEY_UPDATE)->findOrFail($user->id);
             $twoFactor = UserTwoFactor::query()->whereNotNull('confirmed_at')->find($user->id)
                 ?? throw new TwoFactorNotEnabledException;
 

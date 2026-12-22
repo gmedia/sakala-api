@@ -13,6 +13,7 @@ use App\Notifications\Account\TwoFactorNotification;
 use App\Services\Auth\RecoveryCodes;
 use App\Services\Auth\SessionGeneration;
 use App\Support\ApiToken\ApiTokenAudit;
+use App\Support\Database\RowLock;
 use App\Support\TwoFactor\TwoFactorAudit;
 use Illuminate\Support\Facades\DB;
 
@@ -31,7 +32,7 @@ final class DisableTwoFactorAction
     public function handle(User $user): void
     {
         DB::transaction(function () use ($user): void {
-            $locked = User::query()->lockForUpdate()->findOrFail($user->id);
+            $locked = User::query()->lock(RowLock::NO_KEY_UPDATE)->findOrFail($user->id);
 
             if (UserTwoFactor::query()->whereNotNull('confirmed_at')->whereKey($user->id)->delete() === 0) {
                 throw new TwoFactorNotEnabledException;

@@ -12,6 +12,7 @@ use App\Exceptions\TwoFactor\TwoFactorNotEnabledException;
 use App\Models\User;
 use App\Models\UserTwoFactor;
 use App\Notifications\Account\TwoFactorNotification;
+use App\Support\Database\RowLock;
 use App\Support\TwoFactor\TwoFactorAudit;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +48,7 @@ final class TwoFactorVerifier
             : null;
 
         $verified = DB::transaction(function () use ($user, $proof, $recoveryCode): ?User {
-            $locked = User::query()->lockForUpdate()->findOrFail($user->id);
+            $locked = User::query()->lock(RowLock::NO_KEY_UPDATE)->findOrFail($user->id);
             $twoFactor = UserTwoFactor::query()->whereNotNull('confirmed_at')->find($user->id);
 
             if ($twoFactor === null) {
