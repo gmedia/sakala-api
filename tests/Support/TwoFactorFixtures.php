@@ -7,6 +7,7 @@ use App\Models\UserRecoveryCode;
 use App\Models\UserTwoFactor;
 use App\Services\Auth\RecoveryCodes;
 use App\Services\Auth\Totp;
+use Illuminate\Support\Facades\DB;
 use PragmaRX\Google2FA\Google2FA;
 use Tests\Support\ConsoleBrowser;
 use Tests\TestCase;
@@ -59,6 +60,23 @@ function wrongTotpCode(string $secret): string
     }
 
     throw new LogicException('Three codes cannot match four candidates.');
+}
+
+/**
+ * Runs `$change` once, right before the next database transaction opens: what
+ * another request commits after this one was authenticated and before it
+ * holds its lock.
+ */
+function beforeNextTransaction(Closure $change): void
+{
+    $done = false;
+
+    DB::connection()->beforeStartingTransaction(static function () use (&$done, $change): void {
+        if (! $done) {
+            $done = true;
+            $change();
+        }
+    });
 }
 
 function consoleBrowser(): ConsoleBrowser

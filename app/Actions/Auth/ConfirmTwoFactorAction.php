@@ -14,7 +14,6 @@ use App\Notifications\Account\TwoFactorNotification;
 use App\Services\Auth\RecoveryCodes;
 use App\Services\Auth\SessionGeneration;
 use App\Services\Auth\Totp;
-use App\Support\Database\RowLock;
 use App\Support\TwoFactor\TwoFactorAudit;
 use Illuminate\Support\Facades\DB;
 use SensitiveParameter;
@@ -49,8 +48,8 @@ final class ConfirmTwoFactorAction
         $codes = $this->recoveryCodes->generate();
         $hashes = $this->recoveryCodes->hash($codes);
 
-        DB::transaction(function () use ($user, $secret, $step, $hashes): void {
-            $locked = User::query()->lock(RowLock::NO_KEY_UPDATE)->findOrFail($user->id);
+        $locked = DB::transaction(function () use ($user, $secret, $step, $hashes): User {
+            $locked = SessionGeneration::lockAccount($user);
             $twoFactor = $this->pendingEnrolment($locked);
 
             // Enrolment started again meanwhile: the code belongs to the old secret.
@@ -69,9 +68,14 @@ final class ConfirmTwoFactorAction
             SessionGeneration::advance($locked);
             TwoFactorAudit::record($locked, TwoFactorAudit::ENABLED);
             $locked->notify(new TwoFactorNotification(TwoFactorNotice::Enabled));
+
+            return $locked;
         });
 
-        $user->refresh();
+        // The caller's session goes on as the account was under the lock. Not
+        // refresh(): that could pick up a password reset from after it, and
+        // carry the session past the reset.
+        $user->setRawAttributes($locked->getAttributes(), sync: true);
 
         return $codes;
     }

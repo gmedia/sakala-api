@@ -286,6 +286,19 @@ test('changing or resetting the password ends a pending login', function (): voi
     $browser->login($user->email, 'kata-sandi-baru-123')->assertStatus(202);
 });
 
+test('a password changed while the code is checked does not let the login finish', function (): void {
+    $user = User::factory()->create();
+    $secret = enrolInTwoFactor($user);
+    $browser = consoleBrowser();
+    $browser->login($user->email)->assertStatus(202);
+    beforeNextTransaction(static fn () => User::query()->find($user->id)->forceFill(['password' => 'kata-sandi-baru-123'])->save());
+
+    $browser->json('POST', CHALLENGE, ['code' => totpCode($secret)])
+        ->assertConflict()
+        ->assertJsonPath('code', 'TWO_FACTOR_CHALLENGE_EXPIRED');
+    $browser->json('GET', '/api/v1/auth/user')->assertUnauthorized();
+});
+
 test('turning two-factor authentication off ends a pending login instead of completing it', function (): void {
     $user = User::factory()->create();
     $secret = enrolInTwoFactor($user);
@@ -424,7 +437,7 @@ test('nothing outside ConsoleLogin and LoginAction signs anyone in', function ()
     $callers = [];
 
     foreach (File::allFiles([app_path(), base_path('routes')]) as $file) {
-        if (preg_match('/(->|Auth::)(login|loginUsingId|attemptWhen|onceUsingId)\(\s*[^)\s]|Auth::(attempt|once)\(|guard\([^)]*\)->attempt\(/', $file->getContents()) === 1) {
+        if (preg_match('/(->|::)(login|loginUsingId|attemptWhen|onceUsingId|setUser)\(\s*[^)\s]|(guard|Auth::guard\([^)]*\))->(attempt|once)\(|Auth::(attempt|once)\(/', $file->getContents()) === 1) {
             $callers[] = $file->getFilename();
         }
     }

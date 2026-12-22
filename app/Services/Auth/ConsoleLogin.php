@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Auth;
 /**
  * The only way into a Console session, whatever proved the first step: an
  * account with a second factor gets a pending login instead of a session.
- * A new login method must go through here (ConsoleLoginArchitectureTest).
+ * A new login method must go through here (the last test of TwoFactorLoginTest).
  */
 final class ConsoleLogin
 {

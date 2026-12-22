@@ -441,7 +441,7 @@ Selama menunggu, session hanya berisi ID akun, cara masuknya, batas waktu, dan s
 | --- | --- | --- |
 | `GET /api/v1/auth/two-factor-challenge` | Menunggu kode | Proses masuk yang sedang menunggu, bentuknya sama dengan jawaban `202` di atas. `409 TWO_FACTOR_CHALLENGE_EXPIRED` bila tidak ada. |
 | `POST /api/v1/auth/two-factor-challenge` | Menunggu kode | Body `code` (6 digit) atau `recovery_code`, salah satu saja. `200` dengan `UserResource`, sama dengan login biasa. |
-| `GET /api/v1/auth/two-factor` | Session | Status akun ini. Tidak pernah `404`. |
+| `GET /api/v1/auth/two-factor` | Session | Status akun ini. Tidak pernah `404`; `available` di sini adalah satu-satunya tempat flag-nya terbaca, supaya `auth/options` dan `pilot-limits` tidak berubah. |
 | `POST /api/v1/auth/two-factor` | Session, konfirmasi baru | Mulai mendaftar: `secret`, `otpauth_uri` untuk QR, dan `expires_at` (15 menit). Memanggilnya lagi mengganti secret yang belum dikonfirmasi. |
 | `POST /api/v1/auth/two-factor/confirm` | Session | Body `code` pertama dari aplikasi. Menyalakan verifikasi dua langkah dan mengembalikan `recovery_codes`, satu-satunya saat kode itu terlihat. |
 | `POST /api/v1/auth/two-factor/recovery-codes` | Session, konfirmasi baru | Mengganti semua kode cadangan; `recovery_codes` baru terlihat sekali. |
@@ -512,7 +512,7 @@ Berhasil: `200` dengan `{ "data": { "expires_at": "…" } }`. Hapus akun tetap m
 
 Reset kata sandi tidak mematikan verifikasi dua langkah dan tidak membuat session, jadi akses ke kotak surat saja tidak cukup untuk masuk. Proses masuk yang sedang menunggu kode batal begitu kata sandinya berubah.
 
-Session diakhiri lewat `users.session_generation` (`SessionGeneration`): setiap session membawa angka milik akunnya saat masuk, dan menaikkan angka itu mengakhiri semua session lain pada request berikutnya. Cara ini tidak bergantung pada `SESSION_DRIVER`, berlaku untuk akun tanpa kata sandi, dan juga menutup login tanpa kode yang selesai tepat bersamaan dengan pengaktifan, yang akan lolos bila session dihapus dari tabelnya. Diperiksa `AuthenticateConsoleSession` untuk API dan `EndSupersededSession` untuk route browser dan `broadcasting/auth`. Koneksi WebSocket yang sudah terbuka tidak diputus.
+Session diakhiri lewat `users.session_generation` (`SessionGeneration`): setiap session membawa angka milik akunnya saat masuk, dan menaikkan angka itu mengakhiri semua session lain pada request berikutnya. Cara ini tidak bergantung pada `SESSION_DRIVER`, berlaku untuk akun tanpa kata sandi, dan juga menutup login tanpa kode yang selesai tepat bersamaan dengan pengaktifan, yang akan lolos bila session dihapus dari tabelnya. Diperiksa `AuthenticateConsoleSession` untuk API dan `EndSupersededSession` untuk route browser dan `broadcasting/auth`. Request yang mengubah verifikasi dua langkah memeriksanya sekali lagi, bersama hash kata sandi, setelah memegang lock baris akun: request yang sudah berjalan saat kata sandi direset atau langkah keduanya berubah dijawab `401`. Koneksi WebSocket yang sudah terbuka tidak diputus.
 
 Token API tidak meminta kode di setiap request, karena dipakai CI dan CLI.
 

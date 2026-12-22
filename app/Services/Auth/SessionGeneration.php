@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Auth;
 
 use App\Models\User;
+use App\Support\Database\RowLock;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Session\Session;
 
 /**
@@ -31,6 +33,28 @@ final class SessionGeneration
     public static function isCurrent(Session $session, User $user): bool
     {
         return $session->get(self::SESSION_KEY, 0) === $user->session_generation;
+    }
+
+    /**
+     * Locks the account and refuses when its sessions ended since the request
+     * was authenticated. The middleware checked before this lock was waited
+     * for: a password reset, or a change of the second factor, that committed
+     * in between must stop the request that is already running too.
+     *
+     * @param  User  $authenticated  the instance the guard signed the request in with, not a re-read one
+     *
+     * @throws AuthenticationException
+     */
+    public static function lockAccount(User $authenticated): User
+    {
+        $locked = User::query()->lock(RowLock::NO_KEY_UPDATE)->findOrFail($authenticated->id);
+
+        if ($locked->session_generation !== $authenticated->session_generation
+            || $locked->getAuthPassword() !== $authenticated->getAuthPassword()) {
+            throw new AuthenticationException(guards: ['web']);
+        }
+
+        return $locked;
     }
 
     /** Call it in a transaction, on the row that transaction locked. */

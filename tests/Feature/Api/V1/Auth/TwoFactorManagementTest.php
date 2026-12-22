@@ -11,8 +11,10 @@ use App\Notifications\Account\TwoFactorNotification;
 use App\Services\Auth\RecentAuthentication;
 use App\Services\Auth\RecoveryCodes;
 use App\Services\Auth\SessionGeneration;
+use Illuminate\Cache\Events\KeyWritten;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Tests\Support\ConsoleBrowser;
@@ -151,6 +153,43 @@ test('a login that read the account before enrolment finished does not survive i
 
     $browser->json('GET', '/api/v1/auth/user')->assertUnauthorized();
 });
+
+test('a password reset during enrolment stops it, and ends the session that was enrolling', function (): void {
+    $user = User::factory()->create();
+    $browser = signedInBrowser($user);
+    $secret = $browser->json('POST', TWO_FACTOR)->json('data.secret');
+    beforeNextTransaction(static fn () => User::query()->find($user->id)->forceFill(['password' => 'kata-sandi-baru-123'])->save());
+
+    $browser->json('POST', TWO_FACTOR.'/confirm', ['code' => totpCode($secret)])->assertUnauthorized();
+
+    expect($user->hasTwoFactorEnabled())->toBeFalse();
+    $browser->json('GET', '/api/v1/auth/user')->assertUnauthorized();
+    consoleBrowser()->login($user->email, 'kata-sandi-baru-123')->assertOk();
+});
+
+test('a session from before enrolment cannot touch the factor that was just confirmed', function (string $method, string $uri): void {
+    $user = User::factory()->create();
+    $browser = signedInBrowser($user);
+    // The rate limiter counts the request after its session was accepted, and
+    // before the action looks at the factor.
+    $done = false;
+    Event::listen(KeyWritten::class, static function () use (&$done, $user): void {
+        if (! $done) {
+            $done = true;
+            enrolInTwoFactor($user, ['7K2QM-X9D4T']);
+            SessionGeneration::advance(User::query()->find($user->id));
+        }
+    });
+
+    $browser->json($method, $uri)->assertUnauthorized();
+
+    expect($user->hasTwoFactorEnabled())->toBeTrue()
+        ->and(app(RecoveryCodes::class)->match($user, '7K2QM-X9D4T'))->not->toBeNull();
+    consoleBrowser()->login($user->email)->assertStatus(202);
+})->with([
+    'disable' => ['DELETE', TWO_FACTOR],
+    'regenerate' => ['POST', TWO_FACTOR.'/recovery-codes'],
+]);
 
 test('a new secret replaces an unconfirmed one, and expires', function (): void {
     $user = User::factory()->create();

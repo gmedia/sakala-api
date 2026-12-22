@@ -8,9 +8,9 @@ use App\Data\Auth\TwoFactorEnrolmentData;
 use App\Exceptions\TwoFactor\TwoFactorAlreadyEnabledException;
 use App\Models\User;
 use App\Models\UserTwoFactor;
+use App\Services\Auth\SessionGeneration;
 use App\Services\Auth\Totp;
 use App\Services\Auth\TwoFactorPolicy;
-use App\Support\Database\RowLock;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -31,7 +31,7 @@ final class EnableTwoFactorAction
         $expiresAt = CarbonImmutable::now()->addMinutes(TwoFactorPolicy::ENROLMENT_MINUTES);
 
         DB::transaction(function () use ($user, $secret, $expiresAt): void {
-            User::query()->lock(RowLock::NO_KEY_UPDATE)->findOrFail($user->id);
+            SessionGeneration::lockAccount($user);
 
             $twoFactor = UserTwoFactor::query()->findOrNew($user->id);
 
