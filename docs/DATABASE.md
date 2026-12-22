@@ -262,6 +262,8 @@ Perkiraan volume untuk 100 container (replika) yang berjalan terus:
 | `project_metric_minutes` (24 jam) | 1.440 | 144.000 | sekitar 40 MB termasuk index |
 | `project_metric_hours` (30 hari) | 720 | 72.000 | sekitar 20 MB termasuk index |
 
+Satu replika worker, begitu sampelnya disimpan, menambah sebanyak satu replika web: 1.440 baris menit dan 24 baris jam per hari. Dengan retensi yang sama jumlahnya berhenti di 1.440 baris menit dan 720 baris jam, sekitar 0,6 MB per replika worker, jadi retensi tidak perlu diubah. Selama unique lama masih ada, setiap baris memakai sekitar 90 byte index tambahan (diukur di PostgreSQL 17 dengan sejuta baris).
+
 Ukuran dihitung sekitar 130 byte per baris di heap ditambah sekitar 130 byte untuk empat index (primary key dan tiga index di atas). Dengan heartbeat 10 detik, setiap baris menit ditulis sekali lalu diperbarui sekitar lima kali, jadi 100 container menghasilkan sekitar 10 penulisan baris per detik, ditambah prune sekitar 500 baris menit setiap 5 menit. Kolom yang diperbarui tidak masuk index mana pun, jadi PostgreSQL bisa memakai HOT update bila halaman masih punya ruang. Satu `GET` metrik membaca paling banyak 1.450 baris per replika (24 jam ditambah 10 menit pembanding) atau 720 baris jam per replika.
 
 ## Admin Console
