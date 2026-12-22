@@ -12,6 +12,7 @@ use App\Services\Auth\RecentAuthentication;
 use App\Services\Auth\RecoveryCodes;
 use App\Services\Auth\SessionGeneration;
 use Illuminate\Cache\Events\KeyWritten;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -165,6 +166,24 @@ test('a password reset during enrolment stops it, and ends the session that was 
     expect($user->hasTwoFactorEnabled())->toBeFalse();
     $browser->json('GET', '/api/v1/auth/user')->assertUnauthorized();
     consoleBrowser()->login($user->email, 'kata-sandi-baru-123')->assertOk();
+});
+
+test('a password reset right after enrolment commits still ends the session that enrolled', function (): void {
+    $user = User::factory()->create();
+    $browser = signedInBrowser($user);
+    $secret = $browser->json('POST', TWO_FACTOR)->json('data.secret');
+    $done = false;
+    Event::listen(TransactionCommitted::class, static function () use (&$done, $user): void {
+        if (! $done && $user->hasTwoFactorEnabled()) {
+            $done = true;
+            User::query()->find($user->id)->forceFill(['password' => 'kata-sandi-baru-123'])->save();
+        }
+    });
+
+    $browser->json('POST', TWO_FACTOR.'/confirm', ['code' => totpCode($secret)])->assertOk();
+
+    expect($done)->toBeTrue();
+    $browser->json('GET', '/api/v1/auth/user')->assertUnauthorized();
 });
 
 test('a session from before enrolment cannot touch the factor that was just confirmed', function (string $method, string $uri): void {
