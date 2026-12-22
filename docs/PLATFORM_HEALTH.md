@@ -16,7 +16,7 @@ Tanpa `--json`, hasil yang sama dicetak satu baris per pemeriksaan untuk dibaca 
 | --- | --- |
 | `0` | Semua pemeriksaan berjalan. **Bukan berarti semuanya sehat**: baca `status`. |
 | `1` | Paling sedikit satu pemeriksaan tidak bisa berjalan (`status` `error`), misalnya database mati. Baris JSON tetap dicetak kalau aplikasinya masih bisa boot. |
-| Lainnya | Perintah tidak selesai (container mati, `124` dari `timeout`, PHP fatal). Baris JSON bisa tidak ada. |
+| Lainnya | Perintah tidak selesai (container mati, `143` dari `timeout` di image Alpine, PHP fatal). Baris JSON bisa tidak ada. |
 
 Jadi exit code selain `0` sendiri sudah layak jadi alert. Penyebab `error` ada di log API, tidak pernah di output.
 
