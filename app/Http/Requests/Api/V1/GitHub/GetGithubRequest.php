@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Api\V1\GitHub;
 
 use App\Data\GitHub\GetGithubRepositoryData;
+use App\Rules\PageNumber;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -27,7 +28,7 @@ class GetGithubRequest extends FormRequest
     {
         return [
             //
-            'page' => ['sometimes', 'integer', 'min:1'],
+            'page' => ['sometimes', 'integer', 'min:1', new PageNumber],
             'per_page' => ['sometimes', 'integer', 'between:1,5'],
             'search' => ['sometimes', 'nullable', 'string', 'max:255'],
         ];

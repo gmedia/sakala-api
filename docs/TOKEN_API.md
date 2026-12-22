@@ -1003,6 +1003,7 @@ Revoke the token the request is made with. Scope: tidak ada.
 | --- | --- | --- | --- | --- |
 | `id` | string | tidak | ya |  |
 | `name` | string | tidak | ya |  |
+| `slug` | string | tidak | ya | Unique across Sakala. The CLI shows it, and the token API's `slug` filter takes it. |
 | `repository_full_name` | string | ya | ya |  |
 | `repository_source` | string (`public_url`, `github_installation`) | tidak | ya |  |
 | `github_installation_id` | string | ya | ya |  |
