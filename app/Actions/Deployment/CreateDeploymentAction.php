@@ -45,6 +45,7 @@ use App\Services\Learn\ClassSeatGate;
 use App\Services\Runtime\ContainerSlotLock;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Valkey\ValkeyConnectionEnvironment;
+use App\Support\ApiToken\ApiTokenOrigin;
 use App\Support\Database\TransactionRetry;
 use App\Support\Deployment\DeploymentRollbackEligibility;
 use App\Support\GitHub\CommitMessage;
@@ -412,6 +413,8 @@ final class CreateDeploymentAction
                 $deployment = Deployment::create([
                     'project_id' => $lockedProject->id,
                     'requested_by' => $user->id,
+                    // Kept so later work on this deployment acts as the token again (ApiTokenOrigin).
+                    'requested_via_token_id' => ApiTokenOrigin::idOf($user),
                     'agent_node_id' => $node?->id,
                     'idempotency_key' => $data->idempotencyKey,
                     'sequence' => $sequence,

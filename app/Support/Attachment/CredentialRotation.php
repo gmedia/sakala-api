@@ -12,6 +12,7 @@ use App\Enums\DeploymentTrigger;
 use App\Enums\ValkeyPasswordRotationStatus;
 use App\Models\AgentCommand;
 use App\Models\User;
+use App\Support\ApiToken\ApiTokenOrigin;
 use App\Support\Bucket\BucketCommandFailure;
 use App\Support\Valkey\ValkeyCommandFailure;
 
@@ -87,6 +88,8 @@ final class CredentialRotation
             self::ACTOR_TYPE_KEY => User::class,
             self::ACTOR_ID_KEY => (string) $actor->id,
             self::REDEPLOY_ATTACHED_KEY => $redeployAttached,
+            // Only for a request made with a token (ApiTokenOrigin): the redeploys then act as that token.
+            ...(ApiTokenOrigin::idOf($actor) === null ? [] : [ApiTokenOrigin::CONTEXT_KEY => ApiTokenOrigin::idOf($actor)]),
         ];
     }
 

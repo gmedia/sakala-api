@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
+ * @property int $sequence Monotonic per deployment, from 1.
+ * @property string|null $type
  * @property DeploymentEventLevel $level
  * @property Carbon $occurred_at
  */

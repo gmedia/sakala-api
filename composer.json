@@ -35,6 +35,7 @@
         "laravel/sail": "^1.62",
         "mockery/mockery": "^1.6",
         "nunomaduro/collision": "^8.6",
+        "opis/json-schema": "^2.6.3",
         "pestphp/pest": "^4.7",
         "pestphp/pest-plugin-laravel": "^4.1"
     },
@@ -77,8 +78,15 @@
         "lint": "@php vendor/bin/pint --parallel",
         "lint:check": "@php vendor/bin/pint --parallel --test",
         "analyse": "@php vendor/bin/phpstan analyse --memory-limit=1G",
-        "docs:analyse": "@php artisan scramble:analyze --no-interaction",
+        "docs:analyse": [
+            "@php artisan scramble:analyze --no-interaction",
+            "@php artisan scramble:analyze --api=token --no-interaction"
+        ],
         "docs:export": "@php artisan scramble:export --no-interaction",
+        "docs:export:token": [
+            "@php artisan scramble:export --api=token --path=docs/openapi/token-v1.json --no-interaction",
+            "@php artisan docs:token-api-tables --no-interaction"
+        ],
         "check": [
             "@lint:check",
             "@analyse",

@@ -82,6 +82,11 @@ return [
         // Per hour per user: creating and regenerating personal access tokens
         // (api #130). Each one is a new credential and a notification.
         'api_token_create' => env('SAKALA_API_TOKEN_CREATE_RATE_LIMIT', ApiTokenPolicy::DEFAULT_CREATE_PER_HOUR),
+        // Per minute per personal access token: every request to /api/token/v1.
+        'token_api' => env('SAKALA_TOKEN_API_RATE_LIMIT', ApiTokenPolicy::DEFAULT_REQUESTS_PER_MINUTE),
+        // Per minute per personal access token, on top of token_api: deploy,
+        // rollback, cancel, and variable changes through /api/token/v1.
+        'token_api_write' => env('SAKALA_TOKEN_API_WRITE_RATE_LIMIT', ApiTokenPolicy::DEFAULT_WRITES_PER_MINUTE),
     ],
 
     // Current versions of the published documents, stored per user on acceptance.

@@ -18,7 +18,9 @@ final class PaginateDeploymentRequest extends FormRequest
     public function rules(): array
     {
         return [
+            // `meta.next_cursor` of the previous page.
             'cursor' => ['sometimes', 'string'],
+            // Defaults to 6.
             'per_page' => ['sometimes', 'integer', 'between:1,10'],
         ];
     }

@@ -13,5 +13,7 @@ final readonly class GetProjectCollectionData
         public string $filter,
         /** Null lists every workspace the user belongs to. */
         public ?string $workspaceId = null,
+        /** Only the project with this slug; null lists every project. */
+        public ?string $slug = null,
     ) {}
 }

@@ -8,6 +8,7 @@ use App\Enums\WorkspaceRole;
 use App\Models\ManagedDatabase;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\ApiToken\TokenWorkspaceBinding;
 
 /**
  * Managed databases follow the workspace roles, like projects: any member
@@ -19,8 +20,17 @@ use App\Models\Workspace;
  */
 final class ManagedDatabasePolicy
 {
-    public function before(User $user, string $ability): ?bool
+    /**
+     * Admins signed in to the Console keep every power. A request made with a
+     * personal access token never does, and reaches only its token's
+     * workspace (no token route touches databases today; this keeps it so).
+     */
+    public function before(User $user, string $ability, mixed ...$arguments): ?bool
     {
+        if ($user->actsThroughAccessToken()) {
+            return TokenWorkspaceBinding::verdictFor($user, $arguments);
+        }
+
         return $user->isAdmin() ? true : null;
     }
 

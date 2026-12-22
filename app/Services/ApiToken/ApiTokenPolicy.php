@@ -27,6 +27,12 @@ final class ApiTokenPolicy
     /** `SAKALA_API_TOKEN_CREATE_RATE_LIMIT` when empty: creations and regenerations per hour per user. */
     public const DEFAULT_CREATE_PER_HOUR = 10;
 
+    /** `SAKALA_TOKEN_API_RATE_LIMIT` when empty: requests per minute per token on /api/token/v1. */
+    public const DEFAULT_REQUESTS_PER_MINUTE = 120;
+
+    /** `SAKALA_TOKEN_API_WRITE_RATE_LIMIT` when empty: deploys, rollbacks, cancels, and variable changes per minute per token. */
+    public const DEFAULT_WRITES_PER_MINUTE = 20;
+
     /** Longest token name. */
     public const NAME_MAX_LENGTH = 100;
 
@@ -98,6 +104,16 @@ final class ApiTokenPolicy
     public function createPerHour(): int
     {
         return max(1, self::configuredInt('sakala.rate_limits.api_token_create', self::DEFAULT_CREATE_PER_HOUR));
+    }
+
+    public function requestsPerMinute(): int
+    {
+        return max(1, self::configuredInt('sakala.rate_limits.token_api', self::DEFAULT_REQUESTS_PER_MINUTE));
+    }
+
+    public function writesPerMinute(): int
+    {
+        return max(1, self::configuredInt('sakala.rate_limits.token_api_write', self::DEFAULT_WRITES_PER_MINUTE));
     }
 
     private static function configuredInt(string $key, int $default): int

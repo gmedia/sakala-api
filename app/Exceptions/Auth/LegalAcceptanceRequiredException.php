@@ -12,6 +12,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 final class LegalAcceptanceRequiredException extends RuntimeException implements ShouldntReport
 {
+    public const CODE = 'LEGAL_ACCEPTANCE_REQUIRED';
+
     public function __construct()
     {
         parent::__construct('Setujui dulu Syarat Layanan dan Kebijakan Penggunaan Wajar versi terbaru untuk membuat proyek atau men-deploy.');
@@ -21,7 +23,7 @@ final class LegalAcceptanceRequiredException extends RuntimeException implements
     {
         return response()->json([
             'message' => $this->getMessage(),
-            'code' => 'LEGAL_ACCEPTANCE_REQUIRED',
+            'code' => self::CODE,
         ], Response::HTTP_FORBIDDEN);
     }
 }

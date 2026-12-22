@@ -74,7 +74,7 @@ final class ProjectController extends Controller
     }
 
     /**
-     * Display the specified resource.
+     * Show one project.
      *
      * @scramble-return ProjectResource
      */

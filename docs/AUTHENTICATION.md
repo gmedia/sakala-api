@@ -23,8 +23,9 @@ tidak pernah bisa memakai endpoint Console:
   pengelolaan token: token tidak pernah bisa membuat, membuat ulang, atau
   mencabut token.
 - `config/sanctum.php` mengosongkan `guard`, sehingga `auth:sanctum` hanya
-  menerima personal access token dan tidak pernah session. Saat ini belum ada
-  route yang memakai `auth:sanctum`; jalur `/api/token/v1` menyusul di PR C.
+  menerima personal access token dan tidak pernah session. Satu-satunya route
+  yang memakai `auth:sanctum` adalah jalur `/api/token/v1` (`routes/token.php`,
+  lihat [Token API](#token-api)).
 - Middleware `AuthenticateSession` milik Sanctum membaca daftar guard yang sama.
   Karena daftar itu kosong, `AuthenticateConsoleSession` menjalankan pemeriksaan
   yang sama untuk guard `web`, sehingga ganti atau reset kata sandi tetap
@@ -154,18 +155,76 @@ Console lalu ganti kata sandimu." Token asli tidak pernah ikut.
 `count`, `reason`). Event token tidak pernah memuat token asli, hash-nya,
 alamat IP, atau user agent.
 
-**Pekerjaan tertunda (TODO PR C).** Token hanya menempel pada instance user
-milik request itu. Pekerjaan yang berjalan belakangan atas nama user yang
-dibaca ulang dari database, yaitu `DeployAfterDatabaseReadyAction`,
-`RedeployAfterCredentialRotationAction`, dan `ServeStaticFilesAction`, tidak
-tahu asal tokennya, sehingga untuk admin `isAdmin()` kembali `true` dan bypass
-kuota `PilotRuntimeLimitService` berlaku. Ini belum berdampak karena `deploy`
-belum ada di jalur token. Rancangan untuk PR C: request yang dibuat lewat token
-menyimpan ID token-nya (misalnya `requested_via_token_id` nullable, `ON DELETE
-SET NULL`, di deployment, attachment database, dan command rotasi), dan
-pekerjaan tertunda itu memperlakukan request seperti itu sebagai request
-bertoken: tanpa bypass admin, dengan batas workspace token. Ketiga file itu
-memuat `TODO(api #130, PR C)`.
+**Jalur token** (`/api/token/v1`, `routes/token.php`). Kontraknya untuk CLI
+ada di [Token API](TOKEN_API.md); di sini aturan keamanannya.
+
+- Urutan middleware grup: `EnsureTokenApiEnabled` (flag mati: `404` sebelum
+  token dibaca), `auth:sanctum` (bearer saja), `EnsurePersonalAccessToken`
+  (harus `App\Models\PersonalAccessToken`, bukan penanda session), limiter
+  `token-api`, lalu `RecordApiTokenAction`. `bootstrap/app.php` menaruh
+  ketiga pemeriksaan pertama dan `CheckAbilities` di depan route model binding
+  dalam daftar prioritas middleware, jadi token yang salah tidak pernah sampai
+  membaca model.
+- Allowlist: `GET`/`DELETE /token` (tanpa scope), daftar dan detail project,
+  deployment, event, uptime (`projects:read`), log build dan pencarian log
+  runtime (`logs:read`, pencarian juga `throttle:log-search`), deploy, rollback,
+  dan batal (`deploy`, ditambah `throttle:token-api-write`; deploy dan rollback
+  juga `EnsureLegalAcceptance`), daftar variabel (`variables:read`), dan tambah,
+  ubah, hapus variabel (`variables:write`, ditambah `throttle:token-api-write`).
+  Scope lewat alias `abilities:` (Sanctum `CheckAbilities`).
+  `PersonalAccessToken::can()` hanya menerima nilai `ApiTokenScope` yang
+  dipegang token: `*` dan nilai yang tidak dikenal tidak memberi apa pun.
+- Tidak ada di jalur ini: membaca nilai secret, mengubah project, workspace,
+  anggota, database, bucket, Valkey, akun, notifikasi, admin, agent, dan token.
+  `TokenApiRouteTableTest` menjaga allowlist, urutan middleware, dan bahwa tidak
+  ada route lain yang menerima bearer token.
+- Error: `AuthenticationException` di `api/token/*` dipetakan ke `401
+  TOKEN_INVALID` ("Token tidak valid atau sudah berakhir. Buat token baru di
+  Console."), dan `MissingAbilityException` ke `403 TOKEN_SCOPE_MISSING` dengan
+  `required_scopes`. `401` Console tetap tanpa `code`. Kode bisnis lain lewat
+  apa adanya.
+- Limiter per token: `token-api` (`SAKALA_TOKEN_API_RATE_LIMIT`, 120 per menit)
+  dan `token-api-write` (`SAKALA_TOKEN_API_WRITE_RATE_LIMIT`, 20 per menit),
+  `429` dengan `Retry-After`.
+- Setiap perubahan `2xx` selain `GET` lewat token menulis `api_token.used`
+  (subject token; metadata `token_id`, `workspace_id`, `route`, `project_id`,
+  `deployment_id`, `variable_key`), tanpa IP atau user agent. `DELETE /token`
+  menulis `api_token.revoked` alasan `self` sebagai gantinya. Kegagalan menulis
+  event dilaporkan tanpa mengubah jawaban.
+- `Idempotency-Key` deploy dan rollback berlaku lewat token dengan aturan yang
+  sama dengan Console (per project dan akun).
+
+**Policy lain terikat workspace token.** `ManagedDatabasePolicy`,
+`ManagedBucketPolicy`, `ManagedValkeyPolicy`, dan `WorkspacePolicy` memanggil
+`TokenWorkspaceBinding` di `before()`: request bertoken tidak pernah mendapat
+bypass admin dan hanya menjangkau resource workspace token-nya, lalu peran
+dibaca seperti biasa. Belum ada route token yang menyentuh resource itu; ikatan
+ini menjaga route yang ditambahkan nanti. `ClassroomPolicy` dan
+`AssignmentPolicy` menolak semua request bertoken karena tidak ada scope untuk
+Sakala Learn. `TokenPolicyBindingTest` memeriksanya.
+
+**Pekerjaan tertunda tetap atas nama token.** Token hanya menempel pada
+instance user milik request itu, sedangkan pekerjaan yang berjalan belakangan
+membaca ulang user dari database, tempat `isAdmin()` kembali `true` untuk
+admin. Karena itu request bertoken menyimpan ID token-nya
+(`ApiTokenOrigin`):
+
+- `deployments.requested_via_token_id`, diisi `CreateDeploymentAction`;
+- `database_attachments.deploy_requested_via_token_id`, untuk deploy setelah
+  database siap;
+- `requested_via_token_id` di `request_context` command rotasi kredensial
+  database, bucket, dan Valkey.
+
+`DeployAfterDatabaseReadyAction`, `RedeployAfterCredentialRotationAction`, dan
+`ServeStaticFilesAction` (redeploy versi live yang di-deploy lewat token)
+meneruskan ID itu ke `AttachedProjectDeployer`, yang memasang kembali token itu
+ke salinan user (`ApiTokenOrigin::actAs`): terikat workspace token, tanpa hak
+admin atau bypass kuota. Token yang sudah dicabut, dihapus, atau berakhir
+diganti token kosong tanpa workspace, sehingga setiap policy menolak dan
+deploy dilewati dengan alasan requester tidak bisa deploy. Kolomnya sengaja
+tanpa foreign key: `ON DELETE SET NULL` akan mengubah pekerjaan dari token yang
+dicabut menjadi pekerjaan session dengan bypass admin. `TokenOriginDeferredWorkTest`
+membuktikan ketiganya.
 
 ### Cookie dan Aplikasi Pengguna
 

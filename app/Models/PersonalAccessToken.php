@@ -60,6 +60,26 @@ class PersonalAccessToken extends SanctumPersonalAccessToken
         return ApiTokenScope::fromAbilities($this->abilities);
     }
 
+    /**
+     * Whether the token holds `$ability`, one of the ApiTokenScope values.
+     * Unlike Sanctum's, `*` grants nothing and an unknown value is never
+     * granted: a token can only do what one of its known scopes allows.
+     *
+     * @param  mixed  $ability  Sanctum passes the route's `abilities:` value.
+     */
+    public function can($ability): bool
+    {
+        return is_string($ability) && in_array($ability, ApiTokenScope::toAbilities($this->scopes()), true);
+    }
+
+    /**
+     * @param  mixed  $ability
+     */
+    public function cant($ability): bool
+    {
+        return ! $this->can($ability);
+    }
+
     /** A token without an expiry counts as expired: none is ever issued that way. */
     public function isExpired(): bool
     {

@@ -18,9 +18,13 @@ final class IndexDeploymentRequest extends FormRequest
     public function rules(): array
     {
         return [
+            // Defaults to 1.
             'page' => ['sometimes', 'integer', 'min:1'],
+            // Defaults to 6.
             'per_page' => ['sometimes', 'integer', 'between:1,6'],
+            // A deployment number (`sequence`): only that deployment, or an empty list.
             'search' => ['sometimes', 'string', 'max:255'],
+            // Only deployments created in the last 7 or 30 days; `all` (the default) keeps every one.
             'filter' => ['sometimes', 'in:7_days,30_days,all'],
         ];
     }

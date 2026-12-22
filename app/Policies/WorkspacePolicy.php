@@ -7,6 +7,7 @@ namespace App\Policies;
 use App\Enums\WorkspaceRole;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\ApiToken\TokenWorkspaceBinding;
 
 /**
  * Members read the workspace and its member list; owners manage members,
@@ -25,6 +26,16 @@ use App\Models\Workspace;
  */
 final class WorkspacePolicy
 {
+    /**
+     * A request made with a personal access token reaches only its token's
+     * workspace, and there only what the role allows. No token route reads
+     * or changes a workspace today; this keeps it so.
+     */
+    public function before(User $user, string $ability, mixed ...$arguments): ?bool
+    {
+        return $user->actsThroughAccessToken() ? TokenWorkspaceBinding::verdictFor($user, $arguments) : null;
+    }
+
     public function view(User $user, Workspace $workspace): bool
     {
         return $workspace->roleOf($user) !== null;

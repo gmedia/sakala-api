@@ -6,6 +6,7 @@ Sakala API menggunakan Scramble untuk menghasilkan spesifikasi OpenAPI 3.1 dari 
 
 - `/docs/api`: UI dokumentasi interaktif.
 - `/docs/api.json`: spesifikasi OpenAPI dalam JSON.
+- `/docs/token-api` dan `/docs/token-api.json`: dokumen terpisah untuk jalur token `/api/token/v1` (lihat [Token API](#token-api)).
 
 Scramble mengizinkan akses otomatis pada environment `local`. Pada staging atau production, akses hanya diizinkan ketika `SCRAMBLE_ENABLED=true`. Spesifikasi tidak boleh berisi token, credential, contoh secret, atau detail infrastruktur internal.
 
@@ -16,7 +17,19 @@ composer docs:analyse
 composer docs:export
 ```
 
-`docs:analyse` gagal jika Scramble menemukan masalah saat menginfer kontrak. `docs:export` menulis `api.json` untuk inspeksi atau tooling lain; file tersebut diabaikan Git.
+`docs:analyse` gagal jika Scramble menemukan masalah saat menginfer kontrak, untuk kedua dokumen. `docs:export` menulis `api.json` untuk inspeksi atau tooling lain; file tersebut diabaikan Git.
+
+## Token API
+
+Ada dua dokumen. `default` mencakup `api/*` kecuali `api/token` (`config/scramble.php`) dan menjadi sumber tipe Console. `token` didaftarkan `App\Support\Scramble\TokenApiDocumentation` dengan `Scramble::registerApi('token', ['api_path' => 'api/token/v1'])`, server relatif `/api/token/v1`, security scheme bearer `personalAccessToken` dengan scope tiap operasi, `401 TOKEN_INVALID`, `403 TOKEN_SCOPE_MISSING` (ditambah `LEGAL_ACCEPTANCE_REQUIRED` hanya pada deploy dan rollback), dan header `429`. Karena operasinya memakai controller, Form Request, dan Resource Console, mengubah salah satunya bisa mengubah kedua dokumen.
+
+Dokumen `token` di-commit sebagai snapshot `docs/openapi/token-v1.json`, kontrak CLI:
+
+```bash
+composer docs:export:token
+```
+
+Perintah itu menulis ulang snapshot dan tabel tipe di [TOKEN_API.md](TOKEN_API.md) (`php artisan docs:token-api-tables`). Test gagal bila snapshot berbeda dari dokumen yang dibuat kode (`TokenApiOpenApiSnapshotTest`), bila tabelnya tertinggal, atau bila contoh JSON di TOKEN_API.md tidak cocok dengan schema di snapshot (`TokenApiContractDocumentTest`, memakai `opis/json-schema`). Job CI `token-api-contract` menjalankan `oasdiff breaking` (versi dan SHA-256 dipin di `.github/workflows/ci.yml`) terhadap snapshot branch tujuan dan gagal pada perubahan yang memutus klien; perubahan seperti itu masuk ke `/api/token/v2`.
 
 ## Menambah Endpoint
 

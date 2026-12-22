@@ -105,3 +105,48 @@ jobs:
       # session, and lock_timeout. Skipped everywhere else by design.
       - name: Run concurrency tests on PostgreSQL
         run: composer test:concurrency
+
+  # The token API contract (docs/TOKEN_API.md): the committed snapshot
+  # docs/openapi/token-v1.json must not break clients of the base branch's.
+  # The quality job's test already fails when the snapshot and the code
+  # disagree, so comparing snapshots compares the code. Additions pass;
+  # removals and narrower inputs fail and need a v2 instead.
+  token-api-contract:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    env:
+      # oasdiff (Apache-2.0, github.com/oasdiff/oasdiff), pinned by version
+      # and the SHA-256 of its release archive from the release's checksums.txt.
+      OASDIFF_VERSION: 1.45.0
+      OASDIFF_SHA256: faf630348c2618d855cefa27ecb3b35dd72e3cc4b8d938b9bc3a6cc2689c7d38
+      BASE_REF: ${{ github.base_ref }}
+      SNAPSHOT: docs/openapi/token-v1.json
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install oasdiff
+        run: |
+          archive="oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/${archive}"
+          echo "${OASDIFF_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" oasdiff
+
+      - name: Read the base branch's snapshot
+        id: base
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          if git cat-file -e "FETCH_HEAD:$SNAPSHOT" 2>/dev/null; then
+            git show "FETCH_HEAD:$SNAPSHOT" > "$RUNNER_TEMP/token-v1.base.json"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$BASE_REF has no $SNAPSHOT yet; nothing to compare."
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fail on a breaking change to the token API
+        if: steps.base.outputs.exists == 'true'
+        run: |
+          "$RUNNER_TEMP/oasdiff" breaking "$RUNNER_TEMP/token-v1.base.json" "$SNAPSHOT" --fail-on ERR

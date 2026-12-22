@@ -46,7 +46,7 @@ use Illuminate\Support\Facades\Gate;
 final class DeploymentController extends Controller
 {
     /**
-     * Store a newly created resource in storage.
+     * Deploy the project.
      *
      * Deploys the branch head, or with `commit_sha` that commit once GitHub confirms it is in the branch's history
      * (422 on `commit_sha` when it is unknown or not on the branch). The live or kept previous image of that commit
@@ -139,7 +139,7 @@ final class DeploymentController extends Controller
     }
 
     /**
-     * Display the specified resource.
+     * Show one deployment of the project.
      *
      * @scramble-return DeploymentResource
      */
@@ -153,7 +153,10 @@ final class DeploymentController extends Controller
     }
 
     /**
-     * Display a listing of the resource.
+     * List the project's deployments.
+     *
+     * Newest first, by page. `filter` keeps those created in the last 7 or 30 days, and `search` is a deployment
+     * number (`sequence`).
      */
     public function index(
         IndexDeploymentRequest $request,
@@ -192,6 +195,11 @@ final class DeploymentController extends Controller
             ->setStatusCode($deployment->status === DeploymentStatus::Cancelled ? 200 : 202);
     }
 
+    /**
+     * List the events of a deployment.
+     *
+     * Oldest first, by cursor: pass `meta.next_cursor` as `cursor` for the next page.
+     */
     public function events(
         PaginateDeploymentRequest $request,
         Project $project,

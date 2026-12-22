@@ -4,6 +4,8 @@
 
 Endpoint publik aplikasi dimulai dari `/api/v1`. Breaking change memakai versi mayor baru; penambahan field kompatibel tetap berada pada versi aktif.
 
+Jalur token `/api/token/v1` (CLI, CI, dan agent AI dengan personal access token) diversikan terpisah dan kontraknya ada di [Token API](TOKEN_API.md). Route di sana memakai controller, Form Request, dan Resource yang sama dengan Console, jadi menghapus atau mempersempit field Console yang juga muncul di jalur token adalah breaking change untuk klien token; job CI `token-api-contract` (oasdiff) menahannya.
+
 ## Representation
 
 Response sukses wajib dibentuk melalui Laravel API Resource dan memakai object `data`. Collection memakai `Resource::collection()` sehingga dapat menambahkan `links` dan `meta`. Controller tidak boleh membangun payload domain dengan `response()->json()`. Satu-satunya pengecualian envelope adalah `POST /api/agent/v1/commands/{command}/repository-credential`, yang oleh kontrak agent mengembalikan object `{ "username", "token" }` langsung (Resource dengan `$wrap = null`); lihat [Agent API](AGENT_API.md#repository-credential).
@@ -167,6 +169,8 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `VALKEY_NODE_MISMATCH` | `409` | Memasang Valkey ke proyek, atau deploy proyek, yang berjalan (atau wajib berjalan karena region-nya) di node lain dari node Valkey itu. Push webhook dilewati dengan `reason` `valkey_node_mismatch`. | `valkey` (`id`, `name`) |
 | `VALKEY_PASSWORD_ROTATING` | `409` | Deploy proyek yang Valkey terpasangnya sedang dalam jendela password tidak pasti, atau membaca kredensial Valkey itu. Push webhook dilewati dengan `reason` `valkey_password_rotating`. | `valkey` (`id`, `name`) |
 | `API_TOKEN_LIMIT_EXCEEDED` | `422` | Membuat token API, atau membuat ulang token yang sudah berakhir, saat akun sudah memegang token belum berakhir sebanyak `SAKALA_API_TOKENS_MAX_PER_USER` (default 10), di semua workspace. Token yang sudah berakhir tidak dihitung. Lihat [Authentication](AUTHENTICATION.md#token-api). | `limit`, `current` (integer) |
+| `TOKEN_INVALID` | `401` | Request ke `/api/token/v1` tanpa token yang bisa dipakai: tidak dikirim, tidak dikenal, kedaluwarsa, dicabut, tanpa workspace, atau pemiliknya bukan lagi anggota workspace token. Pesannya "Token tidak valid atau sudah berakhir. Buat token baru di Console." `401` di route Console tetap tanpa `code`. Lihat [Token API](TOKEN_API.md#error). | - |
+| `TOKEN_SCOPE_MISSING` | `403` | Token tidak punya scope yang diperlukan route di `/api/token/v1`. | `required_scopes` (array of string) |
 | `API_TOKEN_SCOPE_NOT_ALLOWED` | `422` | Membuat token API dengan scope di atas peran akun saat ini di workspace token itu, misalnya `deploy` oleh pengamat (`viewer`). | `scopes` (scope yang ditolak), `role` (`owner`, `member`, atau `viewer`) |
 
 Anggota workspace project yang ditangguhkan dan admin menerima `409 PROJECT_SUSPENDED`. Pengguna lain tetap menerima `403` generik tanpa `code`, sehingga tidak bisa mengetahui status project orang lain.

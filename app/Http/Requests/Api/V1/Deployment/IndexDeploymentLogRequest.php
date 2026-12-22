@@ -25,8 +25,11 @@ final class IndexDeploymentLogRequest extends FormRequest
     public function rules(): array
     {
         return [
+            // `meta.next_cursor` of the previous page, sent with the same `order`.
             'cursor' => ['sometimes', 'string'],
+            // Defaults to 6.
             'per_page' => ['sometimes', 'integer', 'between:1,'.self::MAX_PER_PAGE],
+            // `asc` (the default) starts from the oldest line; `desc` from the newest, and `next_cursor` then walks back.
             'order' => ['sometimes', 'string', 'in:asc,desc'],
             /**
              * Only lines of one process (ADR-022): a worker name, `job` for scheduled runs, or `web` for the
