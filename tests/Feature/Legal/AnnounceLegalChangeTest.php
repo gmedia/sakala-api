@@ -290,22 +290,22 @@ test('privasi-v5 has a summary that follows privasi-v4', function (): void {
         ->and(app(LegalChangeCatalog::class)->find('privasi-v4'))->not->toBeNull();
 });
 
-test('privasi-v5 is announced before 25 December 2026 WIB, and refused from then', function (): void {
+test('privasi-v5 is announced before 29 December 2026 WIB, and refused from then', function (): void {
     config()->set('sakala.legal.versions.privacy_notice', 'privasi-v5');
-    config()->set('sakala.legal.effective_at.privacy_notice', '2026-12-25T00:00:00+07:00');
+    config()->set('sakala.legal.effective_at.privacy_notice', '2026-12-29T00:00:00+07:00');
     config()->set('sakala.legal.previous_versions.privacy_notice', 'privasi-v4');
     User::factory()->create();
 
-    $this->travelTo(CarbonImmutable::parse('2026-12-24 23:59:59', 'Asia/Jakarta'));
+    $this->travelTo(CarbonImmutable::parse('2026-12-28 23:59:59', 'Asia/Jakarta'));
 
     $this->artisan('legal:announce-change', ['version' => 'privasi-v5', '--dry-run' => true])
         ->expectsTable(
             ['Version', 'Effective', 'Already announced', 'Waiting', 'Would queue'],
-            [['privasi-v5', '25 Desember 2026 pukul 00.00 WIB', '0', '1', '1']],
+            [['privasi-v5', '29 Desember 2026 pukul 00.00 WIB', '0', '1', '1']],
         )
         ->assertSuccessful();
 
-    $this->travelTo(CarbonImmutable::parse('2026-12-25 00:00:00', 'Asia/Jakarta'));
+    $this->travelTo(CarbonImmutable::parse('2026-12-29 00:00:00', 'Asia/Jakarta'));
 
     $this->artisan('legal:announce-change', ['version' => 'privasi-v5', '--dry-run' => true])
         ->expectsOutputToContain('Changes are announced before they take effect.')

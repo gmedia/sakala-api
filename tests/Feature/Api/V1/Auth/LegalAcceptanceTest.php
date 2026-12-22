@@ -258,10 +258,10 @@ test('without an effective date the newest version applies at once', function ()
     expect(LegalDocument::PrivacyNotice->currentVersion())->toBe('privasi-v2');
 });
 
-test('the shipped defaults publish privasi-v5 from 25 December 2026 WIB', function (): void {
+test('the shipped defaults publish privasi-v5 from 29 December 2026 WIB', function (): void {
     $defaults = require config_path('sakala.php');
 
     expect($defaults['legal']['versions']['privacy_notice'])->toBe('privasi-v5')
         ->and($defaults['legal']['previous_versions']['privacy_notice'])->toBe('privasi-v4')
-        ->and(CarbonImmutable::parse($defaults['legal']['effective_at']['privacy_notice'])->eq(CarbonImmutable::parse('2026-12-25 00:00:00', 'Asia/Jakarta')))->toBeTrue();
+        ->and(CarbonImmutable::parse($defaults['legal']['effective_at']['privacy_notice'])->eq(CarbonImmutable::parse('2026-12-29 00:00:00', 'Asia/Jakarta')))->toBeTrue();
 });
