@@ -32,6 +32,8 @@ final class GetCollectionProjectResource extends JsonResource
         return [
             'id' => $this->resource->id,
             'name' => $this->resource->name,
+            /** Unique across Sakala. The CLI shows it, and the token API's `slug` filter takes it. */
+            'slug' => $this->resource->slug,
             'repository_full_name' => $this->resource->repository_full_name,
             'repository_source' => $this->resource->github_installation_id === null
                 ? 'public_url'

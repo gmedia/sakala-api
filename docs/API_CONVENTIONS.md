@@ -252,7 +252,7 @@ Push yang dilewati karena aturan ini dicatat sebagai audit event `project.push_s
 
 | Query | Nilai | Keterangan |
 | --- | --- | --- |
-| `page` | integer ≥ 1 | Opsional, default 1. |
+| `page` | integer ≥ 1 | Opsional, default 1. Nomor yang tidak masuk akal besarnya `422` pada `page`. |
 | `per_page` | integer 1 sampai 100 | Opsional, default 20. Di luar itu `422` pada `per_page`. |
 | `since` | tanggal-waktu ISO 8601 | Opsional. Hanya push yang dilewati pada atau setelah waktu ini. Nilai yang bukan tanggal `422` pada `since`. |
 
@@ -964,7 +964,7 @@ Nilai `kind` stabil, tetapi agent boleh menambah jenis baru; API membuang jenis 
 
 Inspeksi dijalankan pada `root_directory` project. Setelah direktori itu diganti, `stack` kembali `null` karena hasil lama menggambarkan folder lain, dan console perlu meminta inspeksi ulang. Commit yang sama dengan direktori berbeda dihitung sebagai inspeksi baru. Agent v0.2.0 mengabaikan field ini dan selalu menginspeksi root repository.
 
-Filter `GET /api/v1/app/projects?filter=` menerima `7_days`, `30_days`, `90_days`, dan `all`. Tanpa `workspace_id`, daftar berisi project dari semua workspace pemanggil, jadi pengguna tanpa tim melihat daftar yang sama seperti sebelum workspace. `workspace_id` membatasinya ke satu workspace dan dijawab `403` bila pemanggil bukan anggotanya.
+Filter `GET /api/v1/app/projects?filter=` menerima `7_days`, `30_days`, `90_days`, dan `all`. Tanpa `workspace_id`, daftar berisi project dari semua workspace pemanggil, jadi pengguna tanpa tim melihat daftar yang sama seperti sebelum workspace. Setiap item membawa `id`, `name`, dan `slug`, sama seperti di detail project. `workspace_id` membatasinya ke satu workspace dan dijawab `403` bila pemanggil bukan anggotanya.
 
 `GET /api/v1/app/projects/domain-preview?name=` menjawab `{ "data": { "slug", "domain" } }` memakai generator yang sama dengan pembuatan project, termasuk suffix bentrok dan domain lingkungan. Hasilnya tidak dipesan, jadi domain akhir bisa berbeda bila ada yang mengambilnya lebih dulu. Nama yang dicadangkan dijawab `422` pada `name`.
 
@@ -1956,7 +1956,7 @@ Perubahan peran lewat `php artisan user:admin` di server juga diaudit (`user.rol
 
 ### Daftar, Pagination, dan Rentang Waktu
 
-Semua daftar memakai pagination server: `page`, `per_page` (1 sampai 100, default 25), dengan `meta` dan `links` standar, urut dari yang terbaru. `search` mencocokkan beberapa kolom tanpa membedakan huruf besar dan kecil (`ILIKE` di PostgreSQL).
+Semua daftar memakai pagination server: `page`, `per_page` (1 sampai 100, default 25), dengan `meta` dan `links` standar, urut dari yang terbaru. Seperti semua daftar dengan nomor halaman, `page` yang tidak masuk akal besarnya dijawab `422` pada `page`, sedangkan halaman setelah yang terakhir tetap daftar kosong. `search` mencocokkan beberapa kolom tanpa membedakan huruf besar dan kecil (`ILIKE` di PostgreSQL).
 
 Endpoint dengan rentang waktu menerima `range`: `7d`, `30d`, `90d`, `custom` (dengan `from` dan `to` berformat `Y-m-d`, paling panjang 366 hari), dan `all` bila disebutkan. Rentang selalu berupa hari penuh WIB (`Asia/Jakarta`, UTC+7 tanpa DST): `7d` adalah hari ini ditambah enam hari sebelumnya, dan `to` adalah tengah malam WIB berikutnya (eksklusif). `range` di response memuat `key`, `from`, `to` (UTC, ISO 8601), dan `timezone`. Hitungan deployment memakai `created_at`.
 

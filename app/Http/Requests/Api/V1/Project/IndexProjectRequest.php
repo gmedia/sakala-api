@@ -7,6 +7,7 @@ namespace App\Http\Requests\Api\V1\Project;
 use App\Data\Project\GetProjectCollectionData;
 use App\Models\Project;
 use App\Models\Workspace;
+use App\Rules\PageNumber;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
@@ -40,7 +41,7 @@ final class IndexProjectRequest extends FormRequest
     {
         return [
             //
-            'page' => ['sometimes', 'integer', 'min:1'],
+            'page' => ['sometimes', 'integer', 'min:1', new PageNumber],
             'per_page' => ['sometimes', 'integer', 'between:1,6'],
             'search' => ['sometimes', 'string', 'max:255'],
             'filter' => ['sometimes', 'in:7_days,30_days,90_days,all'],

@@ -26,6 +26,7 @@ test('Authenticated user can get own project collection', function () {
                 '*' => [
                     'id',
                     'name',
+                    'slug',
                     'repository_full_name',
                     'branch',
                     'runtime_status',
