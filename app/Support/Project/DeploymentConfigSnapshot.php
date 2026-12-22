@@ -6,6 +6,7 @@ namespace App\Support\Project;
 
 use App\Enums\PendingResourceType;
 use App\Enums\PendingSettingChange;
+use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\Project;
 use App\Models\ProjectProcess;
@@ -33,13 +34,20 @@ use Illuminate\Database\Eloquent\Model;
  * and the Valkey store only while RuntimeFeatures::valkeyEnabled(), as the
  * fingerprint counts them.
  *
+ * `token_writes` holds the write IDs of the variables a personal access token
+ * wrote (TokenVariableWrites), and is absent when there are none.
+ * `build_token_writes` is set only on a deployment that ran with recorded
+ * settings: the write IDs of the deployment its build fingerprint came from.
+ *
  * @phpstan-type ResourcePart array{id: string, fingerprint: string}
  * @phpstan-type Snapshot array{
  *     version: int,
  *     settings: array<string, string|int|null>,
  *     variables: array<string, string>,
  *     processes: array<string, string>,
- *     resources: array<string, ResourcePart|null>
+ *     resources: array<string, ResourcePart|null>,
+ *     token_writes?: array<string, string>,
+ *     build_token_writes?: array<string, string>
  * }
  */
 final class DeploymentConfigSnapshot
@@ -49,10 +57,13 @@ final class DeploymentConfigSnapshot
 
     /**
      * @param  iterable<EnvironmentVariable>  $variables  the project's variables, as loaded for the payload
+     * @param  Deployment|null  $buildSource  the deployment whose recorded settings and build fingerprint the new one runs with, if any
      * @return Snapshot
      */
-    public static function forProject(Project $project, iterable $variables): array
+    public static function forProject(Project $project, iterable $variables, ?Deployment $buildSource = null): array
     {
+        $tokenWrites = TokenVariableWrites::of($variables);
+
         return [
             'version' => self::VERSION,
             'settings' => self::settings($project),
@@ -73,6 +84,8 @@ final class DeploymentConfigSnapshot
                     ? self::resource($project->loadMissing('valkeys')->valkeys->first(), $project->valkey_fingerprint)
                     : null,
             ],
+            ...($tokenWrites === [] ? [] : ['token_writes' => $tokenWrites]),
+            ...($buildSource === null ? [] : ['build_token_writes' => TokenVariableWrites::ofBuild($buildSource)]),
         ];
     }
 

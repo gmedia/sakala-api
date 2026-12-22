@@ -2097,7 +2097,7 @@
             },
             "post": {
                 "operationId": "token.v1.projects.environment-variables.store",
-                "description": "Needs the `variables:write` scope. Secret unless `is_secret` is false. 422 on `key` when the project already has it.",
+                "description": "Needs the `variables:write` scope. Secret unless `is_secret` is false. 422 on `key` when the project already has it. A personal access token gets\n422 `TOKEN_VARIABLE_RESERVED` for a name that decides what the build or the container runs.",
                 "summary": "Add a variable to the project",
                 "tags": [
                     "EnvironmentVariable"
@@ -2198,11 +2198,49 @@
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
                     },
-                    "422": {
-                        "$ref": "#/components/responses/ValidationException"
-                    },
                     "403": {
                         "$ref": "#/components/responses/AuthorizationException"
+                    },
+                    "422": {
+                        "description": "Validation error (no `code`), or the name decides what the build or the container runs or loads (`RAILPACK_*`, `LD_PRELOAD`, `NODE_OPTIONS`, and similar), so a token may not create, change, or delete it (`TOKEN_VARIABLE_RESERVED`); change it in the Console.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Errors overview."
+                                        },
+                                        "errors": {
+                                            "type": "object",
+                                            "description": "A detailed description of each field that failed validation; `key` with `TOKEN_VARIABLE_RESERVED`.",
+                                            "additionalProperties": {
+                                                "type": "array",
+                                                "items": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        },
+                                        "code": {
+                                            "type": "string",
+                                            "description": "Absent for a validation error.",
+                                            "enum": [
+                                                "TOKEN_VARIABLE_RESERVED"
+                                            ]
+                                        },
+                                        "key": {
+                                            "type": "string",
+                                            "description": "Only with `TOKEN_VARIABLE_RESERVED`: the refused name."
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "errors"
+                                    ]
+                                }
+                            }
+                        }
                     }
                 },
                 "security": [
@@ -2218,7 +2256,7 @@
             "patch": {
                 "operationId": "token.v1.projects.environment-variables.update",
                 "description": "Needs the `variables:write` scope.",
-                "summary": "Update a value or its secret flag. The running deployment keeps the old\nvalue until the next deployment: see `redeploy_required`. A personal access token that sets `is_secret` to\nfalse on a secret must send a new `value` with it, else 422 on `is_secret`",
+                "summary": "Update a value or its secret flag. The running deployment keeps the old\nvalue until the next deployment: see `redeploy_required`. A personal access token that sets `is_secret` to\nfalse on a secret must send a new `value` with it, else 422 on `is_secret`, and gets 422\n`TOKEN_VARIABLE_RESERVED` for a name that decides what the build or the container runs",
                 "tags": [
                     "EnvironmentVariable"
                 ],
@@ -2320,9 +2358,6 @@
                             }
                         }
                     },
-                    "422": {
-                        "$ref": "#/components/responses/ValidationException"
-                    },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
                     },
@@ -2331,6 +2366,47 @@
                     },
                     "403": {
                         "$ref": "#/components/responses/AuthorizationException"
+                    },
+                    "422": {
+                        "description": "Validation error (no `code`), or the name decides what the build or the container runs or loads (`RAILPACK_*`, `LD_PRELOAD`, `NODE_OPTIONS`, and similar), so a token may not create, change, or delete it (`TOKEN_VARIABLE_RESERVED`); change it in the Console.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Errors overview."
+                                        },
+                                        "errors": {
+                                            "type": "object",
+                                            "description": "A detailed description of each field that failed validation; `key` with `TOKEN_VARIABLE_RESERVED`.",
+                                            "additionalProperties": {
+                                                "type": "array",
+                                                "items": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        },
+                                        "code": {
+                                            "type": "string",
+                                            "description": "Absent for a validation error.",
+                                            "enum": [
+                                                "TOKEN_VARIABLE_RESERVED"
+                                            ]
+                                        },
+                                        "key": {
+                                            "type": "string",
+                                            "description": "Only with `TOKEN_VARIABLE_RESERVED`: the refused name."
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "errors"
+                                    ]
+                                }
+                            }
+                        }
                     }
                 },
                 "security": [
@@ -2343,7 +2419,7 @@
             },
             "delete": {
                 "operationId": "token.v1.projects.environment-variables.destroy",
-                "description": "Needs the `variables:write` scope.",
+                "description": "Needs the `variables:write` scope. A personal access token gets 422 `TOKEN_VARIABLE_RESERVED` for a name that decides what the build or the\ncontainer runs.",
                 "summary": "Delete a variable of the project",
                 "tags": [
                     "EnvironmentVariable"
@@ -2430,6 +2506,48 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "description": "The name decides what the build or the container runs or loads (`RAILPACK_*`, `LD_PRELOAD`, `NODE_OPTIONS`, and similar), so a token may not create, change, or delete it (`TOKEN_VARIABLE_RESERVED`); change it in the Console.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Errors overview."
+                                        },
+                                        "errors": {
+                                            "type": "object",
+                                            "description": "A detailed description of each field that failed validation; `key` with `TOKEN_VARIABLE_RESERVED`.",
+                                            "additionalProperties": {
+                                                "type": "array",
+                                                "items": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        },
+                                        "code": {
+                                            "type": "string",
+                                            "enum": [
+                                                "TOKEN_VARIABLE_RESERVED"
+                                            ]
+                                        },
+                                        "key": {
+                                            "type": "string",
+                                            "description": "Only with `TOKEN_VARIABLE_RESERVED`: the refused name."
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "errors",
+                                        "code",
+                                        "key"
+                                    ]
+                                }
+                            }
+                        }
                     }
                 },
                 "security": [
@@ -4741,14 +4859,14 @@
                     },
                     "redeploy_required": {
                         "type": "boolean",
-                        "description": "True while the serving deployment was created with another deploy-relevant configuration: branch, port,\nbuild configuration, replicas, environment variables, or the attached database or bucket (attaching,\ndetaching, and a rotated password or key). Changing a value back makes it false again."
+                        "description": "True while the serving deployment was created with another deploy-relevant configuration: branch, port,\nbuild configuration, replicas, environment variables, or the attached database or bucket (attaching,\ndetaching, and a rotated password or key). Changing a value back makes it false again, except that a\npersonal access token always sees true once a token wrote a variable since, whatever the value."
                     },
                     "pending_changes": {
                         "type": [
                             "object",
                             "null"
                         ],
-                        "description": "What a redeploy would apply, by name and kind, never a value: the project's variables added, changed, and\nremoved, the settings that differ, worker processes (empty lists while workers are off), and attached\nresources (`attached`, `detached`, `replaced`, or `updated` for a rotated password or key). Compared with\nthe active deployment `deployment_sequence`. Null while `redeploy_required` is false, when that deployment\nwas created before Sakala recorded what it ran with, and when no list would hold anything (a feature flag\nturned off since): show the plain notice then. A change set back to its old value is not listed. See docs/API_CONVENTIONS.md#perubahan-yang-menunggu-deploy.",
+                        "description": "What a redeploy would apply, by name and kind, never a value: the project's variables added, changed, and\nremoved, the settings that differ, worker processes (empty lists while workers are off), and attached\nresources (`attached`, `detached`, `replaced`, or `updated` for a rotated password or key). Compared with\nthe active deployment `deployment_sequence`. Null while `redeploy_required` is false, when that deployment\nwas created before Sakala recorded what it ran with, and when no list would hold anything (a feature flag\nturned off since): show the plain notice then. A change set back to its old value is not listed, except\nthat a personal access token always sees a variable a token wrote since in `changed`. See docs/API_CONVENTIONS.md#perubahan-yang-menunggu-deploy.",
                         "properties": {
                             "deployment_id": {
                                 "type": "string"

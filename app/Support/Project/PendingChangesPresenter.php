@@ -39,10 +39,17 @@ use App\Support\Runtime\RuntimeFeatures;
  */
 final class PendingChangesPresenter
 {
-    /** @return PendingChanges|null */
-    public static function present(Project $project): ?array
+    /**
+     * With `$forToken`, for a request made with a personal access token, a
+     * variable a token wrote since the active deployment is listed as changed
+     * whatever its value, so the answer never confirms a guess
+     * (TokenVariableWrites).
+     *
+     * @return PendingChanges|null
+     */
+    public static function present(Project $project, bool $forToken = false): ?array
     {
-        if (! $project->requiresRedeploy()) {
+        if (! ($forToken ? TokenVariableWrites::requiresRedeploy($project) : $project->requiresRedeploy())) {
             return null;
         }
 
@@ -59,6 +66,15 @@ final class PendingChangesPresenter
         );
 
         $variables = self::names($deployed['variables'], $current['variables']);
+
+        if ($forToken) {
+            $rewritten = array_intersect(
+                TokenVariableWrites::since($deployment, $project->environmentVariables),
+                array_map(strval(...), array_keys($deployed['variables'])),
+            );
+            $variables['changed'] = self::sorted(array_unique([...$variables['changed'], ...$rewritten]));
+        }
+
         $settings = self::settings($deployed['settings'], $current['settings']);
         $processes = RuntimeFeatures::workersEnabled()
             ? self::names($deployed['processes'], $current['processes'])

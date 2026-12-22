@@ -8,7 +8,7 @@ use Illuminate\Validation\Validator;
 
 /**
  * Shared handling of the optional `Idempotency-Key` header on control-plane
- * operations that may be retried: trim it, reject empty or oversized values,
+ * operations that may be retried: trim it, reject empty, oversized, or non-UTF-8 values,
  * and expose it to the form request's data object.
  */
 trait HandlesIdempotencyKeyHeader
@@ -55,6 +55,16 @@ trait HandlesIdempotencyKeyHeader
                 $validator->errors()->add(
                     'Idempotency-Key',
                     'The Idempotency-Key header must not be empty or whitespace only.',
+                );
+
+                return;
+            }
+
+            // PostgreSQL stores only valid UTF-8.
+            if (! mb_check_encoding($key, 'UTF-8')) {
+                $validator->errors()->add(
+                    'Idempotency-Key',
+                    'The Idempotency-Key header must be valid UTF-8.',
                 );
 
                 return;

@@ -172,6 +172,7 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `TOKEN_INVALID` | `401` | Request ke `/api/token/v1` tanpa token yang bisa dipakai: tidak dikirim, tidak dikenal, kedaluwarsa, dicabut, tanpa workspace, atau pemiliknya bukan lagi anggota workspace token. Pesannya "Token tidak valid atau sudah berakhir. Buat token baru di Console." `401` di route Console tetap tanpa `code`. Lihat [Token API](TOKEN_API.md#error). | - |
 | `TOKEN_SCOPE_MISSING` | `403` | Token tidak punya scope yang diperlukan route di `/api/token/v1`. | `required_scopes` (array of string) |
 | `API_TOKEN_SCOPE_NOT_ALLOWED` | `422` | Membuat token API dengan scope di atas peran akun saat ini di workspace token itu, misalnya `deploy` oleh pengamat (`viewer`). | `scopes` (scope yang ditolak), `role` (`owner`, `member`, atau `viewer`) |
+| `TOKEN_VARIABLE_RESERVED` | `422` | Hanya lewat token API: menambah, mengubah, atau menghapus variabel yang menentukan apa yang dijalankan atau dimuat build dan container (`RAILPACK_*`, `LD_*`, `NODE_OPTIONS`, dan sejenisnya, `TokenReservedVariable`). Console tetap bisa. Lihat [Token API](TOKEN_API.md#variabel). | `key` (nama variabel), `errors.key` |
 
 Anggota workspace project yang ditangguhkan dan admin menerima `409 PROJECT_SUSPENDED`. Pengguna lain tetap menerima `403` generik tanpa `code`, sehingga tidak bisa mengetahui status project orang lain.
 
@@ -381,7 +382,7 @@ Deployment yang hanya mengubah konfigurasi runtime tidak perlu mem-build ulang i
 1. `force_build` tidak `true`;
 2. project punya deployment aktif (`active_deployment_id`), apa pun status runtime-nya: melayani, tidur, atau crash, image-nya masih ada di node. Bila commit deployment aktif berbeda dari commit deployment baru tetapi commit deployment `previous` (`previous_active_deployment_id`) sama, dan node yang dipilih punya capability `image-rollback` (yang menyimpan image itu), deployment `previous` yang menjadi kandidat untuk syarat 3 sampai 6. Ini yang membuat [Deploy commit tertentu](#deploy-commit-tertentu) ke versi sebelumnya tanpa build;
 3. `commit_sha` kandidat sama dengan commit deployment baru;
-4. build fingerprint kandidat ada dan sama dengan yang baru (lihat di bawah);
+4. build fingerprint kandidat ada dan sama dengan yang baru (lihat di bawah), dan tidak ada variabel build-time yang ditulis lewat token API sejak image kandidat dibuat, apa pun nilainya; untuk variabel yang pernah ditulis token, tulisan dari Console juga dihitung (lihat [Authentication](AUTHENTICATION.md#token-api));
 5. deployment baru dipin ke node kandidat, dan node itu mengiklankan capability `image-reuse`;
 6. deployment yang mem-build image itu diketahui: kandidat sendiri, atau sumbernya bila kandidat juga memakai ulang image, sehingga rantai pakai ulang selalu menunjuk deployment yang mem-build.
 
@@ -471,7 +472,7 @@ Bila GitHub menolak token itu sendiri, API mengulang permintaan yang sama sekali
 | --- | --- | --- | --- |
 | `per_page` | 1 sampai 200 | 6 | Baris per halaman. |
 | `order` | `asc`, `desc` | `asc` | `desc` mulai dari baris terbaru, dan `next_cursor` berjalan ke baris yang lebih lama. Baca isi halaman terbalik untuk menampilkannya berurutan. |
-| `cursor` | string | - | Dari `meta.next_cursor`. Pakai bersama `order` yang sama dengan halaman sebelumnya. |
+| `cursor` | string | - | Dari `meta.next_cursor`. Pakai bersama `order` yang sama dengan halaman sebelumnya. Cursor lain dijawab `422` pada `cursor`, juga di daftar event, run jadwal, dan output run. |
 | `process` | nama worker, `job`, atau `web` | - | Hanya baris satu proses (ADR-022). `web` berarti baris milik deployment sendiri yang tidak membawa proses: build, perintah rilis, dan web. Tanpa parameter ini semua baris dikirim, seperti sebelumnya. Nilai yang tidak sesuai pola nama proses dijawab `422`; nama yang sesuai pola tetapi tidak dipakai proyek ini menghasilkan daftar kosong. |
 
 Klien yang tidak mengirim `order` tetap menerima urutan lama. Endpoint ini memakai limiter `api` (`SAKALA_API_RATE_LIMIT`, default 240 request per menit per user), jadi `order=desc&per_page=200` menjangkau baris terakhir log gagal dalam satu request. Bila kena limit, response `429` membawa `Retry-After`, dan header itu terbaca lintas origin lewat `exposed_headers` di `config/cors.php`. Endpoint event tetap paling banyak 10 per halaman tanpa `order`.

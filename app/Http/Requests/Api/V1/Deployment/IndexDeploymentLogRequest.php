@@ -6,6 +6,7 @@ namespace App\Http\Requests\Api\V1\Deployment;
 
 use App\Data\Deployment\DeploymentPaginateData;
 use App\Models\ProjectProcess;
+use App\Rules\KeysetCursor;
 use Illuminate\Foundation\Http\FormRequest;
 
 final class IndexDeploymentLogRequest extends FormRequest
@@ -26,7 +27,7 @@ final class IndexDeploymentLogRequest extends FormRequest
     {
         return [
             // `meta.next_cursor` of the previous page, sent with the same `order`.
-            'cursor' => ['sometimes', 'string'],
+            'cursor' => ['sometimes', 'string', KeysetCursor::sequence()],
             // Defaults to 6.
             'per_page' => ['sometimes', 'integer', 'between:1,'.self::MAX_PER_PAGE],
             // `asc` (the default) starts from the oldest line; `desc` from the newest, and `next_cursor` then walks back.

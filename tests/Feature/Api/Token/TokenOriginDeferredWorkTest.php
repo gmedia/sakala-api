@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Actions\Attachment\RedeployAfterCredentialRotationAction;
 use App\Actions\Database\DeployAfterDatabaseReadyAction;
 use App\Actions\Project\ServeStaticFilesAction;
+use App\Actions\Workspace\RemoveWorkspaceMemberAction;
 use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
 use App\Enums\AttachedRedeploySkipReason;
@@ -38,7 +39,9 @@ use Illuminate\Support\Facades\Queue;
  * keeps the admin's powers, as before.
  *
  * Each case uses an admin who was a member when asking and is a viewer by the
- * time the work runs: only the admin bypass could still deploy.
+ * time the work runs: only the admin bypass could still deploy. The project
+ * can also have moved to another workspace meanwhile, or the requester have
+ * left this one.
  */
 
 uses(RefreshDatabase::class);
@@ -56,10 +59,15 @@ beforeEach(function (): void {
 
 /** How the request was made, and what happened to the requester or the token before the work ran. */
 const TOKEN_ORIGIN_CASES = [
-    'Console session, then demoted' => [['token' => false, 'demote' => true, 'revoke' => false, 'started' => true]],
-    'token, then demoted' => [['token' => true, 'demote' => true, 'revoke' => false, 'started' => false]],
-    'token, still a member' => [['token' => true, 'demote' => false, 'revoke' => false, 'started' => true]],
-    'token revoked meanwhile' => [['token' => true, 'demote' => false, 'revoke' => true, 'started' => false]],
+    'Console session, then demoted' => [['token' => false, 'demote' => true, 'revoke' => false, 'move' => false, 'leave' => null, 'started' => true]],
+    'token, then demoted' => [['token' => true, 'demote' => true, 'revoke' => false, 'move' => false, 'leave' => null, 'started' => false]],
+    'token, still a member' => [['token' => true, 'demote' => false, 'revoke' => false, 'move' => false, 'leave' => null, 'started' => true]],
+    'token revoked meanwhile' => [['token' => true, 'demote' => false, 'revoke' => true, 'move' => false, 'leave' => null, 'started' => false]],
+    'Console session, project moved' => [['token' => false, 'demote' => false, 'revoke' => false, 'move' => true, 'leave' => null, 'started' => true]],
+    'token, project moved to another workspace of the same member' => [['token' => true, 'demote' => false, 'revoke' => false, 'move' => true, 'leave' => null, 'started' => false]],
+    'Console session, owner removed' => [['token' => false, 'demote' => false, 'revoke' => false, 'move' => false, 'leave' => 'removed', 'started' => true]],
+    'token, owner removed from the workspace' => [['token' => true, 'demote' => false, 'revoke' => false, 'move' => false, 'leave' => 'removed', 'started' => false]],
+    'token, owner removed but the token row left behind' => [['token' => true, 'demote' => false, 'revoke' => false, 'move' => false, 'leave' => 'row', 'started' => false]],
 ];
 
 /** @return array{admin: User, workspace: Workspace, token: PersonalAccessToken} */
@@ -85,7 +93,7 @@ function tokenOriginRequester(User $admin, PersonalAccessToken $token, bool $via
 }
 
 /** What happens between the request and the work. */
-function tokenOriginMeanwhile(User $admin, Workspace $workspace, PersonalAccessToken $token, array $case): void
+function tokenOriginMeanwhile(User $admin, Workspace $workspace, PersonalAccessToken $token, array $case, Project $project): void
 {
     if ($case['demote']) {
         WorkspaceMember::query()->where('workspace_id', $workspace->id)->where('user_id', $admin->id)->update(['role' => WorkspaceRole::Viewer]);
@@ -93,6 +101,24 @@ function tokenOriginMeanwhile(User $admin, Workspace $workspace, PersonalAccessT
 
     if ($case['revoke']) {
         $token->delete();
+    }
+
+    // The admin is a member there too, so only the token's workspace can refuse.
+    if ($case['move']) {
+        $other = teamWorkspace(User::factory()->create(), [[$admin, WorkspaceRole::Member]]);
+        $project->fresh()?->update(['workspace_id' => $other->id]);
+    }
+
+    if ($case['leave'] === 'removed') {
+        $membership = WorkspaceMember::query()->where('workspace_id', $workspace->id)->where('user_id', $admin->id)->sole();
+        app(RemoveWorkspaceMemberAction::class)->handle(User::query()->findOrFail($workspace->members()->where('role', WorkspaceRole::Owner)->value('user_id')), $workspace, $membership);
+
+        expect(PersonalAccessToken::query()->whereKey($token->id)->exists())->toBeFalse();
+    }
+
+    // What removing class staff at the moment a token is made can leave (docs/AUTHENTICATION.md, "Siklus hidup").
+    if ($case['leave'] === 'row') {
+        WorkspaceMember::query()->where('workspace_id', $workspace->id)->where('user_id', $admin->id)->delete();
     }
 }
 
@@ -166,7 +192,7 @@ test('a database that becomes ready deploys as the token it was asked with', fun
     $database = databaseIn($workspace, $node);
 
     app(ProjectDatabaseAttacher::class)->attach($admin, $database, $project, tokenOriginRequester($admin, $token, $case['token']));
-    tokenOriginMeanwhile($admin, $workspace, $token, $case);
+    tokenOriginMeanwhile($admin, $workspace, $token, $case, $project);
 
     app(DeployAfterDatabaseReadyAction::class)->handle($database->id);
 
@@ -200,7 +226,7 @@ test('a credential rotation redeploys as the token it was asked with', function 
 
     $command = issuedDatabaseCommand($database, AgentCommandType::RotateDatabasePassword, AgentCommandStatus::Succeeded);
     $command->update(['request_context' => CredentialRotation::requestContext(tokenOriginRequester($admin, $token, $case['token']), true)]);
-    tokenOriginMeanwhile($admin, $workspace, $token, $case);
+    tokenOriginMeanwhile($admin, $workspace, $token, $case, $project);
 
     app(RedeployAfterCredentialRotationAction::class)->handle($command->id);
 
@@ -238,7 +264,7 @@ test('the static-files migration redeploys a live version deployed with a token 
 
     expect($live->requested_via_token_id)->toBe($case['token'] ? $token->id : null);
 
-    tokenOriginMeanwhile($admin, $workspace, $token, $case);
+    tokenOriginMeanwhile($admin, $workspace, $token, $case, $project);
 
     $action = app(ServeStaticFilesAction::class);
     [$outcome] = $action->redeploy($action->candidates([$project->id]));

@@ -167,7 +167,7 @@ test('an admin sets and clears a user team cap', function (): void {
         ->assertJsonPath('data.max_owned_teams', null);
 
     expect($user->refresh()->maxOwnedTeams())->toBe(2)
-        ->and(AuditEvent::query()->where('action', 'user.max_owned_teams_changed')->pluck('metadata')->all())->toBe([
+        ->and(AuditEvent::query()->where('action', 'user.max_owned_teams_changed')->orderBy('id')->pluck('metadata')->all())->toBe([
             ['reason' => 'Dosen pengampu', 'from' => null, 'to' => 5],
             ['reason' => 'Semester selesai', 'from' => 5, 'to' => null],
         ]);
