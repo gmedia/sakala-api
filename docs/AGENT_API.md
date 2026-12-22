@@ -207,7 +207,8 @@ termasuk ID yang tidak dikenal dan deployment yang sudah tergantikan, diabaikan
 tanpa menolak heartbeat. Sampel yang lebih tua dari 10 menit dari jam API juga
 diabaikan, dan waktu di depan jam API disimpan sebagai waktu sekarang.
 
-Sampel digabung per replika per menit ke `project_metric_minutes`: jumlah sampel,
+Item worker membawa `process` dan untuk sekarang dibuang setelah divalidasi (lihat
+[Proses worker](#proses-worker-dan-runjob-adr-022)). Sampel web digabung per replika per menit ke `project_metric_minutes`: jumlah sampel,
 jumlah dan maksimum `cpu_percent` serta `memory_bytes`, `memory_limit_bytes` dari
 sampel terbaru, dan `restart_count` tertinggi. Sampel yang `sampled_at`-nya sama
 atau lebih tua dari sampel terakhir yang sudah tersimpan untuk replika dan menit
@@ -1279,7 +1280,7 @@ Efek di API, pada run jadwal (`schedule_runs`):
 
 **Log `process`.** Item log boleh membawa `process` (nama worker atau `job`, pola `^[a-z][a-z0-9-]*$`, paling panjang 30); nilai lain menolak batch dengan `422`. Baris tanpa `process` tetap seperti sebelumnya. Budget `max_total_bytes` dihitung terpisah per `process` (`agent_commands.process_log_bytes`), di samping `reported_log_bytes` untuk baris deployment sendiri, sehingga `422` budget satu worker tidak menghentikan baris lain. Hash idempotensi baris tanpa `process` tidak berubah.
 
-**Heartbeat `process`.** `crashed_details[]` dan `metrics[]` boleh membawa `process` (pola yang sama); `crashed_details[]` juga boleh membawa `restart_count` dan `running`. Item dengan `process` adalah worker: tidak pernah mengubah `runtime_status` proyek, dicatat di `deployments.crashed_processes` (per nama, dengan `since`), ditampilkan sebagai `crash` di `GET .../processes`, dan diberitahukan sekali per worker yang mulai crash (in-app dan email `project_issue`). Worker yang hilang dari daftar lengkap dianggap pulih; daftar terpotong tidak memulihkan apa pun. Sampel `metrics[]` dengan `process` tidak masuk metrik proyek, karena replika 0 worker akan tercampur dengan replika 0 web; sampel itu tetap tersimpan di `metadata` node. `unhealthy_details[].process` diterima tanpa diproses.
+**Heartbeat `process`.** `crashed_details[]` dan `metrics[]` boleh membawa `process` (pola yang sama); `crashed_details[]` juga boleh membawa `restart_count` dan `running`. Item dengan `process` adalah worker: tidak pernah mengubah `runtime_status` proyek, dicatat di `deployments.crashed_processes` (per nama, dengan `since`), ditampilkan sebagai `crash` di `GET .../processes`, dan diberitahukan sekali per worker yang mulai crash (in-app dan email `project_issue`). Worker yang hilang dari daftar lengkap dianggap pulih; daftar terpotong tidak memulihkan apa pun. Sampel `metrics[]` dengan `process` divalidasi lalu dibuang: belum masuk metrik proyek dan tidak tersimpan di mana pun, termasuk di `metadata` node (lihat [Baris per proses](DATABASE.md#baris-per-proses)). `unhealthy_details[].process` diterima tanpa diproses.
 
 **Kegagalan deploy `worker_start_failed`.** Kategori `start`, bisa diperbaiki pengguna; petunjuknya membaca log proses worker itu.
 

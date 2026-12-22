@@ -129,8 +129,11 @@ test('the agent worker heartbeat example records the crashing worker without mar
 
     // Web samples only: the worker's replica 0 does not merge into the web one.
     expect(ProjectMetricMinute::query()->where('deployment_id', $live->id)->sole())
+        ->process->toBe('web')
         ->sample_count->toBe(1)
-        ->memory_bytes_max->toBe(104857600);
+        ->memory_bytes_max->toBe(104857600)
+        // The samples are not kept in the node's metadata either.
+        ->and($node->fresh()->metadata['workloads'])->not->toHaveKey('metrics');
 
     Notification::assertSentTimes(UserAlertNotification::class, 2);
 

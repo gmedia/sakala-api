@@ -33,7 +33,11 @@ final class RollUpProjectMetricsAction
     public function handle(int $minuteRetentionHours, int $hourlyRetentionDays): array
     {
         $now = CarbonImmutable::now();
-        $start = $this->windowStart($now, $minuteRetentionHours);
+        $oldestWhole = $this->oldestWholeHour($now, $minuteRetentionHours);
+        $start = $this->windowStart($now, $oldestWhole);
+        // First: the roll-up fills nulls in its own window, and those can be
+        // the only sign that older hours need a recount.
+        $this->recountActiveMinutes($oldestWhole, $start);
         $hours = $this->rollUp($start, $now->startOfHour()->addHour());
 
         return [
@@ -43,13 +47,19 @@ final class RollUpProjectMetricsAction
         ];
     }
 
-    private function windowStart(CarbonImmutable $now, int $minuteRetentionHours): CarbonImmutable
+    /**
+     * The oldest hour whose minute rows are all still kept: recomputing a
+     * partly pruned hour would overwrite a complete hourly row.
+     */
+    private function oldestWholeHour(CarbonImmutable $now, int $minuteRetentionHours): CarbonImmutable
     {
-        // The oldest hour whose minute rows are all still kept: recomputing a
-        // partly pruned hour would overwrite a complete hourly row.
         $retained = $now->subHours($minuteRetentionHours);
-        $oldestWhole = $retained->equalTo($retained->startOfHour()) ? $retained : $retained->startOfHour()->addHour();
 
+        return $retained->equalTo($retained->startOfHour()) ? $retained : $retained->startOfHour()->addHour();
+    }
+
+    private function windowStart(CarbonImmutable $now, CarbonImmutable $oldestWhole): CarbonImmutable
+    {
         $previousHour = $now->startOfHour()->subHour();
         $latest = ProjectMetricHour::query()->max('bucket');
 
@@ -74,6 +84,7 @@ final class RollUpProjectMetricsAction
             ->where('bucket', '>=', $start->subHour())
             ->where('bucket', '<', $end)
             ->orderBy('deployment_id')
+            ->orderBy('process')
             ->orderBy('replica')
             ->orderBy('bucket')
             ->cursor();
@@ -85,7 +96,7 @@ final class RollUpProjectMetricsAction
         $written = 0;
 
         foreach ($minutes as $minute) {
-            $minuteSeries = $minute->deployment_id.'|'.$minute->replica;
+            $minuteSeries = $minute->deployment_id.'|'.$minute->process.'|'.$minute->replica;
 
             if ($minuteSeries !== $series) {
                 $series = $minuteSeries;
@@ -106,6 +117,7 @@ final class RollUpProjectMetricsAction
             $hours[$key] = $row === null ? [
                 'project_id' => $minute->project_id,
                 'deployment_id' => $minute->deployment_id,
+                'process' => $minute->process,
                 'replica' => $minute->replica,
                 'bucket' => $model->fromDateTime($hour),
                 'sample_count' => $minute->sample_count,
@@ -116,6 +128,8 @@ final class RollUpProjectMetricsAction
                 'memory_limit_bytes' => $minute->memory_limit_bytes,
                 'restart_count' => $minute->restart_count,
                 'restarts' => $restarts,
+                // Every minute row holds at least one sample.
+                'active_minutes' => 1,
                 'last_sampled_at' => $model->fromDateTime($minute->last_sampled_at),
             ] : [
                 ...$row,
@@ -128,10 +142,11 @@ final class RollUpProjectMetricsAction
                 'memory_limit_bytes' => $minute->memory_limit_bytes,
                 'restart_count' => $minute->restart_count,
                 'restarts' => $row['restarts'] + $restarts,
+                'active_minutes' => $row['active_minutes'] + 1,
                 'last_sampled_at' => $model->fromDateTime($minute->last_sampled_at),
             ];
 
-            // Rows come by replica, then by time, so every row but the one
+            // Rows come by process and replica, then by time, so every row but the one
             // being filled is final.
             if (count($hours) > self::BATCH_SIZE) {
                 $written += $this->flush($hours, keep: $key);
@@ -139,6 +154,43 @@ final class RollUpProjectMetricsAction
         }
 
         return $written + $this->flush($hours);
+    }
+
+    /**
+     * Correct the active minutes that a release without the column left
+     * behind, before this one was deployed or while it was rolled back. Its
+     * upsert skips the column, so a row it created holds null, while a row it
+     * only updated holds a count that stopped early and looks fine. Any null
+     * row therefore means every hour whose minute rows are kept is recounted
+     * up to `$end`, where the roll-up takes over. Without a null row, that
+     * release created no hour, so what it updated is in the roll-up's window
+     * (short of a sample that arrived late, just after an hour ended).
+     *
+     * Nothing else of the row changes, and a row whose minutes are not all
+     * there any more (the sample counts differ) is left. In one transaction,
+     * so an interrupted recount keeps its null rows and runs again.
+     */
+    private function recountActiveMinutes(CarbonImmutable $oldestWhole, CarbonImmutable $end): void
+    {
+        if (ProjectMetricHour::query()->where('bucket', '>=', $oldestWhole)->whereNull('active_minutes')->doesntExist()) {
+            return;
+        }
+
+        DB::transaction(function () use ($oldestWhole, $end): void {
+            for ($hour = $oldestWhole; $hour->lessThan($end); $hour = $hour->addHour()) {
+                $minutes = ProjectMetricMinute::query()
+                    ->whereColumn('project_metric_minutes.deployment_id', 'project_metric_hours.deployment_id')
+                    ->whereColumn('project_metric_minutes.process', 'project_metric_hours.process')
+                    ->whereColumn('project_metric_minutes.replica', 'project_metric_hours.replica')
+                    ->where('project_metric_minutes.bucket', '>=', $hour)
+                    ->where('project_metric_minutes.bucket', '<', $hour->addHour());
+
+                ProjectMetricHour::query()
+                    ->where('bucket', $hour)
+                    ->where('sample_count', $minutes->clone()->selectRaw('sum(sample_count)'))
+                    ->update(['active_minutes' => $minutes->clone()->selectRaw('count(*)')]);
+            }
+        });
     }
 
     /**

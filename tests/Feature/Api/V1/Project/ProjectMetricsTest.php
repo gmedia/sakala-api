@@ -170,6 +170,27 @@ test('30d averages the hourly totals within a step', function (): void {
         ->assertJsonPath('data.series.memory_bytes', [['t' => iso('2026-11-18 08:00:00'), 'avg' => 2000, 'max' => 5000]]);
 });
 
+test('worker rows never change the response', function (string $range, bool $perReplica): void {
+    [$owner, $project, $deployment] = metricsProject();
+    $url = metricsUrl($project, "range={$range}&per_replica=".($perReplica ? '1' : '0'));
+
+    metricMinuteRow($deployment, '2026-11-18 10:25:00', ['restart_count' => 1]);
+    metricMinuteRow($deployment, '2026-11-18 10:27:00', ['restart_count' => 2]);
+    metricHourRow($deployment, '2026-11-18 09:00:00');
+    $before = $this->actingAs($owner, 'web')->getJson($url)->assertOk()->getContent();
+
+    // Same minute, another minute, and as the newest row without a limit.
+    foreach (['10:25', '10:26', '10:29'] as $time) {
+        metricMinuteRow($deployment, "2026-11-18 {$time}:00", ['process' => 'queue', 'replica' => 1, 'cpu_percent_max' => 999.0, 'memory_limit_bytes' => null, 'restart_count' => 40]);
+    }
+
+    metricHourRow($deployment, '2026-11-18 09:00:00', ['process' => 'queue', 'replica' => 1, 'restarts' => 5]);
+    metricHourRow($deployment, '2026-11-18 10:00:00', ['process' => 'queue', 'replica' => 1, 'memory_limit_bytes' => null]);
+
+    expect($before)->toContain('"t":')
+        ->and($this->actingAs($owner, 'web')->getJson($url)->assertOk()->getContent())->toBe($before);
+})->with(['1h', '6h', '24h', '7d', '30d'])->with([false, true]);
+
 test('every range has its step and window', function (ProjectMetricsRange $range, int $step, string $oldestKept, string $tooOld): void {
     [$owner, $project, $deployment] = metricsProject();
     $row = $range->readsHourlyRollups() ? metricHourRow(...) : metricMinuteRow(...);

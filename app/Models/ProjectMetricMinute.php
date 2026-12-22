@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 /**
- * One replica of one deployment over one minute, merged from every sample the
+ * One replica of one process of one deployment over one minute, merged from every sample the
  * node sent for that minute. Written by heartbeats, folded into
  * ProjectMetricHour by `projects:roll-up-metrics`, and pruned after
  * `sakala.metrics.minute_retention_hours`.
@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property string $project_id
  * @property string $deployment_id
+ * @property string $process `web`, or the name of a worker (ProjectProcess).
  * @property int $replica
  * @property Carbon $bucket Start of the minute, UTC.
  * @property int $sample_count
@@ -31,6 +32,7 @@ use Illuminate\Support\Carbon;
 #[Fillable([
     'project_id',
     'deployment_id',
+    'process',
     'replica',
     'bucket',
     'sample_count',
@@ -48,12 +50,17 @@ class ProjectMetricMinute extends Model
 
     public const BUCKET_SECONDS = 60;
 
-    /** The upsert key: one row per replica of a deployment per minute. */
-    public const UNIQUE_BY = ['deployment_id', 'replica', 'bucket'];
+    /** The upsert key: one row per replica of a deployment's process per minute. */
+    public const UNIQUE_BY = ['deployment_id', 'process', 'replica', 'bucket'];
 
     public $timestamps = false;
 
     protected $table = self::TABLE;
+
+    /** @var array<string, string> */
+    protected $attributes = [
+        'process' => ProjectProcess::WEB_PROCESS,
+    ];
 
     /** @return array<string, string> */
     protected function casts(): array

@@ -12,6 +12,7 @@ use App\Models\AgentCommand;
 use App\Models\Project;
 use App\Models\ProjectMetricHour;
 use App\Models\ProjectMetricMinute;
+use App\Models\ProjectProcess;
 use App\Support\Metrics\RestartCounter;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,7 +21,8 @@ use Illuminate\Database\Eloquent\Collection;
 /**
  * Metric series of a project for GET app/projects/{project}/metrics.
  *
- * Every stored row (minute or hour) is one replica of one deployment. For each
+ * Only the web process: worker rows are never part of the series. Every such
+ * row (minute or hour) is one replica of one deployment. For each
  * source bucket the replicas are summed: CPU and memory averages add up, and
  * so do the maxima, which makes the total maximum an upper bound (replicas
  * rarely peak in the same minute). A step longer than the source bucket then
@@ -144,6 +146,7 @@ final class GetProjectMetricsAction
     {
         return $query
             ->where('project_id', $project->id)
+            ->where('process', ProjectProcess::WEB_PROCESS)
             ->where('bucket', '>=', $from)
             ->where('bucket', '<=', $to)
             ->orderBy('deployment_id')

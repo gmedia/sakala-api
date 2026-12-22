@@ -55,6 +55,7 @@ function metricHourRow(Deployment $deployment, DateTimeInterface|string $bucket,
         'memory_limit_bytes' => 4000,
         'restart_count' => 0,
         'restarts' => 0,
+        'active_minutes' => 60,
         'last_sampled_at' => $bucket->addMinutes(59),
         ...$overrides,
     ]);
