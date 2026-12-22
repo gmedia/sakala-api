@@ -66,7 +66,7 @@ test('running the migration again after its columns exist changes nothing', func
         $this->markTestSkipped('CREATE INDEX CONCURRENTLY cannot run inside the test transaction; see the concurrency suite.');
     }
 
-    $migration = require database_path('migrations/2026_12_22_000001_add_process_to_project_metric_tables.php');
+    $migration = require database_path('migrations/2026_12_22_000002_add_process_to_project_metric_tables.php');
 
     $migration->up();
 

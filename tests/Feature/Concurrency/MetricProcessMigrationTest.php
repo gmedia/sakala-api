@@ -7,7 +7,7 @@ use App\Models\ProjectMetricMinute;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
-const METRIC_PROCESS_MIGRATION = 'database/migrations/2026_12_22_000001_add_process_to_project_metric_tables.php';
+const METRIC_PROCESS_MIGRATION = 'database/migrations/2026_12_22_000002_add_process_to_project_metric_tables.php';
 
 beforeEach(function (): void {
     concurrencyRequiresPostgres();
