@@ -12,13 +12,18 @@ Tanpa `--json`, hasil yang sama dicetak satu baris per pemeriksaan untuk dibaca 
 
 ## Exit code
 
-| Exit code | Arti |
-| --- | --- |
-| `0` | Semua pemeriksaan berjalan. **Bukan berarti semuanya sehat**: baca `status`. |
-| `1` | Paling sedikit satu pemeriksaan tidak bisa berjalan (`status` `error`), misalnya database mati. Baris JSON tetap dicetak kalau aplikasinya masih bisa boot. |
-| Lainnya | Perintah tidak selesai (container mati, `143` dari `timeout` di image Alpine, PHP fatal). Baris JSON bisa tidak ada. |
+| Exit code | Baris JSON | Arti |
+| --- | --- | --- |
+| `0` | Selalu ada | Semua pemeriksaan berjalan. **Bukan berarti semuanya sehat**: baca `status`. |
+| `1` | Ada | Paling sedikit satu pemeriksaan tidak bisa berjalan (`status` `error`), misalnya database mati. |
+| `1` | Tidak ada | Perintahnya tidak jalan: container `api` mati, image belum punya perintah ini, atau aplikasi gagal boot. |
+| Lainnya | Tidak ada | Perintah terputus, misalnya `143` dari `timeout` di image Alpine, atau PHP fatal. |
 
-Jadi exit code selain `0` sendiri sudah layak jadi alert. Penyebab `error` ada di log API, tidak pernah di output.
+Exit code selain `0` sendiri sudah layak jadi alert. Untuk membedakan sebabnya, periksa apakah stdout berisi baris JSON, jangan mengandalkan angkanya.
+
+**Jangan meneruskan stderr ke luar host.** Penyebab `error` dicatat ke log aplikasi. Dengan `LOG_CHANNEL=stderr` (setelan di server), log itu keluar di stderr perintah ini, bukan di `docker compose logs api`, dan bisa berisi alamat database serta query. Simpan stderr di journal host untuk penyelidikan, dan susun teks alert hanya dari JSON.
+
+Tunggu dua hasil berturut-turut sebelum mengirim alert. Restart agent, deploy, atau cache yang baru dikosongkan bisa membuat satu hasil `problem` atau `error` yang hilang sendiri di menit berikutnya.
 
 ## Output JSON
 
@@ -98,7 +103,7 @@ Instance Edge yang tokennya tidak dicabut dan pernah terlihat, dinilai dengan at
 
 ### `scheduler`
 
-`platform:heartbeat` berjalan setiap menit dan mencatat waktunya di cache. `problem` bila catatan itu lebih tua dari `stale_after_seconds`, atau tidak ada. Setelah deploy pertama yang membawa perintah ini, atau setelah cache dikosongkan, catatannya baru ada paling lama satu menit kemudian, jadi pembacanya sebaiknya menunggu dua hasil berturut-turut sebelum mengirim alert.
+`platform:heartbeat` berjalan setiap menit dan mencatat waktunya di cache. `problem` bila catatan itu lebih tua dari `stale_after_seconds`, atau tidak ada. Setelah deploy pertama yang membawa perintah ini, atau setelah cache dikosongkan, catatannya baru ada sekitar satu menit kemudian.
 
 | Field | Tipe | Arti |
 | --- | --- | --- |
@@ -108,8 +113,8 @@ Instance Edge yang tokennya tidak dicabut dan pernah terlihat, dinilai dengan at
 
 ### `custom_domains`
 
-Informasi untuk pemeriksaan sertifikat di host, tidak pernah `problem`. `hostnames` adalah custom domain yang sertifikatnya dipegang Edge, sama dengan `custom_routes` di [tabel route Edge](EDGE_API.md); kosong dan `skipped` selama `SAKALA_CUSTOM_DOMAINS_ENABLED` mati.
+Informasi untuk pemeriksaan sertifikat di host, tidak pernah `problem`. `hostnames` adalah custom domain terverifikasi yang harus dilayani Edge, sama dengan `custom_routes` di [tabel route Edge](EDGE_API.md); kosong dan `skipped` selama `SAKALA_CUSTOM_DOMAINS_ENABLED` mati. Sertifikatnya belum tentu ada: domain bisa baru diverifikasi, atau DNS-nya sedang rusak di sisi pemiliknya ([Custom Domains](CUSTOM_DOMAINS.md)). Jadi sertifikat yang tidak ada bukan bukti Edge bermasalah.
 
 ## Yang tidak ada di output
 
-Output tidak pernah berisi email, alamat IP, token, isi job, atau pesan exception. Nama node dan Edge ditentukan admin, jadi jangan menamai node dengan alamat IP. `hostnames` adalah domain milik pengguna: pakai hanya di host untuk mengecek sertifikat, dan sebut di alert hanya domain yang bermasalah.
+Stdout tidak pernah berisi email, alamat IP, token, isi job, atau pesan exception. Nama node dan Edge ditentukan admin, jadi jangan menamai node dengan alamat IP. `hostnames` adalah domain milik pengguna: pakai hanya di host untuk mengecek sertifikat, dan sebut di alert hanya domain yang bermasalah.

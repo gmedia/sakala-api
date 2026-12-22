@@ -26,7 +26,8 @@ use Throwable;
  * (the host script checks units, backups, disk, and certificates). Changes no
  * platform state; at most it fills the Edge route table cache every Edge poll
  * fills too. Each check fails alone: a broken one reads `error`, and the
- * exception goes to the log, never into the report.
+ * exception goes to the application log, never into the report. With
+ * LOG_CHANNEL=stderr that log is the stderr of the command.
  *
  * Nothing here may put an email, IP address, token, or job payload in the
  * report: the host script forwards parts of it outside the platform.
@@ -220,9 +221,10 @@ final class GetPlatformHealthAction
     }
 
     /**
-     * The custom domains the Edge holds a certificate for, read from its own
-     * route table so both always agree. Information for the host's certificate
-     * check, never a problem by itself.
+     * The verified custom domains the Edge should serve, read from its own
+     * route table so both always agree; a new one may not have a certificate
+     * yet. Information for the host's certificate check, never a problem by
+     * itself.
      */
     private function customDomains(): PlatformCheckData
     {

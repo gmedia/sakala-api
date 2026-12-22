@@ -195,6 +195,22 @@ test('an unhealthy Edge is reported by the rules of edge:check-health, without c
         ->and($stale->fresh()->unhealthy_since)->toBeNull();
 });
 
+test('an Edge behind the current route table or reporting a failure is unhealthy', function (): void {
+    $long = now()->subMinutes(10);
+    // On the current revision again; edge:check-health has not cleared the mark yet.
+    healthEdge('edge-current', ['revision_mismatch_since' => $long]);
+    healthEdge('edge-behind', ['revision_mismatch_since' => $long, 'last_applied_revision' => str_repeat('a', 64)]);
+    healthEdge('edge-failing', ['last_status' => 'caddy_reload_failed', 'status_since' => $long]);
+
+    $edges = platformHealth()[1]['checks']['edges'];
+
+    expect($edges['monitored'])->toBe(3)
+        ->and(array_column($edges['unhealthy'], 'reasons', 'name'))->toBe([
+            'edge-behind' => ['revision_behind'],
+            'edge-failing' => ['status'],
+        ]);
+});
+
 test('a job ready for more than ten minutes is a problem on any queue', function (): void {
     queuedJob(5);
     queuedJob(601, queue: 'learn');
