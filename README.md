@@ -88,6 +88,7 @@ Padanan Sail tersedia melalui `make up`, `make test`, dan target lain di `Makefi
 - [Autentikasi](docs/AUTHENTICATION.md)
 - [Agent API](docs/AGENT_API.md)
 - [Development](docs/DEVELOPMENT.md)
+- [Kesehatan Platform](docs/PLATFORM_HEALTH.md)
 - [Kebijakan Retensi Log](docs/LOG_RETENTION.md)
 - [Email](docs/EMAIL.md)
 - [Security](SECURITY.md)

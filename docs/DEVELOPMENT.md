@@ -102,7 +102,7 @@ Kegagalan yang tidak terduga (misalnya database tidak bisa dihubungi) keluar den
 
 ## Scheduler
 
-Beberapa proses control plane berjalan lewat scheduler Laravel (`agent:assign-commands`, `agent:expire-commands`, `agent:mark-offline-nodes`, `edge:check-health`, prune/usage signals). Jalankan `php artisan schedule:work` (atau `sail artisan schedule:work`) di terminal terpisah saat menguji alur agent secara lokal.
+Beberapa proses control plane berjalan lewat scheduler Laravel (`agent:assign-commands`, `agent:expire-commands`, `agent:mark-offline-nodes`, `edge:check-health`, `platform:heartbeat`, prune/usage signals). Jalankan `php artisan schedule:work` (atau `sail artisan schedule:work`) di terminal terpisah saat menguji alur agent secara lokal.
 
 ## Tanpa Docker
 

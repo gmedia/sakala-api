@@ -1,0 +1,242 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Actions\System;
+
+use App\Actions\Edge\EvaluateEdgeHealthAction;
+use App\Actions\Edge\GetEdgeRouteTableAction;
+use App\Data\Edge\EdgeCustomRouteData;
+use App\Data\System\PlatformCheckData;
+use App\Data\System\PlatformHealthData;
+use App\Enums\AgentAuthStatus;
+use App\Enums\EdgeHealthReason;
+use App\Enums\PlatformCheckStatus;
+use App\Models\AgentNode;
+use App\Models\EdgeToken;
+use App\Support\System\SchedulerHeartbeat;
+use Carbon\CarbonImmutable;
+use Closure;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+
+/**
+ * What `platform:health` reports: only what the control plane itself knows
+ * (the host script checks units, backups, disk, and certificates). Changes no
+ * platform state; at most it fills the Edge route table cache every Edge poll
+ * fills too. Each check fails alone: a broken one reads `error`, and the
+ * exception goes to the application log, never into the report. With
+ * LOG_CHANNEL=stderr that log is the stderr of the command.
+ *
+ * Nothing here may put an email, IP address, token, or job payload in the
+ * report: the host script forwards parts of it outside the platform.
+ */
+final class GetPlatformHealthAction
+{
+    /** A job ready for this long has no worker. */
+    public const QUEUE_MAX_WAITING_SECONDS = 600;
+
+    public const FAILED_JOBS_WINDOW_SECONDS = 3600;
+
+    /** `platform:heartbeat` runs every minute; this allows a few late or skipped runs. */
+    public const SCHEDULER_STALE_AFTER_SECONDS = 300;
+
+    public function __construct(
+        private readonly GetEdgeRouteTableAction $routeTable,
+        private readonly EvaluateEdgeHealthAction $evaluateEdge,
+        private readonly SchedulerHeartbeat $heartbeat,
+    ) {}
+
+    public function handle(): PlatformHealthData
+    {
+        $now = now()->toImmutable()->startOfSecond();
+
+        return new PlatformHealthData($now, [
+            'agent_nodes' => $this->attempt(fn (): PlatformCheckData => $this->agentNodes($now)),
+            'edges' => $this->attempt(fn (): PlatformCheckData => $this->edges($now)),
+            'queue' => $this->attempt(fn (): PlatformCheckData => $this->queue($now)),
+            'scheduler' => $this->attempt(fn (): PlatformCheckData => $this->scheduler($now)),
+            'custom_domains' => $this->attempt(fn (): PlatformCheckData => $this->customDomains()),
+        ]);
+    }
+
+    /** @param  Closure(): PlatformCheckData  $check */
+    private function attempt(Closure $check): PlatformCheckData
+    {
+        try {
+            return $check();
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return new PlatformCheckData(PlatformCheckStatus::Error);
+        }
+    }
+
+    /**
+     * Judged by the age of the last heartbeat, not by the stored `offline`
+     * status: `agent:mark-offline-nodes` writes that, so it would hide an
+     * offline node while the scheduler is down. A node that never sent a
+     * heartbeat is still being set up, and one whose credential is revoked or
+     * suspended is out of service on purpose.
+     */
+    private function agentNodes(CarbonImmutable $now): PlatformCheckData
+    {
+        $offlineAfter = (int) config('sakala.agent.offline_after_seconds');
+        $threshold = $now->subSeconds($offlineAfter);
+        $nodes = AgentNode::query()
+            ->where('auth_status', AgentAuthStatus::Active)
+            ->whereNotNull('last_seen_at')
+            ->orderBy('name')
+            ->get(['id', 'name', 'status', 'last_seen_at']);
+        $offline = [];
+
+        foreach ($nodes as $node) {
+            if ($node->last_seen_at === null || $node->last_seen_at->greaterThanOrEqualTo($threshold)) {
+                continue;
+            }
+
+            $offline[] = [
+                'name' => $node->name,
+                'status' => $node->status->value,
+                'last_seen_at' => $node->last_seen_at->toIso8601ZuluString(),
+                'last_seen_age_seconds' => $this->ageInSeconds($node->last_seen_at, $now),
+            ];
+        }
+
+        return PlatformCheckData::found($offline !== [], [
+            'monitored' => $nodes->count(),
+            'offline_after_seconds' => $offlineAfter,
+            'offline' => $offline,
+        ]);
+    }
+
+    /** The rules of `edge:check-health` and the admin Edge list, judged now. */
+    private function edges(CarbonImmutable $now): PlatformCheckData
+    {
+        $currentRevision = $this->routeTable->handle()->revision;
+        $monitored = 0;
+        $unhealthy = [];
+
+        foreach (EdgeToken::query()->orderBy('name')->get() as $token) {
+            $health = $this->evaluateEdge->handle($token, $currentRevision, $now);
+
+            if ($health->healthy === null) {
+                continue;
+            }
+
+            $monitored++;
+
+            if ($health->isUnhealthy()) {
+                $unhealthy[] = [
+                    'name' => $token->name,
+                    'reasons' => array_map(static fn (EdgeHealthReason $reason): string => $reason->value, $health->reasons),
+                    'unhealthy_since' => $health->unhealthySince?->toIso8601ZuluString(),
+                    'last_seen_at' => $token->last_used_at?->toIso8601ZuluString(),
+                ];
+            }
+        }
+
+        return PlatformCheckData::found($unhealthy !== [], [
+            'monitored' => $monitored,
+            'unhealthy' => $unhealthy,
+        ]);
+    }
+
+    /**
+     * The waiting time is only measured on the `database` queue driver, the
+     * one Sakala runs with; `sync` has no queue, and others are not read.
+     */
+    private function queue(CarbonImmutable $now): PlatformCheckData
+    {
+        /** @var array{driver?: string, connection?: string|null, table?: string, retry_after?: int} $connection */
+        $connection = (array) config('queue.connections.'.config('queue.default'));
+        $measured = ($connection['driver'] ?? null) === 'database';
+        $oldestWaiting = $measured ? $this->oldestWaitingSeconds($connection, $now) : null;
+        $failed = $this->failedJobsSince($now->subSeconds(self::FAILED_JOBS_WINDOW_SECONDS));
+
+        $status = match (true) {
+            $failed > 0, $oldestWaiting !== null && $oldestWaiting > self::QUEUE_MAX_WAITING_SECONDS => PlatformCheckStatus::Problem,
+            ! $measured => PlatformCheckStatus::Skipped,
+            default => PlatformCheckStatus::Ok,
+        };
+
+        return new PlatformCheckData($status, [
+            'oldest_waiting_seconds' => $oldestWaiting,
+            'max_waiting_seconds' => self::QUEUE_MAX_WAITING_SECONDS,
+            'failed_last_hour' => $failed,
+        ]);
+    }
+
+    /**
+     * How long the oldest job a worker could take has been ready, on any
+     * queue; null when none waits. The same condition as Laravel's
+     * DatabaseQueue::pop(): ready and unreserved, or reserved by a worker that
+     * died. A job being worked on, or delayed, does not count.
+     *
+     * @param  array{connection?: string|null, table?: string, retry_after?: int}  $connection
+     */
+    private function oldestWaitingSeconds(array $connection, CarbonImmutable $now): ?int
+    {
+        $timestamp = $now->getTimestamp();
+        $availableAt = DB::connection($connection['connection'] ?? null)
+            ->table($connection['table'] ?? 'jobs')
+            ->where(static fn (Builder $query): Builder => $query
+                ->where(static fn (Builder $ready): Builder => $ready
+                    ->whereNull('reserved_at')
+                    ->where('available_at', '<=', $timestamp))
+                ->orWhere('reserved_at', '<=', $timestamp - (int) ($connection['retry_after'] ?? 0)))
+            ->min('available_at');
+
+        return $availableAt === null ? null : max(0, $timestamp - (int) $availableAt);
+    }
+
+    /** Null when failed jobs are not kept in a database. */
+    private function failedJobsSince(CarbonImmutable $since): ?int
+    {
+        /** @var array{driver?: string|null, database?: string|null, table?: string} $failed */
+        $failed = (array) config('queue.failed');
+
+        if (! in_array($failed['driver'] ?? null, ['database', 'database-uuids'], true)) {
+            return null;
+        }
+
+        return DB::connection($failed['database'] ?? null)
+            ->table($failed['table'] ?? 'failed_jobs')
+            ->where('failed_at', '>=', $since)
+            ->count();
+    }
+
+    /** A heartbeat that was never recorded is stale too: nothing shows the scheduler runs. */
+    private function scheduler(CarbonImmutable $now): PlatformCheckData
+    {
+        $lastAt = $this->heartbeat->lastAt();
+        $age = $lastAt === null ? null : $this->ageInSeconds($lastAt, $now);
+
+        return PlatformCheckData::found($age === null || $age > self::SCHEDULER_STALE_AFTER_SECONDS, [
+            'last_heartbeat_at' => $lastAt?->toIso8601ZuluString(),
+            'age_seconds' => $age,
+            'stale_after_seconds' => self::SCHEDULER_STALE_AFTER_SECONDS,
+        ]);
+    }
+
+    /**
+     * The verified custom domains the Edge should serve, read from its own
+     * route table so both always agree; a new one may not have a certificate
+     * yet. Information for the host's certificate check, never a problem by
+     * itself.
+     */
+    private function customDomains(): PlatformCheckData
+    {
+        $routes = $this->routeTable->handle()->customRoutes;
+
+        return new PlatformCheckData($routes === null ? PlatformCheckStatus::Skipped : PlatformCheckStatus::Ok, [
+            'hostnames' => array_map(static fn (EdgeCustomRouteData $route): string => $route->host, $routes ?? []),
+        ]);
+    }
+
+    private function ageInSeconds(CarbonImmutable $moment, CarbonImmutable $now): int
+    {
+        return max(0, $now->getTimestamp() - $moment->getTimestamp());
+    }
+}
