@@ -1,0 +1,113 @@
+# Kesehatan Platform
+
+`php artisan platform:health` memeriksa bagian platform yang hanya diketahui API: node runtime, Sakala Edge, queue, dan scheduler. Perintah ini tidak mengubah state platform dan tidak mengirim notifikasi. Script timer di host (`platform-alerts.sh` di `sakala-deployment`) yang menjalankannya lalu memutuskan kapan mengirim alert; unit systemd, backup, disk, dan sertifikat diperiksa script itu sendiri.
+
+```bash
+docker compose exec -T api php artisan platform:health --json
+```
+
+Tanpa `--json`, hasil yang sama dicetak satu baris per pemeriksaan untuk dibaca manusia; bentuk teksnya bukan kontrak.
+
+## Exit code
+
+| Exit code | Arti |
+| --- | --- |
+| `0` | Semua pemeriksaan berjalan. **Bukan berarti semuanya sehat**: baca `status`. |
+| `1` | Paling sedikit satu pemeriksaan tidak bisa berjalan (`status` `error`), misalnya database mati. Baris JSON tetap dicetak kalau aplikasinya masih bisa boot. |
+| Lainnya | Perintah tidak selesai (container mati, `timeout`, PHP fatal). Baris JSON bisa tidak ada. |
+
+Jadi exit code selain `0` sendiri sudah layak jadi alert. Penyebab `error` ada di log API, tidak pernah di output.
+
+## Output JSON
+
+Dengan `--json`, stdout berisi tepat satu baris JSON. Ini kontrak stabil, dikunci oleh [`schemas/platform-health-v1.json`](schemas/platform-health-v1.json) dan `tests/Feature/Console/PlatformHealthCommandTest.php`: field, pemeriksaan, dan nilai `reasons` boleh bertambah, jadi pembacanya harus mengabaikan yang tidak dikenal. `schema_version` naik hanya kalau field yang ada dihapus, diganti nama, atau berubah tipe.
+
+```json
+{
+  "schema_version": 1,
+  "status": "problem",
+  "checked_at": "2026-12-22T10:00:00Z",
+  "checks": {
+    "agent_nodes": {
+      "status": "problem",
+      "monitored": 2,
+      "offline_after_seconds": 60,
+      "offline": [
+        { "name": "runtime-1", "status": "offline", "last_seen_at": "2026-12-22T09:55:00Z", "last_seen_age_seconds": 300 }
+      ]
+    },
+    "edges": {
+      "status": "problem",
+      "monitored": 1,
+      "unhealthy": [
+        { "name": "edge-1", "reasons": ["stale"], "unhealthy_since": "2026-12-22T09:58:00Z", "last_seen_at": "2026-12-22T09:53:00Z" }
+      ]
+    },
+    "queue": { "status": "ok", "oldest_waiting_seconds": 2, "max_waiting_seconds": 600, "failed_last_hour": 0 },
+    "scheduler": { "status": "ok", "last_heartbeat_at": "2026-12-22T09:59:30Z", "age_seconds": 30, "stale_after_seconds": 300 },
+    "custom_domains": { "status": "ok", "hostnames": ["www.contoh.ac.id"] }
+  }
+}
+```
+
+Semua waktu dalam UTC, presisi detik.
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `schema_version` | integer | Versi bentuk JSON ini. |
+| `status` | `ok` \| `problem` | `problem` bila ada pemeriksaan yang `problem` atau `error`. |
+| `checked_at` | string | Kapan diperiksa. |
+| `checks.<nama>.status` | `ok` \| `problem` \| `error` \| `skipped` | `error`: pemeriksaannya sendiri gagal, dan field lain di pemeriksaan itu **tidak ada**. `skipped`: tidak berlaku untuk konfigurasi ini, dan field lain tetap ada. |
+
+### `agent_nodes`
+
+Node dengan credential aktif yang pernah mengirim heartbeat. `problem` bila ada yang heartbeat terakhirnya lebih tua dari `SAKALA_AGENT_OFFLINE_AFTER_SECONDS`. Umurnya dihitung saat itu juga, bukan dari status `offline` yang ditulis scheduler, jadi tetap benar ketika scheduler mati. Node yang sengaja dipensiunkan berhenti dihitung setelah tokennya dicabut.
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `monitored` | integer | Jumlah node yang dinilai. |
+| `offline_after_seconds` | integer | Batas umur heartbeat. |
+| `offline[].name` | string | Nama node. |
+| `offline[].status` | string | Status yang tersimpan; bisa belum `offline` bila scheduler belum sempat menulisnya. |
+| `offline[].last_seen_at` | string | Heartbeat terakhir. |
+| `offline[].last_seen_age_seconds` | integer | Umur heartbeat terakhir. |
+
+### `edges`
+
+Instance Edge yang tokennya tidak dicabut dan pernah terlihat, dinilai dengan aturan yang sama dengan `edge:check-health` ([Pemantauan](EDGE_API.md#pemantauan)). `problem` bila ada yang tidak sehat.
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `monitored` | integer | Jumlah Edge yang dinilai. |
+| `unhealthy[].name` | string | Nama Edge. |
+| `unhealthy[].reasons` | array of string | `stale`, `status`, `revision_behind`. |
+| `unhealthy[].unhealthy_since` | string | Kapan melewati batas `SAKALA_EDGE_STALE_AFTER_SECONDS`. |
+| `unhealthy[].last_seen_at` | string | Kontak terakhir. |
+
+### `queue`
+
+`problem` bila job tertua yang siap dikerjakan sudah menunggu lebih dari `max_waiting_seconds`, atau ada job yang gagal dalam satu jam terakhir. Job yang sedang dikerjakan atau sengaja ditunda tidak dihitung. Alert dari job gagal reda sendiri satu jam setelah kegagalan terakhir; detailnya ada di `php artisan queue:failed`.
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `oldest_waiting_seconds` | integer \| `null` | Lama menunggu job tertua; `null` bila tidak ada yang menunggu, atau driver queue bukan `database` (`status` lalu `skipped`, kecuali ada job gagal). |
+| `max_waiting_seconds` | integer | Batasnya, 600. |
+| `failed_last_hour` | integer \| `null` | Jumlah job gagal; `null` bila job gagal tidak disimpan di database. |
+
+### `scheduler`
+
+`platform:heartbeat` berjalan setiap menit dan mencatat waktunya di cache. `problem` bila catatan itu lebih tua dari `stale_after_seconds`, atau tidak ada. Setelah deploy pertama yang membawa perintah ini, atau setelah cache dikosongkan, catatannya baru ada paling lama satu menit kemudian, jadi pembacanya sebaiknya menunggu dua hasil berturut-turut sebelum mengirim alert.
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `last_heartbeat_at` | string \| `null` | Kapan scheduler terakhir berjalan. |
+| `age_seconds` | integer \| `null` | Umur catatan itu. |
+| `stale_after_seconds` | integer | Batasnya, 300. |
+
+### `custom_domains`
+
+Informasi untuk pemeriksaan sertifikat di host, tidak pernah `problem`. `hostnames` adalah custom domain yang sertifikatnya dipegang Edge, sama dengan `custom_routes` di [tabel route Edge](EDGE_API.md); kosong dan `skipped` selama `SAKALA_CUSTOM_DOMAINS_ENABLED` mati.
+
+## Yang tidak ada di output
+
+Output tidak pernah berisi email, alamat IP, token, isi job, atau pesan exception. Nama node dan Edge ditentukan admin, jadi jangan menamai node dengan alamat IP. `hostnames` adalah domain milik pengguna: pakai hanya di host untuk mengecek sertifikat, dan sebut di alert hanya domain yang bermasalah.

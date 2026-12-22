@@ -12,6 +12,7 @@ use App\Console\Commands\DispatchSchedulesCommand;
 use App\Console\Commands\EnforceDatabaseStorageQuotaCommand;
 use App\Console\Commands\ExpireAgentCommandsCommand;
 use App\Console\Commands\MarkOfflineAgentNodesCommand;
+use App\Console\Commands\PlatformHeartbeatCommand;
 use App\Console\Commands\PruneClassroomInvitationsCommand;
 use App\Console\Commands\PruneDeploymentLogsCommand;
 use App\Console\Commands\PruneNotificationsCommand;
@@ -29,6 +30,12 @@ use App\Console\Commands\UptimeSweepCommand;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
+
+// Read by platform:health to tell that the scheduler runs. No overlap or
+// one-server mutex, unlike the rest: a mutex left behind by a killed run would
+// silence the heartbeat for a day, and writing it twice does no harm.
+Schedule::command(PlatformHeartbeatCommand::class)
+    ->everyMinute();
 
 Schedule::command(AssignAgentCommandsCommand::class)
     ->everyMinute()
