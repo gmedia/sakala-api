@@ -10,10 +10,12 @@ use App\Enums\ClassroomNotice;
 use App\Enums\DeploymentStatus;
 use App\Enums\EdgeHealthReason;
 use App\Enums\ProjectAlert;
+use App\Enums\TwoFactorNotice;
 use App\Enums\UptimeFailureReason;
 use App\Models\User;
 use App\Notifications\Account\AccountDeletedNotification;
 use App\Notifications\Account\ApiTokenCreatedNotification;
+use App\Notifications\Account\TwoFactorNotification;
 use App\Notifications\Auth\ConfirmEmailChangeNotification;
 use App\Notifications\Auth\EmailChangeNoticeNotification;
 use App\Notifications\Auth\ExistingAccountRegistrationNotification;
@@ -294,6 +296,31 @@ final class MailPreviewCatalog
             'api-token-created' => [
                 'trigger' => 'Pengguna membuat token API di Console (api #130), saat pengiriman email menyala',
                 'notification' => new ApiTokenCreatedNotification('github-actions', 'Tim Proyek Akhir', CarbonImmutable::parse('2027-03-12 08:00:00', 'UTC')),
+                'notifiable' => $user,
+            ],
+            'two-factor-enabled' => [
+                'trigger' => 'Pengguna menyalakan verifikasi dua langkah',
+                'notification' => new TwoFactorNotification(TwoFactorNotice::Enabled),
+                'notifiable' => $user,
+            ],
+            'two-factor-disabled' => [
+                'trigger' => 'Pengguna mematikan verifikasi dua langkah',
+                'notification' => new TwoFactorNotification(TwoFactorNotice::Disabled),
+                'notifiable' => $user,
+            ],
+            'two-factor-codes-regenerated' => [
+                'trigger' => 'Pengguna membuat ulang kode cadangan',
+                'notification' => new TwoFactorNotification(TwoFactorNotice::RecoveryCodesRegenerated),
+                'notifiable' => $user,
+            ],
+            'two-factor-code-used' => [
+                'trigger' => 'Satu kode cadangan dipakai untuk masuk atau konfirmasi',
+                'notification' => new TwoFactorNotification(TwoFactorNotice::RecoveryCodeUsed, 9),
+                'notifiable' => $user,
+            ],
+            'two-factor-failures' => [
+                'trigger' => 'Sepuluh kode salah saat masuk dalam satu jam, paling banyak sekali per jam',
+                'notification' => new TwoFactorNotification(TwoFactorNotice::ChallengeFailures),
                 'notifiable' => $user,
             ],
             'campus-verification-code' => [

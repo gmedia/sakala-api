@@ -195,6 +195,7 @@ return [
         'category' => 'kategori',
         'configured_port' => 'port',
         'current_password' => 'kata sandi saat ini',
+        'recovery_code' => 'kode cadangan',
         'consent' => 'persetujuan',
         'deployment_id' => 'deployment',
         'email' => 'email',

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Auth\AccountController;
 use App\Http\Controllers\Api\V1\Auth\AuthOptionsController;
+use App\Http\Controllers\Api\V1\Auth\ConfirmIdentityController;
 use App\Http\Controllers\Api\V1\Auth\CurrentUserController;
 use App\Http\Controllers\Api\V1\Auth\EmailChangeController;
 use App\Http\Controllers\Api\V1\Auth\InstitutionVerificationController;
@@ -13,8 +14,12 @@ use App\Http\Controllers\Api\V1\Auth\LogoutController;
 use App\Http\Controllers\Api\V1\Auth\PasswordController;
 use App\Http\Controllers\Api\V1\Auth\RegisterController;
 use App\Http\Controllers\Api\V1\Auth\ResendVerificationNotificationController;
+use App\Http\Controllers\Api\V1\Auth\TwoFactorChallengeController;
+use App\Http\Controllers\Api\V1\Auth\TwoFactorController;
 use App\Http\Middleware\EnsureEmailDeliveryAvailable;
 use App\Http\Middleware\EnsureRuntimeFeatureEnabled;
+use App\Http\Middleware\EnsureTwoFactorManageable;
+use App\Http\Middleware\LogOutPendingTwoFactorLogin;
 use App\Support\Runtime\RuntimeFeatures;
 use Illuminate\Support\Facades\Route;
 
@@ -38,6 +43,14 @@ Route::prefix('auth')->group(function (): void {
         ->middleware('throttle:login')
         ->name('api.v1.auth.login');
 
+    // The second step of a login. Without `auth:web`: nobody is signed in yet.
+    Route::get('two-factor-challenge', [TwoFactorChallengeController::class, 'show'])
+        ->name('api.v1.auth.two-factor-challenge.show');
+
+    Route::post('two-factor-challenge', [TwoFactorChallengeController::class, 'store'])
+        ->middleware('throttle:two-factor-challenge')
+        ->name('api.v1.auth.two-factor-challenge.store');
+
     Route::post('forgot-password', [PasswordController::class, 'forgot'])
         ->middleware(['throttle:password-reset', EnsureEmailDeliveryAvailable::class])
         ->name('api.v1.auth.password.forgot');
@@ -48,7 +61,33 @@ Route::prefix('auth')->group(function (): void {
 
     Route::middleware('auth:web')->group(function (): void {
         Route::get('user', CurrentUserController::class)->name('api.v1.auth.user');
-        Route::post('logout', LogoutController::class)->name('api.v1.auth.logout');
+        Route::post('logout', LogoutController::class)
+            ->middleware(LogOutPendingTwoFactorLogin::class)
+            ->name('api.v1.auth.logout');
+
+        // Two-factor authentication. Enrolling is 404 while
+        // SAKALA_TWO_FACTOR_ENABLED is off; an account that already enrolled
+        // can still manage it (EnsureTwoFactorManageable).
+        Route::get('two-factor', [TwoFactorController::class, 'show'])
+            ->name('api.v1.auth.two-factor.show');
+
+        Route::middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::TWO_FACTOR)->group(function (): void {
+            Route::post('two-factor', [TwoFactorController::class, 'store'])
+                ->middleware('throttle:account-security')
+                ->name('api.v1.auth.two-factor.store');
+            Route::post('two-factor/confirm', [TwoFactorController::class, 'confirm'])
+                ->middleware('throttle:two-factor-enrol')
+                ->name('api.v1.auth.two-factor.confirm');
+        });
+
+        Route::middleware([EnsureTwoFactorManageable::class, 'throttle:account-security'])->group(function (): void {
+            Route::post('confirm', ConfirmIdentityController::class)
+                ->name('api.v1.auth.confirm');
+            Route::post('two-factor/recovery-codes', [TwoFactorController::class, 'regenerateRecoveryCodes'])
+                ->name('api.v1.auth.two-factor.recovery-codes');
+            Route::delete('two-factor', [TwoFactorController::class, 'destroy'])
+                ->name('api.v1.auth.two-factor.destroy');
+        });
 
         Route::put('password', [PasswordController::class, 'update'])
             ->middleware('throttle:account-security')

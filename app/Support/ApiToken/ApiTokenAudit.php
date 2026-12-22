@@ -49,6 +49,9 @@ final class ApiTokenAudit
     /** `reason` of REVOKED_ALL after a password reset. */
     public const REASON_PASSWORD_RESET = 'password_reset';
 
+    /** `reason` of REVOKED_ALL after two-factor authentication was turned off. */
+    public const REASON_TWO_FACTOR_DISABLED = 'two_factor_disabled';
+
     /** `reason` of REVOKED_ALL when the account is deleted. */
     public const REASON_ACCOUNT_DELETED = 'account_deleted';
 

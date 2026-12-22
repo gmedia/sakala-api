@@ -26,6 +26,11 @@ Semua email Sakala memakai satu layout bermerek dan punya versi teks biasa. Untu
 | `project-app-unreachable-repeated` | Sama, setelah jendela penggabungan lewat dan ada kejadian yang ditahan | Sama | Sama, dengan kalimat "Aplikasi ini berhenti menjawab N kali lagi sejak email terakhir." | Sama |
 | `project-app-recovered` | Aplikasi yang tadi tidak menjawab menjawab 2 pemeriksaan berturut-turut, hanya bila email tidak menjawabnya terkirim | Sama | Aplikasi {proyek} di Sakala menjawab lagi | Buka proyek |
 | `account-deleted` | Pengguna menghapus akunnya | Alamat akun yang dihapus | Akun Sakala kamu sudah dihapus | Tidak ada; tidak ada lagi yang bisa dibuka |
+| `two-factor-enabled` | Verifikasi dua langkah dinyalakan. Kelima email `two-factor-*` juga selalu dikirim sebagai notifikasi in-app | Email akun, bila sudah terverifikasi | Verifikasi dua langkah aktif di akun Sakala kamu | Buka keamanan akun (Console `/settings?tab=account`) |
+| `two-factor-disabled` | Verifikasi dua langkah dimatikan | Sama | Verifikasi dua langkah dimatikan di akun Sakala kamu | Reset kata sandi (Console `/forgot-password`) |
+| `two-factor-codes-regenerated` | Kode cadangan dibuat ulang | Sama | Kode cadangan baru dibuat di akun Sakala kamu | Buka keamanan akun |
+| `two-factor-code-used` | Satu kode cadangan dipakai untuk masuk atau konfirmasi; menyebut sisanya | Sama | Kode cadangan dipakai di akun Sakala kamu | Buka keamanan akun |
+| `two-factor-failures` | Sepuluh kode salah saat masuk dalam satu jam, setelah langkah pertama benar; paling banyak sekali per jam | Sama | Verifikasi dua langkah gagal berulang kali di akun Sakala kamu | Reset kata sandi |
 | `api-token-created` | Pengguna membuat token API di Console (api #130), saat pengiriman email menyala; notifikasi in-app selalu dikirim | Email akun, bila sudah terverifikasi | Token API baru dibuat di akun Sakala kamu | Buka Token API |
 | `campus-verification-code` | Verifikasi email kampus, kirim kode (ADR-025) | Alamat kampus | Kode verifikasi kampus Sakala: {kode} | Tidak ada, sengaja: kode diketik di Console. Teks tetap, tanpa nama atau teks buatan pengguna |
 | `campus-email-in-use` | Sama, saat alamat sudah terverifikasi di akun lain; menggantikan kode | Alamat kampus | Email kampus ini sudah dipakai di Sakala | Tidak ada; email menyebut kontak abuse |

@@ -43,6 +43,13 @@ return [
         'feedback' => (int) env('SAKALA_FEEDBACK_RATE_LIMIT', 5),
         'password_reset' => (int) env('SAKALA_PASSWORD_RESET_RATE_LIMIT', 5),
         'account_security' => (int) env('SAKALA_ACCOUNT_SECURITY_RATE_LIMIT', 5),
+        // Second factor at login: codes per minute per account, and per IP
+        // across accounts. A class behind one campus NAT shares the latter.
+        'two_factor_challenge' => (int) env('SAKALA_TWO_FACTOR_CHALLENGE_RATE_LIMIT', 5),
+        'two_factor_challenge_ip' => (int) env('SAKALA_TWO_FACTOR_CHALLENGE_IP_RATE_LIMIT', 20),
+        // Wrong codes per hour per account, at login and when confirming again.
+        'two_factor_failures' => (int) env('SAKALA_TWO_FACTOR_FAILURE_LIMIT', 30),
+        'two_factor_enrol' => (int) env('SAKALA_TWO_FACTOR_ENROL_RATE_LIMIT', 10),
         'inspection' => (int) env('SAKALA_INSPECTION_RATE_LIMIT', 5),
         // Per hour, unlike the others: an export is the heaviest read a user can ask for.
         'account_export' => (int) env('SAKALA_ACCOUNT_EXPORT_RATE_LIMIT', 3),
@@ -123,6 +130,9 @@ return [
         // How long after a provider login an account without a password may do
         // something that asks for re-authentication.
         'oauth_reauthentication_minutes' => (int) env('SAKALA_OAUTH_REAUTHENTICATION_MINUTES', 15),
+        // How long a login, or a confirmation on `auth/confirm`, lets a session
+        // change its two-factor settings.
+        'reauthentication_minutes' => (int) env('SAKALA_REAUTHENTICATION_MINUTES', 15),
     ],
 
     'notifications' => [
@@ -470,6 +480,13 @@ return [
         // The longest lifetime a token may get; the options are 7, 30, and 90
         // days. Values below 7 are raised to 7.
         'max_days' => env('SAKALA_API_TOKEN_MAX_DAYS', ApiTokenPolicy::DEFAULT_MAX_DAYS),
+    ],
+
+    // Two-factor authentication (docs/AUTHENTICATION.md#verifikasi-dua-langkah).
+    // Off, nobody can enrol; an account that already did keeps its challenge
+    // at login and can still turn it off itself.
+    'two_factor' => [
+        'enabled' => (bool) env('SAKALA_TWO_FACTOR_ENABLED', false),
     ],
 
     'workspaces' => [

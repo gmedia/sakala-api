@@ -209,6 +209,19 @@ Untuk Sanctum SPA session, `CORS_ALLOWED_ORIGINS` harus berisi origin Console
 secara eksplisit dan tidak boleh menggunakan wildcard. Console harus mengirim
 request dengan credentials agar cookie session dan CSRF dapat dipakai.
 
+## Verifikasi dua langkah
+
+Kode dari aplikasi autentikator saat masuk. Aturannya ada di [Authentication](AUTHENTICATION.md#verifikasi-dua-langkah).
+
+- `SAKALA_TWO_FACTOR_ENABLED` (default `false`): membuka pendaftaran. Selama mati, tidak ada akun yang bisa mendaftar, tetapi akun yang sudah mendaftar tetap diminta kode saat masuk dan tetap bisa mematikannya sendiri. Nyalakan hanya bersama Console yang mengenal jawaban `202` dari `POST auth/login` dan halaman `/login/verifikasi`: Console lama akan menganggap login itu berhasil.
+- `SAKALA_TWO_FACTOR_CHALLENGE_RATE_LIMIT` (default `5`): kode saat masuk per menit per akun.
+- `SAKALA_TWO_FACTOR_CHALLENGE_IP_RATE_LIMIT` (default `20`): kode saat masuk per menit per IP, untuk semua akun. Satu kelas di balik satu NAT kampus berbagi batas ini.
+- `SAKALA_TWO_FACTOR_FAILURE_LIMIT` (default `30`): kode salah per jam per akun, saat masuk dan saat konfirmasi ulang.
+- `SAKALA_TWO_FACTOR_ENROL_RATE_LIMIT` (default `10`): kode konfirmasi pendaftaran per menit per akun.
+- `SAKALA_REAUTHENTICATION_MINUTES` (default `15`): lama satu login atau satu konfirmasi `POST auth/confirm` dianggap baru untuk mengubah pengaturan verifikasi dua langkah. Terpisah dari `SAKALA_OAUTH_REAUTHENTICATION_MINUTES`, yang hanya untuk menghapus akun.
+
+`APP_KEY` mengenkripsi secret-nya. Saat merotasi kunci, simpan kunci lama di `APP_PREVIOUS_KEYS`.
+
 ## Token API
 
 Personal access token untuk CLI, CI, dan agent AI (api #130). Aturannya ada di [Authentication](AUTHENTICATION.md#token-api).

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Enums\LoginMethod;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
@@ -23,6 +24,15 @@ final class ConsoleAuthenticationRedirect
     public function githubOAuthCallbackError(BackedEnum $failure): string
     {
         return $this->url('/auth/github/callback', ['error' => (string) $failure->value]);
+    }
+
+    /**
+     * Where a provider login goes on when it needs a second factor. `via` says
+     * which page to open after it: the GitHub callback page, or the dashboard.
+     */
+    public function twoFactorChallenge(LoginMethod $via): string
+    {
+        return $this->url('/login/verifikasi', ['via' => $via->value]);
     }
 
     public function emailVerificationSuccess(): string
@@ -101,6 +111,12 @@ final class ConsoleAuthenticationRedirect
     public function campusSettings(): string
     {
         return $this->url('/settings', ['tab' => 'campus']);
+    }
+
+    /** The account and security tab of the settings page. */
+    public function accountSettings(): string
+    {
+        return $this->url('/settings', ['tab' => 'account']);
     }
 
     /** The Token API tab of the settings page (api #130). */

@@ -27,6 +27,7 @@ final class ExportAccountDataAction
         $user->load([
             'legalAcceptances',
             'oauthAccounts',
+            'twoFactor',
             'githubInstallations',
             'institutionVerifications',
             // Learn (ADR-026): the account's own places in classes, with its own

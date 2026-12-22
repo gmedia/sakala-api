@@ -140,7 +140,8 @@ Console lalu ganti kata sandimu." Token asli tidak pernah ikut.
   workspace ruang itu, jadi token yang dibuat tepat bersamaan bisa tertinggal;
   token itu tetap ditolak saat autentikasi karena keanggotaan dibaca ulang.
 - Menghapus workspace menghapus tokennya lewat foreign key.
-- Ganti kata sandi, reset kata sandi, dan hapus akun mencabut semua token
+- Ganti kata sandi, reset kata sandi, mematikan verifikasi dua langkah (alasan
+  `two_factor_disabled`), dan hapus akun mencabut semua token
   dengan satu `api_token.revoked_all` berisi `count` dan alasan
   `password_changed`, `password_reset`, atau `account_deleted` (tidak ditulis
   bila tidak ada token).
@@ -290,7 +291,7 @@ Endpoint berikut tersedia untuk Console:
 | --- | --- |
 | `GET /sanctum/csrf-cookie` | Menetapkan cookie CSRF sebelum request state-changing. |
 | `GET /api/v1/auth/options` | Publik. Pilihan masuk yang tersedia; lihat "Pilihan Masuk". |
-| `POST /api/v1/auth/login` | Membuat session browser dari email/password yang valid dan terverifikasi. |
+| `POST /api/v1/auth/login` | Membuat session browser dari email/password yang valid dan terverifikasi. `202` bila akun itu masih harus melewati [verifikasi dua langkah](#verifikasi-dua-langkah). |
 | `GET /api/v1/auth/user` | Mengembalikan user dari session browser yang aktif. |
 | `POST /api/v1/auth/logout` | Mengakhiri session browser aktif. |
 
@@ -402,6 +403,152 @@ Ganti email berlaku hanya setelah link di alamat baru dibuka, dan alamat lama di
 
 Link reset mengarah ke `SAKALA_CONSOLE_URL/reset-password?token=&email=`, memakai password broker Laravel (berlaku 60 menit, jeda 60 detik per akun). Email yang tidak dikenal dan permintaan yang terkena jeda dijawab sama. Reset yang berhasil juga menandai email terverifikasi, karena link itu membuktikan pemilik kotak surat, sehingga akun yang tertahan `email_not_verified` bisa login. Tamu dibatasi `SAKALA_PASSWORD_RESET_RATE_LIMIT` per email dan IP; endpoint ber-session dibatasi `SAKALA_ACCOUNT_SECURITY_RATE_LIMIT` per user.
 
+### Verifikasi Dua Langkah
+
+Pengguna bisa meminta kode dari aplikasi autentikator (TOTP, RFC 6238) setiap kali masuk. Pendaftarannya berada di balik `SAKALA_TWO_FACTOR_ENABLED` (default `false`, lihat [Configuration](CONFIGURATION.md#verifikasi-dua-langkah)). Desainnya `audit/DESIGN_TAHAP3_2026-12-22.md` bagian 1.
+
+#### Alur masuk
+
+Ada tiga jalan masuk: kata sandi, GitHub, dan Google. Ketiganya lewat `ConsoleLogin`, satu-satunya tempat session Console dibuat (`LoginAction` memakai guard untuk kata sandi, lalu menyerahkan sisanya ke sana). Tautan verifikasi email, tautan ganti email, reset kata sandi, dan undangan tidak pernah membuat session, dan cookie "ingat saya" Laravel tidak pernah dikirim.
+
+```text
+tamu
+  │ langkah pertama benar (kata sandi, GitHub, atau Google)
+  ├─ akun tanpa verifikasi dua langkah ───────────────► masuk
+  └─ akun dengan verifikasi dua langkah
+        ▼
+     menunggu kode  (ID session baru, belum masuk, 5 menit)
+        ├─ kode benar ────────────────────────────────► masuk (ID session baru lagi)
+        ├─ kode salah ────────────────────────────────► tetap menunggu, batas 5 menit tidak diperpanjang
+        ├─ logout ────────────────────────────────────► tamu
+        └─ 5 menit habis, kata sandi berubah, atau
+           verifikasi dua langkah berubah ────────────► tamu, mulai dari awal
+```
+
+Selama menunggu, session hanya berisi ID akun, cara masuknya, batas waktu, dan sidik kredensialnya (`PendingTwoFactorLogin`). Tidak ada pengguna yang masuk, jadi setiap route `auth:web` menjawab `401` tanpa pemeriksaan tambahan, kecuali logout yang membatalkan proses masuk itu. Session dimulai kosong, sehingga siapa pun yang sebelumnya masuk di browser itu dikeluarkan. `last_login_at` baru berubah setelah kodenya benar, juga untuk GitHub dan Google.
+
+**Kata sandi.** `POST /api/v1/auth/login` menjawab `202`:
+
+```json
+{ "data": { "code": "TWO_FACTOR_REQUIRED", "methods": ["totp", "recovery_code"], "via": "password", "expires_in": 300 } }
+```
+
+**GitHub dan Google.** Callback mengarahkan browser ke `SAKALA_CONSOLE_URL/login/verifikasi?via=github` atau `?via=google`. Halaman itu membaca `GET /api/v1/auth/two-factor-challenge`, lalu setelah kodenya benar membuka tujuan aslinya: `/auth/github/callback` untuk GitHub, `/dashboard` untuk Google.
+
+#### Endpoint
+
+| Endpoint | Akses | Kegunaan |
+| --- | --- | --- |
+| `GET /api/v1/auth/two-factor-challenge` | Menunggu kode | Proses masuk yang sedang menunggu, bentuknya sama dengan jawaban `202` di atas. `409 TWO_FACTOR_CHALLENGE_EXPIRED` bila tidak ada. |
+| `POST /api/v1/auth/two-factor-challenge` | Menunggu kode | Body `code` (6 digit) atau `recovery_code`, salah satu saja. `200` dengan `UserResource`, sama dengan login biasa. |
+| `GET /api/v1/auth/two-factor` | Session | Status akun ini. Tidak pernah `404`. |
+| `POST /api/v1/auth/two-factor` | Session, konfirmasi baru | Mulai mendaftar: `secret`, `otpauth_uri` untuk QR, dan `expires_at` (15 menit). Memanggilnya lagi mengganti secret yang belum dikonfirmasi. |
+| `POST /api/v1/auth/two-factor/confirm` | Session | Body `code` pertama dari aplikasi. Menyalakan verifikasi dua langkah dan mengembalikan `recovery_codes`, satu-satunya saat kode itu terlihat. |
+| `POST /api/v1/auth/two-factor/recovery-codes` | Session, konfirmasi baru | Mengganti semua kode cadangan; `recovery_codes` baru terlihat sekali. |
+| `DELETE /api/v1/auth/two-factor` | Session, konfirmasi baru | Mematikan. `204`, dan session ini ikut berakhir: Console mengarahkan ke halaman masuk. |
+| `POST /api/v1/auth/confirm` | Session | Konfirmasi bahwa pemiliknya masih di sini. Lihat [Konfirmasi baru](#konfirmasi-baru). |
+
+`GET /api/v1/auth/two-factor`:
+
+```json
+{ "data": { "available": true, "enabled": true, "confirmed_at": "2026-12-23T03:00:00+00:00", "recovery_codes_generated_at": "2026-12-23T03:00:00+00:00", "recovery_codes_remaining": 10 } }
+```
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `available` | boolean | Apakah instalasi ini membuka pendaftaran (`SAKALA_TWO_FACTOR_ENABLED`). |
+| `enabled` | boolean | Apakah akun ini memakai verifikasi dua langkah. Bisa `true` saat `available` `false`. |
+| `confirmed_at` | string atau `null` | Sejak kapan (ISO 8601). `null` bila tidak aktif, juga saat secret masih menunggu kode pertama. |
+| `recovery_codes_generated_at` | string atau `null` | Kapan set kode cadangan yang berlaku dibuat. |
+| `recovery_codes_remaining` | integer | Kode cadangan yang belum dipakai, 0 sampai 10. |
+
+`POST /api/v1/auth/two-factor` menjawab `200`. `secret` adalah base32 32 karakter untuk diketik sendiri:
+
+```json
+{ "data": { "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", "otpauth_uri": "otpauth://totp/Sakala:rani%40example.test?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Sakala&algorithm=SHA1&digits=6&period=30", "expires_at": "2026-12-23T03:15:00+00:00" } }
+```
+
+`POST /api/v1/auth/two-factor/confirm` dan `POST /api/v1/auth/two-factor/recovery-codes` menjawab `200` dengan sepuluh kode:
+
+```json
+{ "data": { "recovery_codes": ["7K2QM-X9D4T", "H3VWA-0ZB8N"] } }
+```
+
+Ketiga response itu membawa `Cache-Control: no-store`. Kode boleh diketik dengan spasi. Kode cadangan juga boleh tanpa tanda hubung dan dengan huruf kecil, dan `I`, `L`, `O` dibaca sebagai `1`, `1`, `0`.
+
+| Kode | Status | Kapan |
+| --- | --- | --- |
+| `TWO_FACTOR_CODE_INVALID` | `422` | Kode salah, di luar jendela waktunya, atau sudah pernah dipakai. Yang mana tidak disebut. Kode yang bentuknya salah dijawab `422` validasi biasa pada `code` atau `recovery_code`. |
+| `TWO_FACTOR_CHALLENGE_EXPIRED` | `409` | Session ini tidak punya proses masuk yang menunggu. Masuk lagi dari awal. |
+| `TWO_FACTOR_ENROLMENT_EXPIRED` | `409` | Tidak ada secret yang menunggu kode pertama. Mulai mendaftar lagi. |
+| `TWO_FACTOR_ALREADY_ENABLED` | `409` | Mendaftar saat sudah aktif. Matikan dulu untuk ganti aplikasi autentikator. |
+| `TWO_FACTOR_NOT_ENABLED` | `409` | Mematikan atau membuat ulang kode cadangan saat tidak aktif. |
+| `REAUTHENTICATION_REQUIRED` | `403` | Butuh konfirmasi baru, dengan `methods`. |
+
+#### Konfirmasi baru
+
+Mendaftar, membuat ulang kode cadangan, dan mematikan hanya boleh dalam `SAKALA_REAUTHENTICATION_MINUTES` (default 15) setelah session itu masuk atau menjawab `POST /api/v1/auth/confirm` (`RecentAuthentication`). Di luar itu:
+
+```json
+{ "message": "Demi keamanan, konfirmasi dulu bahwa ini kamu, lalu ulangi langkah ini.", "code": "REAUTHENTICATION_REQUIRED", "methods": ["totp", "recovery_code"] }
+```
+
+| Akun | `methods` | Yang dikirim ke `auth/confirm` |
+| --- | --- | --- |
+| Dengan verifikasi dua langkah | `totp`, `recovery_code` | `code` atau `recovery_code`. Kata sandi saja ditolak dengan `403` yang sama, supaya orang yang memegang session dan kata sandi tidak bisa mematikan langkah kedua. |
+| Tanpa verifikasi dua langkah, punya kata sandi | `password` | `password`. Salah: `422` validasi pada `password`. |
+| Tanpa keduanya (hanya GitHub atau Google) | `login` | Tidak ada; masuk ulang lewat provider-nya. |
+
+Berhasil: `200` dengan `{ "data": { "expires_at": "…" } }`. Hapus akun tetap memakai aturannya sendiri ([Menghapus Akun](#menghapus-akun)).
+
+#### Yang terjadi pada session dan token
+
+| Kejadian | Session lain | Session ini | Token API |
+| --- | --- | --- | --- |
+| Menyalakan | Berakhir, karena dibuka tanpa langkah kedua | Tetap, dengan ID baru | Tetap |
+| Membuat ulang kode cadangan | Tetap | Tetap | Tetap |
+| Mematikan | Berakhir | Berakhir | Semua dicabut (`api_token.revoked_all`, alasan `two_factor_disabled`) |
+| Ganti atau reset kata sandi | Berakhir seperti biasa | Seperti biasa | Semua dicabut, seperti biasa |
+
+Reset kata sandi tidak mematikan verifikasi dua langkah dan tidak membuat session, jadi akses ke kotak surat saja tidak cukup untuk masuk. Proses masuk yang sedang menunggu kode batal begitu kata sandinya berubah.
+
+Session diakhiri lewat `users.session_generation` (`SessionGeneration`): setiap session membawa angka milik akunnya saat masuk, dan menaikkan angka itu mengakhiri semua session lain pada request berikutnya. Cara ini tidak bergantung pada `SESSION_DRIVER`, berlaku untuk akun tanpa kata sandi, dan juga menutup login tanpa kode yang selesai tepat bersamaan dengan pengaktifan, yang akan lolos bila session dihapus dari tabelnya. Diperiksa `AuthenticateConsoleSession` untuk API dan `EndSupersededSession` untuk route browser dan `broadcasting/auth`. Koneksi WebSocket yang sudah terbuka tidak diputus.
+
+Token API tidak meminta kode di setiap request, karena dipakai CI dan CLI.
+
+#### Penyimpanan dan pemakaian sekali
+
+- Secret dienkripsi dengan `APP_KEY`. Saat merotasi kunci, simpan yang lama di `APP_PREVIOUS_KEYS`; tanpanya setiap kode autentikator gagal `500` dan hanya kode cadangan yang masih bisa dipakai.
+- Kode cadangan: 10 per set, 50 bit acak, disimpan sebagai hash seperti kata sandi.
+- Kode TOTP diterima satu langkah (30 detik) lebih awal atau lebih lambat, dan hanya bila lebih baru dari langkah terakhir yang dipakai. Kode yang mengonfirmasi pendaftaran ikut dihitung.
+- Kode dihabiskan dengan satu `UPDATE` bersyarat di bawah lock baris akun, jadi dari dua request bersamaan dengan kode yang sama hanya satu yang berhasil (`TwoFactorLockingTest`).
+- Secret yang tidak pernah dikonfirmasi dihapus `model:prune` harian.
+
+#### Batas percobaan
+
+| Batas | Nilai | Dihitung per |
+| --- | --- | --- |
+| Kode saat masuk | 5 per menit | Akun, dari session dan alamat mana pun |
+| Kode saat masuk | 20 per menit | IP, untuk semua akun |
+| Kode salah, saat masuk dan di `auth/confirm` | 30 per jam | Akun. Dihitung sebelum kode diperiksa, dan dikembalikan bila kodenya benar |
+| Konfirmasi pendaftaran | 10 per menit | Akun |
+| Mendaftar, membuat ulang, mematikan, `auth/confirm` | `SAKALA_ACCOUNT_SECURITY_RATE_LIMIT` | Akun |
+
+Di atasnya `429` dengan `Retry-After`. Orang yang tahu kata sandi seseorang bisa menghabiskan batas 30 per jam itu dan menahan pemiliknya masuk sampai jamnya habis; session yang sudah terbuka tidak terganggu. Reset kata sandi tidak mengosongkan hitungannya, supaya pemegang kotak surat tidak bisa menebak tanpa batas.
+
+#### Pemberitahuan dan audit
+
+Pemilik akun selalu diberi tahu lewat notifikasi in-app kategori `account_security`, dan lewat email bila pengiriman menyala dan alamatnya terverifikasi: saat dinyalakan, dimatikan, kode cadangan dibuat ulang, dan kode cadangan dipakai (dengan sisanya). Sepuluh kode salah saat masuk dalam satu jam mengirim satu peringatan, paling banyak sekali per jam, karena itu berarti langkah pertamanya sudah dilewati orang lain.
+
+`TwoFactorAudit` menulis `two_factor.enabled`, `two_factor.disabled`, `two_factor.recovery_codes_regenerated`, dan `two_factor.recovery_code_used` (metadata `remaining`), dengan akun itu sendiri sebagai pelaku dan subjek. Tidak pernah berisi secret, kode, IP, atau user agent.
+
+#### Saat flag mati
+
+- Akun yang belum mendaftar tidak merasakan apa pun: login dan semua response lama tetap sama. Mendaftar, `auth/confirm`, dan pengelolaan dijawab `404`; `GET auth/two-factor` melaporkan `available: false`.
+- Akun yang sudah mendaftar tetap diminta kode, dan tetap bisa menjawabnya. Mematikan flag tidak diam-diam melemahkan akun itu dan tidak menguncinya. Akun itu masih bisa membuat ulang kode cadangan dan mematikannya sendiri (`EnsureTwoFactorManageable`), tetapi setelah itu tidak bisa mendaftar lagi sampai flag menyala.
+
+Reset oleh admin untuk perangkat yang hilang, konfirmasi baru sebelum membuat token API, kewajiban bagi admin, dan kewajiban per tim belum ada. Sampai reset admin ada, akun yang kehilangan aplikasi autentikator dan semua kode cadangannya hanya bisa dibuka lewat database.
+
 ### Persetujuan Dokumen
 
 Versi yang berlaku ada di `config/sakala.php`, dan `GET /api/v1/auth/options` mengirimnya:
@@ -450,7 +597,7 @@ Setiap akun mendapat satu baris di `legal_change_announcements` dan emailnya di 
 | --- | --- |
 | Proyek di workspace pribadi | Lewat jalur [Menghapus Project](API_CONVENTIONS.md#menghapus-project): workload dihentikan, attempt dibatalkan, baris menunggu `projects:purge-deleted`. Selama menunggu, `projects.user_id` dan `projects.workspace_id` bernilai `null`. Environment variable dan salinannya dihapus saat itu juga, tidak menunggu masa simpan. |
 | Workspace | Workspace pribadi, ruang peserta kelas milik akun ini (ADR-026; proyek, database, bucket, dan Valkey-nya lewat jalur yang sama dengan workspace pribadi), dan semua keanggotaan dihapus. Keanggotaan kelasnya menjadi `ended` dengan NIM, akun, dan ruang dikosongkan. Akun yang menjadi staf kelas kehilangan baris stafnya. Undangan tertunda yang dikirim akun ini dicabut. Tim yang dimiliki sendirian dan sudah kosong ikut dihapus. Tim lain tetap ada, dan project tim yang dibuat akun ini tetap milik timnya dengan `user_id` kosong. |
-| Dihapus saat itu juga | Baris user, OAuth account dan tokennya, feedback, notifikasi, persetujuan dokumen, catatan pengumuman perubahan dokumen, personal access token, semua session, token reset kata sandi, relasi GitHub installation, dan avatar. `pending_email` hilang bersama baris user, jadi tautan ganti email dan verifikasi yang lama menjadi tidak berlaku. |
+| Dihapus saat itu juga | Baris user, OAuth account dan tokennya, feedback, notifikasi, persetujuan dokumen, catatan pengumuman perubahan dokumen, secret verifikasi dua langkah dan kode cadangan, personal access token, semua session, token reset kata sandi, relasi GitHub installation, dan avatar. `pending_email` hilang bersama baris user, jadi tautan ganti email dan verifikasi yang lama menjadi tidak berlaku. |
 | GitHub installation | Baris installation ikut dihapus bila tidak ada user lain yang terhubung dan tidak ada proyek hidup yang memakainya, termasuk proyek tim. Akses GitHub App di sisi GitHub dicabut sendiri oleh pengguna. |
 | Yang tetap ada | `audit_events` berisi ID, termasuk event `account.deleted` tanpa email; `retired_project_slugs`; `usage_signal_records` sampai masa simpannya habis; `deployments` milik proyek sampai purge dengan `requested_by` kosong. |
 | Email konfirmasi | Dikirim ke alamat lama bila `sakala.email_delivery_enabled` aktif. Penghapusan tidak bergantung pada email ini. |
@@ -459,9 +606,9 @@ Pemilik terakhir tim yang masih punya proyek dijawab `409 LAST_WORKSPACE_OWNER` 
 
 ### Ekspor Data
 
-`GET /api/v1/auth/account/export` hanya menerima session, dengan `Cache-Control: no-store`. Isinya data milik akun itu dalam `data`: `account` (termasuk `legal_acceptances`, `oauth_accounts`, `github_installations`, `classroom_enrollments` dengan kelas, status, NIM, dan waktu bergabung (ADR-026), dan `workspaces` dengan peran serta waktu bergabung), `projects` dari workspace pribadi (termasuk yang masih dalam masa simpan setelah dihapus; project tim milik timnya dan tidak ikut), `deployments`, `environment_variables`, `notifications`, `feedback`, dan `api_tokens` (metadata token API saja, tanpa token atau hash-nya).
+`GET /api/v1/auth/account/export` hanya menerima session, dengan `Cache-Control: no-store`. Isinya data milik akun itu dalam `data`: `account` (termasuk `two_factor_enabled_at` bila akun itu memakai [verifikasi dua langkah](#verifikasi-dua-langkah), `legal_acceptances`, `oauth_accounts`, `github_installations`, `classroom_enrollments` dengan kelas, status, NIM, dan waktu bergabung (ADR-026), dan `workspaces` dengan peran serta waktu bergabung), `projects` dari workspace pribadi (termasuk yang masih dalam masa simpan setelah dihapus; project tim milik timnya dan tidak ikut), `deployments`, `environment_variables`, `notifications`, `feedback`, dan `api_tokens` (metadata token API saja, tanpa token atau hash-nya).
 
-Environment variable hanya berisi nama, `is_secret`, dan `project_id`, tidak pernah nilainya, juga untuk variabel non-secret. Token OAuth dan hash kata sandi tidak pernah ikut. Log deployment dan jejak audit tidak termasuk.
+Environment variable hanya berisi nama, `is_secret`, dan `project_id`, tidak pernah nilainya, juga untuk variabel non-secret. Token OAuth, secret verifikasi dua langkah, kode cadangan, dan hash kata sandi tidak pernah ikut. Log deployment dan jejak audit tidak termasuk.
 
 Setiap koleksi dibatasi `SAKALA_ACCOUNT_EXPORT_MAX_ITEMS` item terbaru, dan `truncated` menyebut koleksi yang terpotong. Ekspor dibatasi `SAKALA_ACCOUNT_EXPORT_RATE_LIMIT` per jam per user.
 
