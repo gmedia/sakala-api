@@ -77,6 +77,44 @@ test('a sample of the served deployment is stored as a minute row', function ():
         ->and($row->last_sampled_at->toDateTimeString())->toBe('2026-11-18 10:30:15');
 });
 
+test('a worker replica has its own row next to the web replica of the same index', function (): void {
+    $node = idleSleepNode();
+    [$project, $deployment] = idleSleepProject($node);
+    $sample = fn (int $second, array $overrides = []): array => metricSample($project->id, $deployment->id, ['sampled_at' => "2026-11-18T10:29:{$second}Z", ...$overrides]);
+
+    foreach ([10, 20] as $second) {
+        sendMetrics($this, $node, [
+            $sample($second, ['cpu_percent' => 10]),
+            $sample($second, ['process' => 'queue', 'cpu_percent' => 90]),
+            $sample($second, ['process' => 'mailer', 'cpu_percent' => 50]),
+        ])->assertOk();
+    }
+
+    // A repeat counts for neither process.
+    sendMetrics($this, $node, [$sample(20, ['cpu_percent' => 10]), $sample(20, ['process' => 'queue', 'cpu_percent' => 90])])->assertOk();
+
+    expect(ProjectMetricMinute::query()->orderBy('process')->get(['process', 'replica', 'sample_count', 'cpu_percent_sum'])->toArray())->toBe([
+        ['process' => 'mailer', 'replica' => 0, 'sample_count' => 2, 'cpu_percent_sum' => 100.0],
+        ['process' => 'queue', 'replica' => 0, 'sample_count' => 2, 'cpu_percent_sum' => 180.0],
+        ['process' => 'web', 'replica' => 0, 'sample_count' => 2, 'cpu_percent_sum' => 20.0],
+    ]);
+});
+
+test('a sample whose process is a reserved name is dropped, not merged into web', function (string $process): void {
+    $node = idleSleepNode();
+    [$project, $deployment] = idleSleepProject($node);
+
+    sendMetrics($this, $node, [
+        metricSample($project->id, $deployment->id),
+        metricSample($project->id, $deployment->id, ['process' => $process, 'cpu_percent' => 900, 'sampled_at' => now()->toIso8601ZuluString()]),
+    ])->assertOk();
+
+    expect(ProjectMetricMinute::query()->sole())
+        ->process->toBe('web')
+        ->sample_count->toBe(1)
+        ->cpu_percent_max->toBe(12.5);
+})->with(['web', 'release', 'job']);
+
 test('samples of one minute aggregate within a heartbeat and across heartbeats', function (): void {
     $node = idleSleepNode();
     [$project, $deployment] = idleSleepProject($node);

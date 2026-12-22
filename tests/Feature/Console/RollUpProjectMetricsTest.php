@@ -63,21 +63,21 @@ test('minute rows roll up into hourly rows with averages, maxima, and restarts',
 test('each process of a deployment rolls up on its own', function (): void {
     [, $deployment] = idleSleepProject(idleSleepNode());
 
-    // Interleaved in time, and with counters that would read as restarts if
+    // Same replica and minutes, and with counters that would read as restarts if
     // the two series were taken for one.
     foreach (['10:00', '10:02'] as $time) {
         metricMinuteRow($deployment, "2026-11-18 {$time}:00", ['restart_count' => 1]);
     }
 
-    foreach (['10:01', '10:03', '10:04'] as $time) {
-        metricMinuteRow($deployment, "2026-11-18 {$time}:00", ['process' => 'queue', 'replica' => 1, 'restart_count' => 5, 'cpu_percent_max' => 90.0]);
+    foreach (['10:00', '10:01', '10:02'] as $time) {
+        metricMinuteRow($deployment, "2026-11-18 {$time}:00", ['process' => 'queue', 'restart_count' => 5, 'cpu_percent_max' => 90.0]);
     }
 
     $this->artisan('projects:roll-up-metrics')->assertSuccessful();
 
     expect(ProjectMetricHour::query()->orderByDesc('process')->get(['process', 'replica', 'active_minutes', 'sample_count', 'cpu_percent_max', 'restarts'])->toArray())->toBe([
         ['process' => 'web', 'replica' => 0, 'active_minutes' => 2, 'sample_count' => 2, 'cpu_percent_max' => 10.0, 'restarts' => 0],
-        ['process' => 'queue', 'replica' => 1, 'active_minutes' => 3, 'sample_count' => 3, 'cpu_percent_max' => 90.0, 'restarts' => 0],
+        ['process' => 'queue', 'replica' => 0, 'active_minutes' => 3, 'sample_count' => 3, 'cpu_percent_max' => 90.0, 'restarts' => 0],
     ]);
 });
 

@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\Schema;
 uses(RefreshDatabase::class);
 
 /**
- * What a container of the release before `process` (v0.15.2) writes, against
- * the migrated schema: during a rollout, and after a rollback. Its statement
+ * What a container of the release of step 1 writes, against the schema without
+ * the old unique key: during a rollout, and after a rollback. Its statement
  * is spelled out here on purpose; do not follow the current models.
  *
  * @param  array<string, mixed>  $overrides
@@ -25,6 +25,7 @@ function previousReleaseMetricUpsert(string $table, Deployment $deployment, Carb
         [[
             'project_id' => $deployment->project_id,
             'deployment_id' => $deployment->id,
+            'process' => 'web',
             'replica' => 0,
             'bucket' => $bucket->toDateTimeString(),
             'sample_count' => 2,
@@ -37,28 +38,45 @@ function previousReleaseMetricUpsert(string $table, Deployment $deployment, Carb
             'last_sampled_at' => $bucket->addSeconds(40)->toDateTimeString(),
             ...$overrides,
         ]],
-        ['deployment_id', 'replica', 'bucket'],
+        ['deployment_id', 'process', 'replica', 'bucket'],
     );
 }
 
-test('the previous release still inserts and updates metric rows, all as web', function (): void {
+test('the previous release writes web rows next to worker rows', function (): void {
     [, $deployment] = idleSleepProject(idleSleepNode());
     $hour = CarbonImmutable::parse('2026-12-22 10:00:00', 'UTC');
 
-    // Its own row first, then one this release wrote.
+    metricMinuteRow($deployment, $hour, ['process' => 'queue']);
+    metricMinuteRow($deployment, $hour);
+    metricHourRow($deployment, $hour, ['process' => 'queue']);
     previousReleaseMetricUpsert('project_metric_minutes', $deployment, $hour);
-    metricMinuteRow($deployment, $hour->addMinute());
-    previousReleaseMetricUpsert('project_metric_minutes', $deployment, $hour->addMinute());
-    previousReleaseMetricUpsert('project_metric_hours', $deployment, $hour, ['restarts' => 0]);
-    metricHourRow($deployment, $hour->addHour(), ['active_minutes' => 7]);
-    previousReleaseMetricUpsert('project_metric_hours', $deployment, $hour->addHour(), ['restarts' => 0]);
+    previousReleaseMetricUpsert('project_metric_hours', $deployment, $hour, ['restarts' => 0, 'active_minutes' => 2]);
 
-    expect(ProjectMetricMinute::query()->pluck('process')->all())->toBe(['web', 'web'])
-        ->and(ProjectMetricMinute::query()->pluck('sample_count')->all())->toBe([2, 2])
-        ->and(ProjectMetricHour::query()->orderBy('bucket')->get(['process', 'sample_count', 'active_minutes'])->toArray())->toBe([
-            ['process' => 'web', 'sample_count' => 2, 'active_minutes' => null],
-            ['process' => 'web', 'sample_count' => 2, 'active_minutes' => 7],
-        ]);
+    foreach ([ProjectMetricMinute::query(), ProjectMetricHour::query()] as $rows) {
+        expect($rows->clone()->where('process', 'web')->sole()->sample_count)->toBe(2)
+            ->and($rows->clone()->where('process', 'queue')->sole()->cpu_percent_max)->toBe(10.0);
+    }
+});
+
+test('rolling the migration back removes worker rows and restores the old key', function (): void {
+    if (DB::getDriverName() === 'pgsql') {
+        $this->markTestSkipped('CREATE INDEX CONCURRENTLY cannot run inside the test transaction; see the concurrency suite.');
+    }
+
+    [, $deployment] = idleSleepProject(idleSleepNode());
+    metricMinuteRow($deployment, '2026-12-22 10:00:00');
+    metricMinuteRow($deployment, '2026-12-22 10:00:00', ['process' => 'queue']);
+    $migration = require database_path('migrations/2026_12_22_000003_drop_old_unique_key_from_project_metric_tables.php');
+
+    $migration->down();
+
+    expect(ProjectMetricMinute::query()->pluck('process')->all())->toBe(['web'])
+        ->and(Schema::hasIndex('project_metric_minutes', ['deployment_id', 'replica', 'bucket'], 'unique'))->toBeTrue();
+
+    $migration->up();
+    $migration->up();
+
+    expect(Schema::hasIndex('project_metric_minutes', ['deployment_id', 'replica', 'bucket'], 'unique'))->toBeFalse();
 });
 
 test('running the migration again after its columns exist changes nothing', function (): void {
@@ -71,6 +89,6 @@ test('running the migration again after its columns exist changes nothing', func
     $migration->up();
 
     expect(Schema::hasColumns('project_metric_hours', ['process', 'active_minutes']))->toBeTrue()
-        ->and(collect(Schema::getIndexes('project_metric_minutes'))->where('unique', true)->pluck('columns')->all())
-        ->toContain(['deployment_id', 'process', 'replica', 'bucket'], ['deployment_id', 'replica', 'bucket']);
+        ->and(collect(Schema::getIndexes('project_metric_minutes'))->where('unique', true)->where('primary', false)->pluck('columns')->values()->all())
+        ->toBe([['deployment_id', 'process', 'replica', 'bucket']]);
 });
