@@ -467,7 +467,9 @@ bila nilainya sama dengan yang sedang berjalan. Kalau tidak, jawaban `false` aka
 membenarkan tebakan atas nilai secret. Aturan yang sama berlaku untuk
 `redeploy_required` dan `pending_changes.variables.changed` di
 `GET /projects/{project}`, dan untuk build: deployment setelah token menulis
-variabel yang dibaca saat build selalu mem-build, tidak memakai ulang image.
+variabel yang dibaca saat build selalu mem-build, tidak memakai ulang image. Sejak
+token pernah menulis sebuah variabel, tulisan Console atas variabel itu dihitung
+dengan cara yang sama.
 Akibatnya, CI yang menulis ulang variabel yang sama di setiap deploy selalu
 melihat `redeploy_required` `true`; tulis variabel hanya bila memang berubah.
 

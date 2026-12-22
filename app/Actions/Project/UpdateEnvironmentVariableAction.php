@@ -39,8 +39,8 @@ final class UpdateEnvironmentVariableAction
                 ]);
             }
 
-            // A token's write always counts as a change, also in the project's
-            // `updated_at`: whether it did would confirm a guess (TokenVariableWrites).
+            // A token's write always counts as a change: whether it did would
+            // confirm a guess (TokenVariableWrites).
             $writtenByToken = $value !== null && $actor->actsThroughAccessToken();
             $valueChanged = $writtenByToken || ($value !== null && $value !== $variable->encrypted_value);
 
@@ -48,6 +48,8 @@ final class UpdateEnvironmentVariableAction
             // would otherwise learn whether it equals what the token wrote.
             if ($writtenByToken || ($value !== null && $variable->token_write_id !== null)) {
                 $variable->renewTokenWriteId();
+                // Shown to the token as well, so it moves whatever the value.
+                $project->updated_at = now()->toImmutable();
             }
 
             $variable->update(array_filter([

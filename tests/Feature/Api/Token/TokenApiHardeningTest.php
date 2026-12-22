@@ -322,6 +322,8 @@ test('what the Console writes over a token\'s value is not compared with it eith
 
     $uri = "/api/v1/app/projects/{$served['project']->id}/environment-variables";
     $this->actingAs($served['user'], 'web');
+    $before = $served['project']->fresh()?->updated_at;
+    $this->travel(5)->seconds();
 
     if ($recreate) {
         $this->deleteJson("{$uri}/{$served['variable']->id}")->assertNoContent();
@@ -331,7 +333,8 @@ test('what the Console writes over a token\'s value is not compared with it eith
     }
 
     $pending = hardeningPending($this, $served);
-    expect($pending['redeploy_required'])->toBeTrue()
+    expect($served['project']->fresh()?->updated_at->greaterThan($before))->toBeTrue()
+        ->and($pending['redeploy_required'])->toBeTrue()
         ->and($pending['pending_changes']['variables']['changed'])->toBe(['DB_PASSWORD']);
 })->with(['another value' => 'real-secret', 'the guessed value' => 'guess'])->with(['changed' => false, 'deleted and added again' => true]);
 

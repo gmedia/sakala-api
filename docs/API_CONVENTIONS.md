@@ -382,7 +382,7 @@ Deployment yang hanya mengubah konfigurasi runtime tidak perlu mem-build ulang i
 1. `force_build` tidak `true`;
 2. project punya deployment aktif (`active_deployment_id`), apa pun status runtime-nya: melayani, tidur, atau crash, image-nya masih ada di node. Bila commit deployment aktif berbeda dari commit deployment baru tetapi commit deployment `previous` (`previous_active_deployment_id`) sama, dan node yang dipilih punya capability `image-rollback` (yang menyimpan image itu), deployment `previous` yang menjadi kandidat untuk syarat 3 sampai 6. Ini yang membuat [Deploy commit tertentu](#deploy-commit-tertentu) ke versi sebelumnya tanpa build;
 3. `commit_sha` kandidat sama dengan commit deployment baru;
-4. build fingerprint kandidat ada dan sama dengan yang baru (lihat di bawah), dan tidak ada variabel build-time yang ditulis lewat token API sejak kandidat dibuat, apa pun nilainya (lihat [Authentication](AUTHENTICATION.md#token-api));
+4. build fingerprint kandidat ada dan sama dengan yang baru (lihat di bawah), dan tidak ada variabel build-time yang ditulis lewat token API sejak image kandidat dibuat, apa pun nilainya; untuk variabel yang pernah ditulis token, tulisan dari Console juga dihitung (lihat [Authentication](AUTHENTICATION.md#token-api));
 5. deployment baru dipin ke node kandidat, dan node itu mengiklankan capability `image-reuse`;
 6. deployment yang mem-build image itu diketahui: kandidat sendiri, atau sumbernya bila kandidat juga memakai ulang image, sehingga rantai pakai ulang selalu menunjuk deployment yang mem-build.
 
