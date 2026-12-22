@@ -302,6 +302,11 @@ log build (`per_page` 1 sampai 200, default 6, `order` `asc` atau `desc`). Kirim
 string opaque: jangan diurai atau dibuat sendiri. Cursor yang tidak dibuat endpoint
 itu dijawab `422` pada `cursor`; mulai lagi dari halaman pertama.
 
+Log satu deployment juga memuat output aplikasi yang berjalan (berawalan
+`[runtime] `) dan output run jadwal (`process` `job`). Untuk log build saja, kirim
+`source=build`. Server yang belum mengenal parameter ini mengabaikannya dan mengirim
+semua baris.
+
 <!-- contract: GET /projects/{project}/deployments/{deployment}/logs 200 -->
 ```json
 {
@@ -362,8 +367,8 @@ rentang setelah pemotongan masih lebih dari 7 hari, jawabannya `422` pada `since
 
 Tidak ada streaming di `v1`; klien melakukan polling.
 
-1. Ambil `GET .../deployments/{deployment}/logs?order=asc&per_page=200`, ikuti
-   `meta.next_cursor` sampai `null`, dan cetak barisnya.
+1. Ambil `GET .../deployments/{deployment}/logs?order=asc&per_page=200&source=build`,
+   ikuti `meta.next_cursor` sampai `null`, dan cetak barisnya.
 2. Simpan `cursor` yang dipakai untuk halaman terakhir (tidak ada untuk halaman
    pertama) dan `sequence` terbesar yang sudah dicetak.
 3. Setiap 2 sampai 5 detik, ambil lagi halaman itu dengan `cursor` yang sama.
@@ -697,6 +702,7 @@ List deployment logs. Scope: `logs:read`.
 | `per_page` | query | integer, 1 sampai 200 | tidak | Defaults to 6. |
 | `order` | query | string (`asc`, `desc`) | tidak | `asc` (the default) starts from the oldest line; `desc` from the newest, and `next_cursor` then walks back. |
 | `process` | query | string, panjang ≤ 30, pola `^[a-z][a-z0-9-]*$` | tidak | Only lines of one process (ADR-022): a worker name, `job` for scheduled runs, or `web` for the deployment's own lines (build, release command, and web), which carry no process. All lines when absent. |
+| `source` | query | `DeploymentLogSource` | tidak | `build` sends the build log alone, without what the app and its scheduled runs printed. All lines when absent. |
 
 | Status | Body | `code` |
 | --- | --- | --- |
@@ -1294,6 +1300,7 @@ Revoke the token the request is made with. Scope: tidak ada.
 - `DeploymentActorKind`: `user`, `github_push`, `system`
 - `DeploymentBuildFallbackReason`: `image_missing`, `image_not_owned`, `image_metadata_missing`, `invalid_reference`, `image_unavailable`
 - `DeploymentBuildMode`: `built`, `reused`
+- `DeploymentLogSource`: `build`
 - `LogStream`: `stdout`, `stderr`, `system`
 - `PendingResourceChange`: `attached`, `detached`, `replaced`, `updated`
 - `PendingResourceType`: `database`, `bucket`, `valkey`

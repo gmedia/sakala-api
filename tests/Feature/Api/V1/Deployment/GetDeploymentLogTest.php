@@ -2,12 +2,17 @@
 
 declare(strict_types=1);
 
+use App\Actions\Deployment\GetDeploymentLogAction;
+use App\Data\Deployment\DeploymentPaginateData;
+use App\Enums\DeploymentLogSource;
 use App\Enums\UserRole;
 use App\Models\Deployment;
 use App\Models\DeploymentLog;
 use App\Models\Project;
+use App\Models\ProjectProcess;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -313,7 +318,100 @@ test('log paging rejects values outside its limits', function (string $query, st
     'page too large' => ['?per_page=201', 'per_page'],
     'page zero' => ['?per_page=0', 'per_page'],
     'unknown order' => ['?order=random', 'order'],
+    'unknown source' => ['?source=runtime', 'source'],
+    'source that is not text' => ['?source[]=build', 'source'],
 ]);
+
+/**
+ * A deployment whose build and release lines (1, 2, 3, and 7) sit between and
+ * behind what its containers and a scheduled run printed.
+ *
+ * @return array{User, string}
+ */
+function mixedLogContext(): array
+{
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['user_id' => $user->id]);
+    $deployment = Deployment::factory()->create(['project_id' => $project->id, 'sequence' => 1]);
+
+    foreach ([
+        1 => ['message' => '#1 load build definition'],
+        2 => ['message' => 'npm run build'],
+        3 => ['message' => '[release] migrate'],
+        4 => ['message' => '[runtime] listening on 3000', 'runtime' => true],
+        5 => ['message' => '[runtime] job picked up', 'runtime' => true, 'process' => 'worker'],
+        6 => ['message' => 'report sent', 'process' => ProjectProcess::JOB_PROCESS],
+        7 => ['message' => 'deployment finished'],
+        8 => ['message' => '[runtime] GET /', 'runtime' => true],
+    ] as $sequence => $line) {
+        DeploymentLog::factory()->create([
+            'deployment_id' => $deployment->id,
+            'project_id' => $project->id,
+            'sequence' => $sequence,
+            ...$line,
+        ]);
+    }
+
+    return [$user, "/api/v1/app/projects/{$project->id}/deployments/{$deployment->id}/logs"];
+}
+
+test('source=build leaves out what the app, its workers, and its jobs print', function (string $query, array $expected): void {
+    [$user, $url] = mixedLogContext();
+
+    $response = $this->actingAs($user)->getJson("{$url}?per_page=200{$query}")->assertOk();
+
+    expect(array_column($response->json('data'), 'sequence'))->toBe($expected);
+})->with([
+    'oldest first' => ['&source=build', [1, 2, 3, 7]],
+    'newest first' => ['&source=build&order=desc', [7, 3, 2, 1]],
+    'with the process of the deployment itself' => ['&source=build&process=web', [1, 2, 3, 7]],
+    'with a worker, which builds nothing' => ['&source=build&process=worker', []],
+    'without the filter everything stays' => ['', [1, 2, 3, 4, 5, 6, 7, 8]],
+]);
+
+test('source=build pages through build lines only and keeps the filter in its links', function (): void {
+    [$user, $url] = mixedLogContext();
+    $this->actingAs($user);
+
+    $first = $this->getJson("{$url}?source=build&order=desc&per_page=2")->assertOk();
+    $second = $this->getJson("{$url}?source=build&order=desc&per_page=2&cursor=".urlencode((string) $first->json('meta.next_cursor')))->assertOk();
+
+    expect(array_column($first->json('data'), 'sequence'))->toBe([7, 3])
+        ->and($first->json('links.next'))->toContain('source=build')
+        ->and(array_column($second->json('data'), 'sequence'))->toBe([2, 1])
+        ->and($second->json('meta.next_cursor'))->toBeNull();
+});
+
+test('source=build reads the build lines of a chatty app from their own index', function (): void {
+    if (DB::getDriverName() !== 'pgsql') {
+        $this->markTestSkipped('Reads a PostgreSQL query plan.');
+    }
+
+    $project = Project::factory()->create();
+    $deployment = Deployment::factory()->create(['project_id' => $project->id, 'sequence' => 1]);
+    // 100 build lines, then 20,000 lines of the running app.
+    DB::insert(
+        "INSERT INTO deployment_logs (deployment_id, project_id, sequence, stream, message, recorded_at, runtime)
+         SELECT ?, ?, n, 'stdout', 'line ' || n, now(), n > 100 FROM generate_series(1, 20100) n",
+        [$deployment->id, $project->id],
+    );
+    DB::statement('ANALYZE deployment_logs');
+
+    DB::enableQueryLog();
+    $lines = app(GetDeploymentLogAction::class)->handle($deployment, new DeploymentPaginateData(
+        perPage: 200,
+        newestFirst: true,
+        source: DeploymentLogSource::Build,
+    ));
+    $query = collect(DB::getQueryLog())->firstOrFail(fn (array $query): bool => str_contains($query['query'], 'deployment_logs'));
+    DB::disableQueryLog();
+
+    $plan = collect(DB::select('EXPLAIN '.$query['query'], $query['bindings']))->pluck('QUERY PLAN')->implode("\n");
+
+    expect($lines->count())->toBe(100)
+        ->and($plan)->toContain('deployment_logs_build_idx')
+        ->and($plan)->not->toContain('Sort');
+});
 
 test('another user cannot tail a deployment log', function (): void {
     [, $url] = logTailContext(1);
