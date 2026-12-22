@@ -6,6 +6,7 @@ namespace App\Support\ApiToken;
 
 use App\Models\PersonalAccessToken;
 use App\Models\User;
+use App\Support\Runtime\RuntimeFeatures;
 
 /**
  * Remembers that a request came in with a personal access token, for work that
@@ -17,8 +18,8 @@ use App\Models\User;
  * in a rotation command's request context), and the deferred work acts as
  * that token again with actAs(): bound to its workspace, never an admin.
  *
- * Fails closed: once the token is revoked, deleted, or expired, the work acts
- * as a token bound to nothing, and every policy refuses it.
+ * Fails closed: once the token is revoked, deleted, or expired, or
+ * SAKALA_API_TOKENS_ENABLED is off, the work acts as a token bound to nothing, and every policy refuses it.
  */
 final class ApiTokenOrigin
 {
@@ -36,7 +37,7 @@ final class ApiTokenOrigin
     /**
      * The requester as deferred work should act: unchanged without a token
      * origin, else a copy acting through that token, or through an empty
-     * token bound to no workspace when it is gone or expired.
+     * token bound to no workspace when it is gone or expired, or tokens are off.
      */
     public static function actAs(?User $user, ?int $tokenId): ?User
     {
@@ -46,7 +47,7 @@ final class ApiTokenOrigin
 
         $token = PersonalAccessToken::query()->ownedBy($user)->whereKey($tokenId)->first();
 
-        if ($token === null || $token->isExpired()) {
+        if ($token === null || $token->isExpired() || ! RuntimeFeatures::apiTokensEnabled()) {
             $token = new PersonalAccessToken;
         }
 

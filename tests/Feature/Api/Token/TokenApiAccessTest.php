@@ -307,6 +307,31 @@ test('a token cannot reveal a secret value: there is no route, and lists never c
     expect($created->getContent())->not->toContain('from-ci-secret');
 });
 
+test('a token cannot open a stored secret by clearing its flag; it must send a new value', function (): void {
+    $world = tokenAccessWorld(WorkspaceRole::Owner);
+    $secret = EnvironmentVariable::factory()->for($world['subject']['project'])->create(['key' => 'DB_PASSWORD', 'encrypted_value' => 'hunter2-secret', 'is_secret' => true]);
+    $token = issueApiToken($world['user'], $world['workspace'], [ApiTokenScope::VariablesWrite])->plainTextToken;
+    $uri = tokenApiUri('projects/{project}/environment-variables', $world['subject'])."/{$secret->id}";
+
+    $refused = tokenApiCall($this, $token, 'PATCH', $uri, ['is_secret' => false])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('is_secret');
+
+    expect($refused->getContent())->not->toContain('hunter2-secret')
+        ->and($secret->fresh()?->is_secret)->toBeTrue();
+
+    tokenApiCall($this, $token, 'PATCH', $uri, ['is_secret' => false, 'value' => 'public-now'])
+        ->assertOk()
+        ->assertJsonPath('data.value', 'public-now');
+
+    // The Console session, which can reveal the value anyway, keeps doing it in one step.
+    $secret->update(['is_secret' => true, 'encrypted_value' => 'hunter2-secret']);
+    auth()->forgetGuards();
+    $this->flushHeaders()->actingAs($world['user'], 'web')
+        ->patchJson("/api/v1/app/projects/{$world['subject']['project']->id}/environment-variables/{$secret->id}", ['is_secret' => false])
+        ->assertOk();
+});
+
 test('a token cannot manage tokens, databases, buckets, or workspaces through the Console routes', function (): void {
     $world = tokenAccessWorld(WorkspaceRole::Owner);
     $token = issueApiToken($world['user'], $world['workspace'])->plainTextToken;

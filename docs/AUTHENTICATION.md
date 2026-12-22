@@ -178,6 +178,10 @@ ada di [Token API](TOKEN_API.md); di sini aturan keamanannya.
   anggota, database, bucket, Valkey, akun, notifikasi, admin, agent, dan token.
   `TokenApiRouteTableTest` menjaga allowlist, urutan middleware, dan bahwa tidak
   ada route lain yang menerima bearer token.
+- Token menulis secret tetapi tidak pernah membacanya: `PATCH` yang mengubah
+  `is_secret` menjadi `false` tanpa `value` baru dijawab `422`
+  (`UpdateEnvironmentVariableAction`). Audit rollback dan deploy commit tertentu
+  lewat token juga tidak menyimpan IP atau user agent.
 - Error: `AuthenticationException` di `api/token/*` dipetakan ke `401
   TOKEN_INVALID` ("Token tidak valid atau sudah berakhir. Buat token baru di
   Console."), dan `MissingAbilityException` ke `403 TOKEN_SCOPE_MISSING` dengan
@@ -219,8 +223,8 @@ admin. Karena itu request bertoken menyimpan ID token-nya
 `ServeStaticFilesAction` (redeploy versi live yang di-deploy lewat token)
 meneruskan ID itu ke `AttachedProjectDeployer`, yang memasang kembali token itu
 ke salinan user (`ApiTokenOrigin::actAs`): terikat workspace token, tanpa hak
-admin atau bypass kuota. Token yang sudah dicabut, dihapus, atau berakhir
-diganti token kosong tanpa workspace, sehingga setiap policy menolak dan
+admin atau bypass kuota. Token yang sudah dicabut, dihapus, atau berakhir,
+atau semua token selama flag mati, diganti token kosong tanpa workspace, sehingga setiap policy menolak dan
 deploy dilewati dengan alasan requester tidak bisa deploy. Kolomnya sengaja
 tanpa foreign key: `ON DELETE SET NULL` akan mengubah pekerjaan dari token yang
 dicabut menjadi pekerjaan session dengan bypass admin. `TokenOriginDeferredWorkTest`

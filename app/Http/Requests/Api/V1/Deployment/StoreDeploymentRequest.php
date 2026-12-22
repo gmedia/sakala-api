@@ -7,12 +7,14 @@ namespace App\Http\Requests\Api\V1\Deployment;
 use App\Data\Deployment\CreateDeploymentData;
 use App\Data\Runtime\RuntimeResourceLimitsData;
 use App\Http\Requests\Concerns\ExplainsProjectSuspension;
+use App\Http\Requests\Concerns\HandlesIdempotencyKeyHeader;
 use App\Support\GitHub\CommitReference;
 use Illuminate\Foundation\Http\FormRequest;
 
 final class StoreDeploymentRequest extends FormRequest
 {
     use ExplainsProjectSuspension;
+    use HandlesIdempotencyKeyHeader;
 
     public function authorize(): bool
     {
@@ -53,18 +55,13 @@ final class StoreDeploymentRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $this->trimIdempotencyKey();
+
         $commit = $this->input('commit_sha');
 
         if (is_string($commit)) {
             $this->merge(['commit_sha' => CommitReference::normalize($commit)]);
         }
-    }
-
-    public function getIdempotencyKey(): ?string
-    {
-        $key = $this->header('Idempotency-Key');
-
-        return is_string($key) && ! empty($key) ? $key : null;
     }
 
     public function toData(): CreateDeploymentData

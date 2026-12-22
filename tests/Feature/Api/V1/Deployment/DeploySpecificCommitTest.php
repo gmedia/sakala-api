@@ -171,6 +171,21 @@ test('a branch name with a slash goes into the compare path as GitHub expects', 
     Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/compare/release/v1.0...'.PINNED_UNDEPLOYED_COMMIT));
 });
 
+test('a token deploying a commit is audited without its IP or user agent', function (): void {
+    enableApiTokens();
+    pinnedGithub(pinnedCompare(PINNED_UNDEPLOYED_COMMIT));
+    ['team' => $team, 'project' => $project] = pinnedTwoVersions();
+    $token = issueApiToken($team['owner'], $team['workspace'])->plainTextToken;
+
+    tokenApiCall($this, $token, 'POST', "/api/token/v1/projects/{$project->id}/deployments", ['branch' => 'main', 'commit_sha' => PINNED_UNDEPLOYED_COMMIT])
+        ->assertCreated();
+
+    $event = AuditEvent::query()->where('action', CreateDeploymentAction::COMMIT_REQUESTED_AUDIT_ACTION)->sole();
+
+    expect($event->ip_address)->toBeNull()
+        ->and($event->user_agent)->toBeNull();
+});
+
 // ─── Refusals ────────────────────────────────────────────────────────────────
 
 test('a malformed commit is refused on commit_sha before GitHub is asked', function (mixed $value): void {

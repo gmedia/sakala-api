@@ -2218,7 +2218,7 @@
             "patch": {
                 "operationId": "token.v1.projects.environment-variables.update",
                 "description": "Needs the `variables:write` scope.",
-                "summary": "Update a value or its secret flag. The running deployment keeps the old\nvalue until the next deployment: see `redeploy_required`",
+                "summary": "Update a value or its secret flag. The running deployment keeps the old\nvalue until the next deployment: see `redeploy_required`. A personal access token that sets `is_secret` to\nfalse on a secret must send a new `value` with it, else 422 on `is_secret`",
                 "tags": [
                     "EnvironmentVariable"
                 ],
@@ -2320,14 +2320,14 @@
                             }
                         }
                     },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
                     },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ValidationException"
                     },
                     "403": {
                         "$ref": "#/components/responses/AuthorizationException"

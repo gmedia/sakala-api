@@ -253,3 +253,41 @@ test('the static-files migration redeploys a live version deployed with a token 
             ->and(Deployment::query()->where('project_id', $project->id)->count())->toBe(1);
     }
 })->with(TOKEN_ORIGIN_CASES);
+
+test('the static-files migration skips a token deployment whose account is gone instead of acting as the creator', function (): void {
+    config(['sakala.static_files.enabled' => true]);
+    rollbackNode([...ROLLBACK_CAPABILITIES, AgentNode::STATIC_FILES_CAPABILITY]);
+    ['team' => $team, 'project' => $project] = rollbackProject([], [
+        ...inspectedProjectAttributes(railpackStackInspection('vite-spa')),
+        'root_directory' => null,
+        'build_command' => null,
+        'start_command' => null,
+        'release_command' => null,
+        'configured_port' => null,
+    ]);
+    $member = User::factory()->create();
+    addWorkspaceMember($team['workspace'], $member, WorkspaceRole::Member);
+    $token = issueApiToken($member, $team['workspace'])->token;
+    $live = rollbackSucceed(rollbackDeploy($project, tokenOriginRequester($member, $token, true), ROLLBACK_OLD_COMMIT));
+    // What deleting the account leaves behind.
+    $live->fresh()?->update(['requested_by' => null]);
+
+    $action = app(ServeStaticFilesAction::class);
+    [$outcome] = $action->redeploy($action->candidates([$project->id]));
+
+    expect($outcome->outcome?->skippedReason)->toBe(AttachedRedeploySkipReason::RequesterCannotDeploy)
+        ->and(Deployment::query()->where('project_id', $project->id)->count())->toBe(1);
+});
+
+test('with the flag off the origin reaches nothing', function (): void {
+    $user = User::factory()->create();
+    $workspace = teamWorkspace($user);
+    $project = Project::factory()->inWorkspace($workspace, $user)->create();
+    $token = issueApiToken($user, $workspace)->token;
+
+    expect(ApiTokenOrigin::actAs($user, $token->id)?->can('deploy', $project))->toBeTrue();
+
+    config()->set('sakala.api_tokens.enabled', false);
+
+    expect(ApiTokenOrigin::actAs($user, $token->id)?->can('deploy', $project))->toBeFalse();
+});

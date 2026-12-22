@@ -129,9 +129,9 @@ final class ServeStaticFilesAction
             $live = $candidate->liveDeployment;
             // A live version deployed with a token is redeployed as that token
             // again (ApiTokenOrigin): its requester read again here would
-            // otherwise regain admin powers.
+            // otherwise regain admin powers. So also when that account is gone:
+            // the creator never owns the token, and the project is skipped.
             $requester = $live->requester ?? $candidate->project->user;
-            $viaToken = $live->requester === null ? null : $live->requested_via_token_id;
             // Loaded on its own, like any project a deploy starts from: the
             // policy and the deployment read its relations.
             $project = Project::query()->findOrFail($candidate->project->id);
@@ -144,7 +144,7 @@ final class ServeStaticFilesAction
                 commit_message: $live->commit_message,
                 settingsSource: $live,
                 keepsPinnedCommit: $live->runsPinnedCommit(),
-            ), $viaToken));
+            ), $live->requested_via_token_id));
         }, $candidates);
     }
 

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\Deployment\RecordRollbackAction;
 use App\Enums\ApiTokenScope;
 use App\Enums\DeploymentStatus;
 use App\Enums\WorkspaceRole;
@@ -177,6 +178,19 @@ test('a deploy retried with the same Idempotency-Key returns the same deployment
         ->and(Deployment::query()->where('project_id', $subject['project']->id)->count())->toBe(2);
 });
 
+test('a deploy refuses an Idempotency-Key it cannot keep', function (string $key): void {
+    $user = User::factory()->create();
+    $workspace = teamWorkspace($user);
+    $subject = tokenApiProject($user, $workspace);
+    $token = issueApiToken($user, $workspace, [ApiTokenScope::Deploy])->plainTextToken;
+
+    tokenApiCall($this, $token, 'POST', tokenApiUri('projects/{project}/deployments', $subject), ['branch' => 'main'], ['Idempotency-Key' => $key])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('Idempotency-Key');
+
+    expect(Deployment::query()->where('project_id', $subject['project']->id)->count())->toBe(1);
+})->with(['blank' => ['  '], 'over 191 characters' => [str_repeat('k', 192)]]);
+
 test('a deploy through a token records the token on the deployment', function (): void {
     $user = User::factory()->create();
     $workspace = teamWorkspace($user);
@@ -251,6 +265,8 @@ test('a rollback through a token records the new deployment and keeps its Idempo
 
     expect($again->json('data.id'))->toBe($first->json('data.id'))
         ->and($live->id)->not->toBe($first->json('data.id'))
+        ->and(AuditEvent::query()->where('action', RecordRollbackAction::AUDIT_ACTION)->count())->toBe(1)
+        ->and(AuditEvent::query()->whereNotNull('ip_address')->orWhereNotNull('user_agent')->count())->toBe(0)
         ->and(AuditEvent::query()->where('action', ApiTokenAudit::USED)->get()->pluck('metadata.deployment_id')->unique()->all())->toBe([$first->json('data.id')]);
 });
 

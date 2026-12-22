@@ -633,8 +633,9 @@ final class CreateDeploymentAction
             'action' => self::COMMIT_REQUESTED_AUDIT_ACTION,
             'subject_type' => Deployment::class,
             'subject_id' => $deployment->id,
-            'ip_address' => request()->ip(),
-            'user_agent' => request()->userAgent(),
+            // Never for a personal access token: its last address is kept on the token only.
+            'ip_address' => $user->actsThroughAccessToken() ? null : request()->ip(),
+            'user_agent' => $user->actsThroughAccessToken() ? null : request()->userAgent(),
             'metadata' => [
                 'project_id' => $lockedProject->id,
                 'branch' => $deployment->branch,

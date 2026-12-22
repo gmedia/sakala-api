@@ -141,7 +141,8 @@ dikirim ke route Console (`/api/v1/...`) dijawab `401`.
   dengan akhiran `Z` dan mikrodetik (`2026-12-22T03:00:00.000000Z`). Pakai parser
   RFC 3339 yang menerima keduanya. Input waktu boleh membawa offset apa pun; tanpa
   offset dibaca sebagai UTC, bukan WIB.
-- **Bahasa.** `message` berbahasa Indonesia dan boleh berubah. Klien memilih
+- **Bahasa.** `message` umumnya berbahasa Indonesia (sebagian bawaan framework
+  berbahasa Inggris, misalnya `403` tanpa `code` dan `429`) dan boleh berubah. Klien memilih
   perilaku dari status HTTP dan `code`, lalu menampilkan `message` apa adanya.
 - **Nullable dan opsional.** Tabel di bagian [Tipe](#tipe) membedakan "Nullable"
   (nilainya bisa `null`) dari "Selalu ada" (key-nya selalu ada di object).
@@ -152,7 +153,7 @@ Bentuknya sama dengan Console:
 
 | Field | Tipe | Ada | Arti |
 | --- | --- | --- | --- |
-| `message` | string | selalu | Penjelasan untuk pengguna, bahasa Indonesia. |
+| `message` | string | selalu | Penjelasan untuk pengguna; bahasa Indonesia bila ada `code`. |
 | `code` | string | hanya untuk error yang punya kode | Kode stabil untuk dibaca mesin. |
 | `errors` | object, key nama field, nilai array of string | hanya `422` validasi | Pesan per field. |
 | lainnya | bergantung `code` | bergantung `code` | Misalnya `required_scopes`, `limit`, `current`, `reason`, `status`. |
@@ -222,10 +223,10 @@ Setiap request yang lolos autentikasi dihitung, termasuk yang kemudian ditolak
 `log-search`.
 
 - Response sukses membawa `X-RateLimit-Limit` dan `X-RateLimit-Remaining` milik
-  limiter paling khusus route itu: `token-api-write` untuk perubahan,
-  `log-search` untuk pencarian log runtime, dan `token-api` untuk yang lain.
-  Sisa `token-api` pada perubahan tidak terlihat dari header; klien yang
-  menghitung sendiri cukup memakai 120 per menit.
+  limiter route itu yang sisanya paling sedikit. Pada perubahan itu biasanya
+  `token-api-write` dan pada pencarian log runtime `log-search`, tetapi bisa
+  `token-api` bila token itu sudah banyak membaca di menit yang sama. Pada route
+  lain selalu `token-api`.
 - `429` membawa `Retry-After` (detik), `X-RateLimit-Limit`,
   `X-RateLimit-Remaining` (`0`), dan `X-RateLimit-Reset` (Unix time, detik) milik
   limiter yang tercapai. Body-nya `{ "message": "Too Many Attempts." }` tanpa
@@ -308,8 +309,9 @@ string opaque: jangan diurai atau dibuat sendiri.
 terbaru dulu, `per_page` 1 sampai 200 (default 100). `meta.next_cursor` dikirim
 sebagai `cursor` dengan filter yang sama untuk halaman yang lebih lama; `null` di
 halaman terakhir. `meta.window` adalah rentang yang benar-benar dicari setelah
-default dan pemotongan retensi. Rentang paling lama 7 hari; lebih dari itu `422`
-pada `since`. Query yang terlalu berat dijawab `422 LOG_SEARCH_TOO_BROAD` dengan
+default dan pemotongan retensi: `since` yang lebih tua dari retensi (default 7
+hari) dimajukan ke batas retensi, bukan ditolak, jadi baca `meta.window`. Bila
+rentang setelah pemotongan masih lebih dari 7 hari, jawabannya `422` pada `since`. Query yang terlalu berat dijawab `422 LOG_SEARCH_TOO_BROAD` dengan
 `suggested_window_hours`.
 
 <!-- contract: GET /projects/{project}/runtime-logs 200 -->
@@ -368,8 +370,12 @@ menerima header `Idempotency-Key` opsional.
   sama dari Console akun yang sama dianggap request yang sama.
 - Mengirim ulang key yang sama untuk request yang sama (branch, `commit_sha`,
   `resources`, dan tujuan rollback sama) menjawab `201` dengan deployment yang
-  sudah dibuat, tanpa membuat deployment, audit, atau build baru.
-- Key yang sama untuk request yang berbeda dijawab `409` tanpa `code`.
+  sudah dibuat, tanpa membuat deployment atau build baru. Ulangan yang berhasil
+  tetap mencatat `api_token.used` sendiri.
+- Key yang sama dengan branch, `resources`, tujuan rollback, atau `commit_sha`
+  yang berbeda dijawab `409` tanpa `code`. `force_build` tidak dibandingkan, dan
+  ulangan tanpa `commit_sha` juga dianggap sama: keduanya menjawab deployment
+  lama. Jadi selalu pakai key baru untuk perintah baru.
 - Ulangi dengan key yang sama setelah timeout, putus jaringan, `5xx`, atau
   `503 GITHUB_*`. Jangan membuat key baru untuk retry.
 
@@ -436,6 +442,14 @@ project: key `value` tidak ada di object-nya. Variabel non-secret membawa
 `value`. `POST` dan `PATCH` membawa `redeploy_required`: `true` bila deployment
 yang berjalan masih memakai nilai lama dan perlu deploy ulang. Nama variabel
 cocok dengan `^[A-Z_][A-Z0-9_]*$`, paling panjang 128.
+
+`PATCH` yang mengubah `is_secret` dari `true` ke `false` wajib membawa `value`
+baru di request yang sama; tanpa itu `422` pada `is_secret`, supaya token tidak
+bisa membuka nilai secret yang tersimpan.
+
+Spasi dan baris baru di ujung `value` dibuang saat disimpan, dan `value` kosong
+dijawab `422`. Klien yang mengirim isi file, misalnya kunci PEM, perlu tahu
+bahwa baris baru di akhir file hilang.
 
 <!-- contract: GET /projects/{project}/environment-variables 200 -->
 ```json
@@ -701,7 +715,7 @@ Body JSON: `EnvironmentVariableRequest`.
 
 ##### `PATCH /projects/{project}/environment-variables/{environmentVariable}`
 
-Update a value or its secret flag. The running deployment keeps the old value until the next deployment: see `redeploy_required`. Scope: `variables:write`.
+Update a value or its secret flag. The running deployment keeps the old value until the next deployment: see `redeploy_required`. A personal access token that sets `is_secret` to false on a secret must send a new `value` with it, else 422 on `is_secret`. Scope: `variables:write`.
 
 | Parameter | Di | Tipe | Wajib | Arti |
 | --- | --- | --- | --- | --- |
