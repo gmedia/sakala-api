@@ -13,7 +13,6 @@ All notable changes to Sakala API will be documented in this file. The format fo
 ### Changed
 
 - The database, bucket, Valkey, and workspace policies bind a request made with a token to the token's workspace and never give it the admin bypass; the class and assignment policies refuse every token request. No token route reaches them yet.
-
 - The privacy notice default is `privasi-v5`, announced on 18 December 2026 and in force from 25 December 2026 00:00 WIB; until then the API keeps reporting and recording `privasi-v4`. `LegalChangeCatalog` gains the `privasi-v5` summary (runtime log retention of 7 days per line with 4 MB per project per day and search by every workspace member, uptime checks with User-Agent `sakala-uptime` and their emails, logs left out of backups, Sakala Edge's DNS check of Googlebot and bingbot through Google Public DNS or Cloudflare DNS while an app sleeps with Edge logs kept at most 14 days, and a correction of who sees variable values), so `legal:announce-change privasi-v5` can announce it, and `mail:preview legal-document-changed` shows it.
 
 ## [0.15.1] - 2026-12-17
