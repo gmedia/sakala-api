@@ -26,7 +26,7 @@ use Illuminate\Support\Facades\Schema;
  * CONCURRENTLY on PostgreSQL so heartbeats keep writing meanwhile, which
  * cannot happen inside a transaction: hence `$withinTransaction = false`.
  *
- * Safe to run again after an interrupted run: columns that exist are skipped,
+ * Both directions are safe to run again after an interrupted run: columns that exist are skipped,
  * and an index that a killed build left INVALID is dropped and built again.
  */
 return new class extends Migration
@@ -71,7 +71,14 @@ return new class extends Migration
             DB::statement("DROP INDEX {$concurrently} IF EXISTS {$index}");
 
             $this->alter($table, function (Blueprint $blueprint) use ($table): void {
-                $blueprint->dropColumn($table === self::HOURS ? ['process', 'active_minutes'] : ['process']);
+                $columns = array_values(array_filter(
+                    ['process', 'active_minutes'],
+                    static fn (string $column): bool => Schema::hasColumn($table, $column),
+                ));
+
+                if ($columns !== []) {
+                    $blueprint->dropColumn($columns);
+                }
             });
         }
     }

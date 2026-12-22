@@ -238,7 +238,7 @@ Migrasi `2026_11_19_000005` membuat `project_metric_minutes` dan `project_metric
 
 Rata-rata disimpan sebagai jumlah dan `sample_count`, bukan sebagai rata-rata, supaya beberapa sampel di menit yang sama bisa digabung dengan tepat. Heartbeat menggabungkan sampelnya di PHP per proses, replika, dan menit, membaca `last_sampled_at` baris yang sudah ada untuk membuang sampel yang sudah dihitung, lalu menulis satu `INSERT ... ON CONFLICT (deployment_id, process, replica, bucket) DO UPDATE` yang menjumlahkan count dan sum serta mengambil `greatest()` (`max()` di SQLite) untuk maksimum. Heartbeat satu node sudah diserialisasi oleh row lock `agent_nodes`, dan hanya node yang menjalankan deployment aktif yang boleh menulis barisnya, jadi baca-lalu-upsert itu tidak berebut dengan dirinya sendiri.
 
-`projects:roll-up-metrics` berjalan setiap 5 menit di satu server tanpa tumpang tindih. Setiap kali, ia menghitung ulang jam sebelumnya dan jam berjalan dari baris per menit lalu menimpa baris jamnya, jadi perintah ini idempoten dan sampel yang terlambat (paling tua 10 menit) tetap masuk ke jamnya. Setelah scheduler mati, ia mulai dari baris jam terakhir, tetapi tidak pernah lebih jauh dari jam terlama yang baris menitnya masih utuh, supaya jam yang sebagian baris menitnya sudah dihapus tidak ditimpa dengan angka yang kurang. Baris per menit satu jam sebelumnya dibaca sebagai pembanding counter restart. `active_minutes` jam yang lebih lama, selama baris menitnya masih utuh, dilengkapi kalau jam itu ditulis rilis yang belum mengenal kolomnya; angka lain di baris itu tidak disentuh. Setelah itu ia menghapus baris menit yang lebih tua dari `SAKALA_METRICS_MINUTE_RETENTION_HOURS` dan baris jam yang lebih tua dari `SAKALA_METRICS_HOURLY_RETENTION_DAYS`, per 500 baris.
+`projects:roll-up-metrics` berjalan setiap 5 menit di satu server tanpa tumpang tindih. Setiap kali, ia menghitung ulang jam sebelumnya dan jam berjalan dari baris per menit lalu menimpa baris jamnya, jadi perintah ini idempoten dan sampel yang terlambat (paling tua 10 menit) tetap masuk ke jamnya. Setelah scheduler mati, ia mulai dari baris jam terakhir, tetapi tidak pernah lebih jauh dari jam terlama yang baris menitnya masih utuh, supaya jam yang sebagian baris menitnya sudah dihapus tidak ditimpa dengan angka yang kurang. Baris per menit satu jam sebelumnya dibaca sebagai pembanding counter restart. Kalau ada baris jam dengan `active_minutes` `null`, yang ditinggalkan rilis yang belum mengenal kolomnya, `active_minutes` semua jam yang baris menitnya masih utuh dihitung ulang lebih dulu; angka lain di baris itu tidak disentuh. Setelah itu ia menghapus baris menit yang lebih tua dari `SAKALA_METRICS_MINUTE_RETENTION_HOURS` dan baris jam yang lebih tua dari `SAKALA_METRICS_HOURLY_RETENTION_DAYS`, per 500 baris.
 
 ### Baris per proses
 
@@ -251,9 +251,16 @@ Sampel worker belum disimpan di rilis ini. Kolom, index, dan pembacanya dipasang
 | Skema | Tambah `process` (default `web`), `active_minutes`, dan unique baru. Unique lama tetap. | Hapus unique lama. |
 | Kode | Upsert lewat unique baru, pembaca dan rollup sadar proses, sampel worker tetap dibuang. | Simpan sampel worker. |
 | Kode rilis sebelumnya di skema ini | Upsert lewat unique lama, barisnya menjadi `web`. | Kode rilis 1: upsert lewat unique baru, hanya membaca `web`. |
-| Rollback image | Ke rilis sebelumnya: aman. `active_minutes` dilengkapi setelah maju lagi, selama baris menitnya masih ada (24 jam). | Ke rilis 1: aman, sampel worker berhenti disimpan. Lebih jauh dari itu: jalankan dulu `down()` migrasi rilis 2 dengan image rilis 1. |
+| Rollback image | Ke rilis sebelumnya: aman. `active_minutes` dilengkapi setelah maju lagi, selama baris menitnya masih ada (24 jam). | Ke rilis 1: aman, sampel worker berhenti disimpan. Lebih jauh dari itu: ikuti langkah di bawah. |
 
 Rilis 2 hanya boleh dipasang setelah rilis 1 berjalan di semua container, termasuk scheduler. Instalasi yang melompati rilis 1 harus menghentikan container API lama sebelum migrasi.
+
+Rollback dari rilis 2 ke rilis sebelum rilis 1 menghapus baris worker dan butuh urutan ini:
+
+1. Kembalikan semua container ke image rilis 1, yang tidak menulis baris worker.
+2. Batalkan migrasi rilis 2 dengan perintah sekali jalan dari **image rilis 2** (image rilis 1 tidak punya file migrasinya, jadi `migrate:rollback` di sana tidak melakukan apa-apa).
+3. Pastikan constraint `project_metric_minutes_deployment_id_replica_bucket_unique` dan `project_metric_hours_deployment_id_replica_bucket_unique` ada di `pg_constraint`.
+4. Baru kembalikan container ke image yang lebih lama.
 
 Perkiraan volume untuk 100 container (replika) yang berjalan terus:
 
@@ -262,7 +269,7 @@ Perkiraan volume untuk 100 container (replika) yang berjalan terus:
 | `project_metric_minutes` (24 jam) | 1.440 | 144.000 | sekitar 40 MB termasuk index |
 | `project_metric_hours` (30 hari) | 720 | 72.000 | sekitar 20 MB termasuk index |
 
-Satu replika worker, begitu sampelnya disimpan, menambah sebanyak satu replika web: 1.440 baris menit dan 24 baris jam per hari. Dengan retensi yang sama jumlahnya berhenti di 1.440 baris menit dan 720 baris jam, sekitar 0,6 MB per replika worker, jadi retensi tidak perlu diubah. Selama unique lama masih ada, setiap baris memakai sekitar 90 byte index tambahan (diukur di PostgreSQL 17 dengan sejuta baris).
+Satu replika worker, begitu sampelnya disimpan, menambah sebanyak satu replika web: 1.440 baris menit dan 24 baris jam per hari. Dengan retensi yang sama jumlahnya berhenti di 1.440 baris menit dan 720 baris jam, sekitar 0,7 MB per replika worker, jadi retensi tidak perlu diubah. Selama unique lama masih ada, setiap baris memakai sekitar 90 byte index tambahan (diukur di PostgreSQL 17 dengan sejuta baris).
 
 Ukuran dihitung sekitar 130 byte per baris di heap ditambah sekitar 130 byte untuk empat index (primary key dan tiga index di atas). Dengan heartbeat 10 detik, setiap baris menit ditulis sekali lalu diperbarui sekitar lima kali, jadi 100 container menghasilkan sekitar 10 penulisan baris per detik, ditambah prune sekitar 500 baris menit setiap 5 menit. Kolom yang diperbarui tidak masuk index mana pun, jadi PostgreSQL bisa memakai HOT update bila halaman masih punya ruang. Satu `GET` metrik membaca paling banyak 1.450 baris per replika (24 jam ditambah 10 menit pembanding) atau 720 baris jam per replika.
 

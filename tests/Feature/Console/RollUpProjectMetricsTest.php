@@ -109,6 +109,56 @@ test('hours the previous release rolled up get their active minutes and nothing 
         ->and(hourRowAt('2026-11-17 09:00:00')->active_minutes)->toBeNull();
 });
 
+/**
+ * One sample a minute, and a roll-up every five minutes by the release that
+ * runs then. The one before `active_minutes` upserts every other column.
+ *
+ * @param  list<array{string, string}>  $running  When the container ran.
+ * @param  array{string, string}  $rolledBack  When the previous release ran.
+ */
+function rollUpThroughRollback(mixed $test, array $running, array $rolledBack, string $end): void
+{
+    [, $deployment] = idleSleepProject(idleSleepNode());
+    $at = fn (string $time): CarbonImmutable => CarbonImmutable::parse("2026-11-18 {$time}:00", 'UTC');
+
+    for ($now = $at('10:00'); $now->lessThanOrEqualTo($at($end)); $now = $now->addMinute()) {
+        $test->travelTo($now);
+
+        foreach ($running as [$from, $to]) {
+            if ($now->betweenIncluded($at($from), $at($to))) {
+                metricMinuteRow($deployment, $now);
+            }
+        }
+
+        if ($now->minute % 5 !== 0) {
+            continue;
+        }
+
+        $known = ProjectMetricHour::query()->pluck('active_minutes', 'id');
+        $test->artisan('projects:roll-up-metrics')->assertSuccessful();
+
+        if ($now->betweenIncluded($at($rolledBack[0]), $at($rolledBack[1]))) {
+            ProjectMetricHour::query()->get()->each(fn (ProjectMetricHour $row) => $row->update(['active_minutes' => $known[$row->id] ?? null]));
+        }
+    }
+}
+
+test('active minutes are right again after a rollback of any length', function (string $backUntil): void {
+    rollUpThroughRollback($this, [['10:00', '15:00']], ['10:30', $backUntil], '15:00');
+
+    foreach (['10', '11', '12', '13', '14'] as $hour) {
+        expect(hourRowAt("2026-11-18 {$hour}:00:00"))->active_minutes->toBe(60)->sample_count->toBe(60);
+    }
+})->with(['10:50', '11:19', '12:19', '13:19']);
+
+test('active minutes are right again when nothing ran for hours during the rollback', function (): void {
+    rollUpThroughRollback($this, [['10:00', '10:44'], ['14:00', '16:30']], ['10:30', '16:01'], '16:30');
+
+    expect(hourRowAt('2026-11-18 10:00:00')->active_minutes)->toBe(45)
+        ->and(hourRowAt('2026-11-18 14:00:00')->active_minutes)->toBe(60)
+        ->and(hourRowAt('2026-11-18 15:00:00')->active_minutes)->toBe(60);
+});
+
 test('running again recomputes the previous and current hour without double counting', function (): void {
     [, $deployment] = idleSleepProject(idleSleepNode());
     metricMinuteRow($deployment, '2026-11-18 09:10:00');

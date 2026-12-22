@@ -58,3 +58,17 @@ test('a run interrupted while building an index completes on the next one', func
 
     expect(metricUniqueIndexes())->toBe(METRIC_UNIQUE_INDEXES);
 });
+
+test('a rollback interrupted between the two tables completes on the next one', function (): void {
+    DB::statement('DROP INDEX project_metric_minutes_process_unique');
+    DB::statement('ALTER TABLE project_metric_minutes DROP COLUMN process');
+
+    (require base_path(METRIC_PROCESS_MIGRATION))->down();
+
+    expect(Schema::hasColumn('project_metric_hours', 'process'))->toBeFalse()
+        ->and(Schema::hasColumn('project_metric_hours', 'active_minutes'))->toBeFalse()
+        ->and(metricUniqueIndexes())->toBe([
+            'project_metric_hours_deployment_id_replica_bucket_unique' => true,
+            'project_metric_minutes_deployment_id_replica_bucket_unique' => true,
+        ]);
+});
