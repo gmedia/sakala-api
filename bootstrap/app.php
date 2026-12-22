@@ -2,11 +2,17 @@
 
 declare(strict_types=1);
 
+use App\Exceptions\ApiToken\TokenInvalidException;
+use App\Exceptions\ApiToken\TokenScopeMissingException;
 use App\Exceptions\GitHub\GithubRateLimitedException;
 use App\Http\Middleware\EnsureFirstPartyOrigin;
+use App\Http\Middleware\EnsurePersonalAccessToken;
+use App\Http\Middleware\EnsureTokenApiEnabled;
 use App\Http\Middleware\PreventRequestForgery;
 use App\Services\Auth\ConsoleAuthenticationRedirect;
 use App\Support\Http\MissingModel;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -14,6 +20,9 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery as FrameworkPreventRequestForgery;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
+use Laravel\Sanctum\Exceptions\MissingAbilityException;
+use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -28,6 +37,22 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->statefulApi();
+
+        // Scopes of personal access tokens on /api/token/v1 (routes/token.php):
+        // `abilities:<scope>` needs every listed ApiTokenScope value.
+        $middleware->alias([
+            'abilities' => CheckAbilities::class,
+        ]);
+
+        // The router sorts middleware by priority, which would otherwise put
+        // authentication, the limiters, and route model binding ahead of the
+        // token API's own checks. Keep them in the order of routes/token.php:
+        // the flag (404 before any token is read), authentication, the
+        // personal access token check, the limiters, the scope, and only then
+        // the models of the route.
+        $middleware->prependToPriorityList(before: AuthenticatesRequests::class, prepend: EnsureTokenApiEnabled::class);
+        $middleware->appendToPriorityList(after: AuthenticatesRequests::class, append: EnsurePersonalAccessToken::class);
+        $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: CheckAbilities::class);
 
         // Same checks as the framework's, with XSRF-TOKEN on its own domain.
         $middleware->web(replace: [
@@ -64,6 +89,21 @@ return Application::configure(basePath: dirname(__DIR__))
         // A missing record answers 404 without naming the model class or
         // echoing the ID, which Laravel's message does even in production.
         $exceptions->map(ModelNotFoundException::class, MissingModel::toHttpException(...));
+
+        // The token API answers a missing or unusable token with a stable code
+        // the CLI acts on (401 TOKEN_INVALID), and a missing scope with the
+        // scopes it needs (403 TOKEN_SCOPE_MISSING). The Console's 401 stays
+        // as it was.
+        $exceptions->map(
+            AuthenticationException::class,
+            static fn (AuthenticationException $exception): Throwable => request()->is('api/token/*') ? new TokenInvalidException : $exception,
+        );
+        $exceptions->map(
+            MissingAbilityException::class,
+            static fn (MissingAbilityException $exception): Throwable => new TokenScopeMissingException(
+                array_values(array_map(strval(...), $exception->abilities())),
+            ),
+        );
 
         // Calls that use ->throw() still answer honestly when GitHub limits us.
         $exceptions->map(

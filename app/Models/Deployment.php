@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $id
  * @property string $project_id
  * @property int|null $requested_by
+ * @property int|null $requested_via_token_id The personal access token the deployment was asked for with (ApiTokenOrigin); kept after the token is deleted.
  * @property string|null $agent_node_id
  * @property int $sequence
  * @property DeploymentStatus $status
@@ -93,6 +94,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
     'project_id',
     'requested_by',
+    'requested_via_token_id',
     'agent_node_id',
     'idempotency_key',
     'sequence',
@@ -310,6 +312,7 @@ class Deployment extends Model
     {
         return [
             'sequence' => 'integer',
+            'requested_via_token_id' => 'integer',
             'status' => DeploymentStatus::class,
             'realtime_sequence' => 'integer',
             'trigger' => DeploymentTrigger::class,

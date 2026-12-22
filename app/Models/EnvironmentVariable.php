@@ -11,6 +11,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property int $id
+ */
 #[Fillable(['project_id', 'key', 'encrypted_value', 'is_secret'])]
 #[Hidden(['encrypted_value'])]
 class EnvironmentVariable extends Model

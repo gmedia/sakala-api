@@ -18,6 +18,15 @@ final class AssignmentPolicy
 {
     public function __construct(private readonly ClassroomPolicy $classrooms) {}
 
+    /**
+     * No scope of a personal access token covers Sakala Learn: a request made
+     * with one is refused everything here.
+     */
+    public function before(User $user, string $ability): ?bool
+    {
+        return $user->actsThroughAccessToken() ? false : null;
+    }
+
     public function view(User $user, Assignment $assignment): bool
     {
         $classroom = $assignment->classroom;

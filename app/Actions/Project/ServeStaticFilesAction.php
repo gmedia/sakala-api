@@ -127,12 +127,10 @@ final class ServeStaticFilesAction
     {
         return array_map(function (StaticFilesCandidateData $candidate): StaticFilesCandidateData {
             $live = $candidate->liveDeployment;
-            // TODO(api #130, PR C): this runs later as a user read again from the
-            // database, with no access token attached, so isAdmin() is true again for an
-            // admin and the quota bypass of PilotRuntimeLimitService applies. Harmless
-            // until `deploy` is on the token surface; PR C records "requested via token"
-            // on the request (docs/AUTHENTICATION.md, "Pekerjaan tertunda") and treats it
-            // as a token request here.
+            // A live version deployed with a token is redeployed as that token
+            // again (ApiTokenOrigin): its requester read again here would
+            // otherwise regain admin powers. So also when that account is gone:
+            // the creator never owns the token, and the project is skipped.
             $requester = $live->requester ?? $candidate->project->user;
             // Loaded on its own, like any project a deploy starts from: the
             // policy and the deployment read its relations.
@@ -146,7 +144,7 @@ final class ServeStaticFilesAction
                 commit_message: $live->commit_message,
                 settingsSource: $live,
                 keepsPinnedCommit: $live->runsPinnedCommit(),
-            )));
+            ), $live->requested_via_token_id));
         }, $candidates);
     }
 

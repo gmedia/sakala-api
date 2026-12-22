@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $project_id
  * @property int|null $created_by
  * @property int|null $deploy_requested_by Who asked for the deployment; the deployment runs as them.
+ * @property int|null $deploy_requested_via_token_id The personal access token they asked with, if any (ApiTokenOrigin); the deployment then runs as that token.
  * @property CarbonImmutable|null $deploy_requested_at
  * @property string|null $deploy_deployment_id
  * @property string|null $deploy_skipped_reason A AttachedRedeploySkipReason value.
@@ -38,6 +39,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'project_id',
     'created_by',
     'deploy_requested_by',
+    'deploy_requested_via_token_id',
     'deploy_requested_at',
     'deploy_deployment_id',
     'deploy_skipped_reason',
@@ -112,6 +114,7 @@ class DatabaseAttachment extends Model
     protected function casts(): array
     {
         return [
+            'deploy_requested_via_token_id' => 'integer',
             'deploy_requested_at' => 'immutable_datetime',
             'deploy_resolved_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',

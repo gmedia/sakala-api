@@ -12,6 +12,7 @@ use App\Services\ApiToken\ApiTokenPolicy;
 use App\Services\CustomDomain\Dns\DnsResolver;
 use App\Services\CustomDomain\Dns\NetDnsResolver;
 use App\Support\Domains\ProjectDomainGenerator;
+use App\Support\Scramble\TokenApiDocumentation;
 use App\Support\Slug\ReservedSlug;
 use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
@@ -74,6 +75,9 @@ class AppServiceProvider extends ServiceProvider
 
             return $openApi;
         });
+
+        // After the default document's transformers: the token API copies them.
+        TokenApiDocumentation::register();
 
         Model::shouldBeStrict(! $this->app->isProduction());
 
@@ -222,6 +226,16 @@ class AppServiceProvider extends ServiceProvider
                 ->by('api-token-create:'.(string) $identifier);
         });
 
+        // The token API (/api/token/v1, api #130), per personal access token:
+        // every request, then writes (deploy, rollback, cancel, variables) on
+        // top. Applied after authentication, so the key is always a token; a
+        // request without one never gets this far (EnsurePersonalAccessToken).
+        RateLimiter::for('token-api', static fn (Request $request): Limit => Limit::perMinute(app(ApiTokenPolicy::class)->requestsPerMinute())
+            ->by('token-api:'.self::accessTokenKey($request)));
+
+        RateLimiter::for('token-api-write', static fn (Request $request): Limit => Limit::perMinute(app(ApiTokenPolicy::class)->writesPerMinute())
+            ->by('token-api-write:'.self::accessTokenKey($request)));
+
         RateLimiter::for('inspection', function (Request $request): Limit {
             $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
 
@@ -262,5 +276,13 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute((int) config('sakala.rate_limits.feedback', 5))
                 ->by((string) $identifier);
         });
+    }
+
+    /** The personal access token of the request, for per-token rate limits; the client address when there is none. */
+    private static function accessTokenKey(Request $request): string
+    {
+        $token = $request->user()?->currentAccessToken();
+
+        return $token instanceof PersonalAccessToken ? 'token:'.$token->getKey() : 'ip:'.(string) $request->ip();
     }
 }

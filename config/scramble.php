@@ -35,7 +35,12 @@ return [
      * Multiple includes or wildcards → server defaults to / and paths stay full (/api/users).
      * Override with `servers`, or use Scramble::registerApi() for separate bases.
      */
-    'api_path' => 'api',
+    // The token API (/api/token/v1) is its own document, registered in
+    // TokenApiDocumentation, so the Console's types never include it.
+    'api_path' => [
+        'include' => 'api',
+        'exclude' => ['api/token'],
+    ],
 
     /*
      * Your API domain. By default, app domain is used. This is also a part of the default API routes

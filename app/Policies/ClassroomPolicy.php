@@ -19,6 +19,15 @@ use App\Models\Workspace;
  */
 final class ClassroomPolicy
 {
+    /**
+     * No scope of a personal access token covers Sakala Learn: a request made
+     * with one is refused everything here.
+     */
+    public function before(User $user, string $ability): ?bool
+    {
+        return $user->actsThroughAccessToken() ? false : null;
+    }
+
     public function viewAny(User $user, Workspace $host): bool
     {
         return $host->roleOf($user) !== null;

@@ -26,6 +26,14 @@ final class ApiTokenAudit
     /** Every token of one account at once; the subject is the account, `count` how many went. */
     public const REVOKED_ALL = 'api_token.revoked_all';
 
+    /**
+     * A change made through the token API (RecordApiTokenAction): once per
+     * successful non-GET request, subject the token; metadata `token_id`,
+     * `route`, `project_id`, `deployment_id`, `variable_key`. Reads are not
+     * recorded.
+     */
+    public const USED = 'api_token.used';
+
     /** `reason`: the token's owner did it in the Console. */
     public const REASON_USER = 'user';
 
@@ -63,6 +71,26 @@ final class ApiTokenAudit
                 'expires_at' => $token->expires_at?->toAtomString(),
                 'reason' => $reason,
                 ...$metadata,
+            ],
+        ]);
+    }
+
+    /**
+     * @param  array{project_id: string|null, deployment_id: string|null, variable_key: string|null}  $subject
+     */
+    public static function recordUse(User $actor, PersonalAccessToken $token, string $route, array $subject): void
+    {
+        AuditEvent::query()->create([
+            'actor_type' => User::class,
+            'actor_id' => (string) $actor->id,
+            'action' => self::USED,
+            'subject_type' => PersonalAccessToken::class,
+            'subject_id' => (string) $token->id,
+            'metadata' => [
+                'token_id' => $token->id,
+                'workspace_id' => $token->workspace_id,
+                'route' => $route,
+                ...$subject,
             ],
         ]);
     }

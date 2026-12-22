@@ -11,6 +11,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\Agent\AgentNodeSchedulerService;
+use App\Support\ApiToken\ApiTokenOrigin;
 use App\Support\Database\DatabaseAudit;
 
 /**
@@ -72,6 +73,7 @@ final class ProjectDatabaseAttacher
             'created_by' => $actor->id,
             ...($deployRequester === null ? [] : [
                 'deploy_requested_by' => $deployRequester->id,
+                'deploy_requested_via_token_id' => ApiTokenOrigin::idOf($deployRequester),
                 'deploy_requested_at' => now(),
             ]),
         ]);

@@ -29,6 +29,7 @@ use App\Exceptions\Valkey\ValkeyNotReadyException;
 use App\Exceptions\Valkey\ValkeyPasswordRotatingException;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\ApiToken\ApiTokenOrigin;
 use Throwable;
 
 /**
@@ -38,6 +39,11 @@ use Throwable;
  * Never throws: a project that cannot be deployed is skipped with a reason,
  * so one project's failure never stops the others. Called outside any
  * transaction, because creating a deployment may ask GitHub.
+ *
+ * When the request came in with a personal access token
+ * (`$requestedViaTokenId`), the deployment is made as that token again
+ * (ApiTokenOrigin): bound to its workspace, never with admin powers or quota
+ * bypasses, and refused (RequesterCannotDeploy) once the token is gone.
  */
 final class AttachedProjectDeployer
 {
@@ -45,8 +51,10 @@ final class AttachedProjectDeployer
         private readonly CreateDeploymentAction $createDeployment,
     ) {}
 
-    public function deploy(Project $project, ?User $requester, CreateDeploymentData $data): AttachedProjectDeployOutcomeData
+    public function deploy(Project $project, ?User $requester, CreateDeploymentData $data, ?int $requestedViaTokenId = null): AttachedProjectDeployOutcomeData
     {
+        $requester = ApiTokenOrigin::actAs($requester, $requestedViaTokenId);
+
         if ($project->status === ProjectStatus::Suspended) {
             return AttachedProjectDeployOutcomeData::skipped(AttachedRedeploySkipReason::ProjectSuspended);
         }

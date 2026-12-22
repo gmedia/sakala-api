@@ -28,11 +28,12 @@ use Symfony\Component\HttpFoundation\Cookie;
 use Tests\Support\TestingPreventRequestForgery;
 
 /*
- * Personal access tokens (api #130) are managed from the Console (PR B); the
- * token surface `/api/token/v1` arrives in PR C. These tests pin the boundary
- * that holds regardless: every Console and admin route takes the session
- * only, no route accepts `auth:sanctum` yet, a valid bearer token is refused
- * everywhere, and a token never carries admin powers or leaves its workspace.
+ * Personal access tokens (api #130) are managed from the Console (PR B) and
+ * used only on the token API `/api/token/v1` (PR C, tests in
+ * tests/Feature/Api/Token). These tests pin the boundary around it: every
+ * Console and admin route takes the session only, no other route accepts
+ * `auth:sanctum`, a valid bearer token is refused everywhere else, and a
+ * token never carries admin powers or leaves its workspace.
  */
 
 uses(LazilyRefreshDatabase::class);
@@ -185,10 +186,15 @@ test('the guest routes left out of the session sweep are only the sign-in ones',
     }
 });
 
-test('no route accepts a personal access token yet', function (): void {
+test('no route outside the token API accepts a personal access token', function (): void {
     $sanctum = [];
 
     foreach (app('router')->getRoutes()->getRoutes() as $route) {
+        // The token API (PR C) is the one place that does; TokenApiRouteTableTest pins it.
+        if (Str::startsWith($route->uri(), 'api/token/')) {
+            continue;
+        }
+
         foreach (patBoundaryAuthMiddleware($route) as $middleware) {
             if ($middleware !== Authenticate::class.':web') {
                 $sanctum[] = $route->uri().' => '.$middleware;

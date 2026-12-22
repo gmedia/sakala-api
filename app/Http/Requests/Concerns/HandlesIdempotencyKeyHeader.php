@@ -15,6 +15,12 @@ trait HandlesIdempotencyKeyHeader
 {
     protected function prepareForValidation(): void
     {
+        $this->trimIdempotencyKey();
+    }
+
+    /** For a request with its own prepareForValidation(), which replaces the trait's. */
+    private function trimIdempotencyKey(): void
+    {
         $key = $this->header('Idempotency-Key');
 
         if (! is_string($key)) {

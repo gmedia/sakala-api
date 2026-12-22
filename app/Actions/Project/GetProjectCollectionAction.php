@@ -37,6 +37,7 @@ final class GetProjectCollectionAction
             ]))
             ->whereIn('workspace_id', WorkspaceMember::query()->select('workspace_id')->where('user_id', $user->id))
             ->when($data->workspaceId !== null, fn ($query) => $query->where('workspace_id', $data->workspaceId))
+            ->when($data->slug !== null, fn ($query) => $query->where('slug', $data->slug))
             ->when(
                 filled($data->search),
                 fn ($query) => $query->where('name', 'ILIKE', "%{$data->search}%")

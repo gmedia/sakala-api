@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
+ * @property int $sequence Monotonic per deployment, from 1.
  * @property LogStream $stream
  * @property string|null $process The worker name or `job` the line came from (ADR-022); null for build, release, and web lines.
  * @property Carbon $recorded_at

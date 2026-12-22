@@ -23,7 +23,9 @@ use Illuminate\Http\Response;
 class EnvironmentVariableController extends Controller
 {
     /**
-     * Display a listing of the resource.
+     * List the project's variables.
+     *
+     * Newest first, all at once. `value` is present only for variables that are not secret.
      */
     public function index(Project $project): AnonymousResourceCollection
     {
@@ -37,7 +39,9 @@ class EnvironmentVariableController extends Controller
     }
 
     /**
-     * Store a newly created resource in storage.
+     * Add a variable to the project.
+     *
+     * Secret unless `is_secret` is false. 422 on `key` when the project already has it.
      */
     public function store(
         Project $project,
@@ -56,7 +60,8 @@ class EnvironmentVariableController extends Controller
 
     /**
      * Update a value or its secret flag. The running deployment keeps the old
-     * value until the next deployment: see `redeploy_required`.
+     * value until the next deployment: see `redeploy_required`. A personal access token that sets `is_secret` to
+     * false on a secret must send a new `value` with it, else 422 on `is_secret`.
      *
      * @scramble-return EnvironmentVariableResource
      */
@@ -66,14 +71,14 @@ class EnvironmentVariableController extends Controller
         UpdateEnvironmentVariableRequest $request,
         UpdateEnvironmentVariableAction $action,
     ): EnvironmentVariableResource {
-        $updated = $action->handle($environmentVariable, $request->newValue(), $request->newIsSecret());
+        $updated = $action->handle($request->user(), $environmentVariable, $request->newValue(), $request->newIsSecret());
 
         return (new EnvironmentVariableResource($updated))
             ->withRedeployRequired($project->refresh()->requiresRedeploy());
     }
 
     /**
-     * Remove the specified resource from storage.
+     * Delete a variable of the project.
      */
     public function destroy(
         Project $project,

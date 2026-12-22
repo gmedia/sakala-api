@@ -9,6 +9,7 @@ use App\Enums\WorkspaceRole;
 use App\Models\PersonalAccessToken;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\ApiToken\TokenWorkspaceBinding;
 
 /**
  * Access goes through the workspace that owns the project: any member reads,
@@ -32,19 +33,16 @@ final class ProjectPolicy
     public function before(User $user, string $ability, mixed ...$arguments): ?bool
     {
         if ($user->actsThroughAccessToken()) {
-            $token = $user->currentAccessToken();
-
-            if (! $token instanceof PersonalAccessToken || $token->workspace_id === null) {
-                return false;
-            }
-
             $project = $arguments[0] ?? null;
 
             if (! $project instanceof Project) {
-                return $ability === 'viewAny' ? null : false;
+                $token = $user->currentAccessToken();
+                $bound = $token instanceof PersonalAccessToken && $token->workspace_id !== null;
+
+                return $bound && $ability === 'viewAny' ? null : false;
             }
 
-            return $project->workspace_id === $token->workspace_id ? null : false;
+            return TokenWorkspaceBinding::verdict($user, $project);
         }
 
         if ($user->isAdmin()) {
