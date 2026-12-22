@@ -795,7 +795,7 @@ Restart yang sukses dihitung di deret `restarts` metrik project; lihat [Metrik](
 
 ### Metrik
 
-`GET /api/v1/app/projects/{project}/metrics?range=1h` mengembalikan pemakaian CPU, memory, replika, dan restart sebuah project, dengan hak yang sama seperti melihat project: owner, member, dan viewer workspace, serta admin. Selain itu `403`. Query:
+`GET /api/v1/app/projects/{project}/metrics?range=1h` mengembalikan pemakaian CPU, memory, replika, dan restart proses web sebuah project (worker tidak dihitung), dengan hak yang sama seperti melihat project: owner, member, dan viewer workspace, serta admin. Selain itu `403`. Query:
 
 | Query | Nilai | Keterangan |
 | --- | --- | --- |
