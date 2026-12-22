@@ -18,8 +18,8 @@ use Illuminate\Support\Facades\DB;
  * Merge a heartbeat's metric samples into per-minute rows. Only the node that
  * serves a project's active deployment speaks for it, the same rule as the
  * traffic list; samples for anything else, and stale ones, are dropped without
- * failing the heartbeat. A sample the API already counted (same replica, same
- * second or older) is not counted again, so a node that repeats its latest
+ * failing the heartbeat. A sample the API already counted (same process and
+ * replica, same second or older) is not counted again, so a node that repeats its latest
  * sample does not skew the averages. Heartbeats of one node are serialised by
  * the node row lock, so the read-then-upsert below does not race itself.
  *
@@ -79,7 +79,7 @@ final class RecordWorkloadMetricsAction
      * second (the precision stored) and a node clock running ahead pulled
      * back to now.
      *
-     * @return list<array{project_id: string, deployment_id: string, replica: int, sampled_at: CarbonImmutable, cpu_percent: float, memory_bytes: int, memory_limit_bytes: int|null, restart_count: int}>
+     * @return list<array{project_id: string, deployment_id: string, process: string, replica: int, sampled_at: CarbonImmutable, cpu_percent: float, memory_bytes: int, memory_limit_bytes: int|null, restart_count: int}>
      */
     private function freshSamples(WorkloadMetricsData $report, CarbonImmutable $now): array
     {
@@ -125,23 +125,24 @@ final class RecordWorkloadMetricsAction
     }
 
     /**
-     * Fold one sample into the row of its replica and minute. Samples arrive
+     * Fold one sample into the row of its process, replica, and minute. Samples arrive
      * oldest first, so the last one sets the memory limit; a repeat of the
      * same second is skipped.
      *
-     * @param  array<string, array{project_id: string, deployment_id: string, replica: int, bucket: CarbonImmutable, sample_count: int, cpu_percent_sum: float, cpu_percent_max: float, memory_bytes_sum: int, memory_bytes_max: int, memory_limit_bytes: int|null, restart_count: int, last_sampled_at: CarbonImmutable}>  $rows
-     * @param  array{project_id: string, deployment_id: string, replica: int, sampled_at: CarbonImmutable, cpu_percent: float, memory_bytes: int, memory_limit_bytes: int|null, restart_count: int}  $sample
+     * @param  array<string, array{project_id: string, deployment_id: string, process: string, replica: int, bucket: CarbonImmutable, sample_count: int, cpu_percent_sum: float, cpu_percent_max: float, memory_bytes_sum: int, memory_bytes_max: int, memory_limit_bytes: int|null, restart_count: int, last_sampled_at: CarbonImmutable}>  $rows
+     * @param  array{project_id: string, deployment_id: string, process: string, replica: int, sampled_at: CarbonImmutable, cpu_percent: float, memory_bytes: int, memory_limit_bytes: int|null, restart_count: int}  $sample
      */
     private function mergeSample(array &$rows, array $sample): void
     {
         $bucket = $sample['sampled_at']->startOfMinute();
-        $key = $sample['deployment_id'].'|'.$sample['replica'].'|'.$bucket->getTimestamp();
+        $key = $sample['deployment_id'].'|'.$sample['process'].'|'.$sample['replica'].'|'.$bucket->getTimestamp();
         $row = $rows[$key] ?? null;
 
         if ($row === null) {
             $rows[$key] = [
                 'project_id' => $sample['project_id'],
                 'deployment_id' => $sample['deployment_id'],
+                'process' => $sample['process'],
                 'replica' => $sample['replica'],
                 'bucket' => $bucket,
                 'sample_count' => 1,
@@ -179,7 +180,7 @@ final class RecordWorkloadMetricsAction
      * counted and new samples cannot be split here; the node sends each
      * sample once or repeats only its latest, so that does not happen.
      *
-     * @template TRow of array{deployment_id: string, replica: int, bucket: CarbonImmutable, last_sampled_at: CarbonImmutable}
+     * @template TRow of array{deployment_id: string, process: string, replica: int, bucket: CarbonImmutable, last_sampled_at: CarbonImmutable}
      *
      * @param  array<string, TRow>  $rows
      * @return array<string, TRow>
@@ -197,10 +198,10 @@ final class RecordWorkloadMetricsAction
                 static fn (array $row): string => $model->fromDateTime($row['bucket']),
                 $rows,
             ))))
-            ->get(['deployment_id', 'replica', 'bucket', 'last_sampled_at']);
+            ->get(['deployment_id', 'process', 'replica', 'bucket', 'last_sampled_at']);
 
         foreach ($stored as $minute) {
-            $key = mb_strtolower($minute->deployment_id).'|'.$minute->replica.'|'.$minute->bucket->getTimestamp();
+            $key = mb_strtolower($minute->deployment_id).'|'.$minute->process.'|'.$minute->replica.'|'.$minute->bucket->getTimestamp();
 
             if (isset($rows[$key]) && $rows[$key]['last_sampled_at']->getTimestamp() <= $minute->last_sampled_at->getTimestamp()) {
                 unset($rows[$key]);

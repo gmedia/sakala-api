@@ -40,9 +40,13 @@ test('minute rows roll up into hourly rows with averages, maxima, and restarts',
     $current = hourRowAt('2026-11-18 10:00:00');
 
     expect(ProjectMetricHour::query()->count())->toBe(3)
+        ->and($previous->process)->toBe('web')
+        ->and($previous->active_minutes)->toBe(2)
         ->and($previous->sample_count)->toBe(2)
         // The first reading has nothing to compare with.
         ->and($previous->restarts)->toBe(0)
+        // Four minute rows, one of them with two samples.
+        ->and($current->active_minutes)->toBe(4)
         ->and($current->sample_count)->toBe(5)
         ->and($current->cpu_percent_sum)->toBe(70.0)
         ->and($current->cpu_percent_max)->toBe(50.0)
@@ -54,6 +58,55 @@ test('minute rows roll up into hourly rows with averages, maxima, and restarts',
         ->and($current->restarts)->toBe(4)
         ->and($current->last_sampled_at->toDateTimeString())->toBe('2026-11-18 10:03:30')
         ->and(hourRowAt('2026-11-18 10:00:00', replica: 1)->restarts)->toBe(0);
+});
+
+test('each process of a deployment rolls up on its own', function (): void {
+    [, $deployment] = idleSleepProject(idleSleepNode());
+
+    // Interleaved in time, and with counters that would read as restarts if
+    // the two series were taken for one.
+    foreach (['10:00', '10:02'] as $time) {
+        metricMinuteRow($deployment, "2026-11-18 {$time}:00", ['restart_count' => 1]);
+    }
+
+    foreach (['10:01', '10:03', '10:04'] as $time) {
+        metricMinuteRow($deployment, "2026-11-18 {$time}:00", ['process' => 'queue', 'replica' => 1, 'restart_count' => 5, 'cpu_percent_max' => 90.0]);
+    }
+
+    $this->artisan('projects:roll-up-metrics')->assertSuccessful();
+
+    expect(ProjectMetricHour::query()->orderByDesc('process')->get(['process', 'replica', 'active_minutes', 'sample_count', 'cpu_percent_max', 'restarts'])->toArray())->toBe([
+        ['process' => 'web', 'replica' => 0, 'active_minutes' => 2, 'sample_count' => 2, 'cpu_percent_max' => 10.0, 'restarts' => 0],
+        ['process' => 'queue', 'replica' => 1, 'active_minutes' => 3, 'sample_count' => 3, 'cpu_percent_max' => 90.0, 'restarts' => 0],
+    ]);
+});
+
+test('hours the previous release rolled up get their active minutes and nothing else', function (): void {
+    [, $deployment] = idleSleepProject(idleSleepNode());
+
+    foreach (['04:10', '05:10', '05:11', '06:10', '06:11', '06:12', '07:10'] as $time) {
+        metricMinuteRow($deployment, "2026-11-18 {$time}:00", ['restart_count' => 3]);
+    }
+
+    metricHourRow($deployment, '2026-11-18 04:00:00', ['sample_count' => 1, 'active_minutes' => 1]);
+    // Counted by this release, then updated by the previous one after a
+    // rollback: the count stopped early.
+    metricHourRow($deployment, '2026-11-18 05:00:00', ['sample_count' => 2, 'active_minutes' => 1]);
+    // Created by the previous release.
+    metricHourRow($deployment, '2026-11-18 06:00:00', ['sample_count' => 3, 'active_minutes' => null, 'restarts' => 9]);
+    // Its minute rows are not all there any more.
+    metricHourRow($deployment, '2026-11-18 07:00:00', ['sample_count' => 60, 'active_minutes' => null]);
+    // Older than the minute rows kept whole.
+    metricHourRow($deployment, '2026-11-17 09:00:00', ['active_minutes' => null]);
+    metricHourRow($deployment, '2026-11-18 10:00:00');
+
+    $this->artisan('projects:roll-up-metrics')->assertSuccessful();
+
+    expect(hourRowAt('2026-11-18 04:00:00')->active_minutes)->toBe(1)
+        ->and(hourRowAt('2026-11-18 05:00:00')->active_minutes)->toBe(2)
+        ->and(hourRowAt('2026-11-18 06:00:00'))->active_minutes->toBe(3)->restarts->toBe(9)->cpu_percent_sum->toBe(600.0)
+        ->and(hourRowAt('2026-11-18 07:00:00')->active_minutes)->toBeNull()
+        ->and(hourRowAt('2026-11-17 09:00:00')->active_minutes)->toBeNull();
 });
 
 test('running again recomputes the previous and current hour without double counting', function (): void {
