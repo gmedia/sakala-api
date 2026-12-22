@@ -80,6 +80,7 @@ test('the project list pages up to 50, filters by slug, and is newest first', fu
         ->assertOk()
         ->assertJsonPath('data.0.id', $newer->id)
         ->assertJsonPath('data.1.id', $older->id)
+        ->assertJsonPath('data.*.slug', ['toko-baru', 'toko-lama'])
         ->assertJsonPath('meta.per_page', 20)
         ->assertJsonPath('meta.total', 2);
 
