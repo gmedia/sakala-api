@@ -4208,6 +4208,10 @@
                     "name": {
                         "type": "string"
                     },
+                    "slug": {
+                        "type": "string",
+                        "description": "Unique across Sakala. The CLI shows it, and the token API's `slug` filter takes it."
+                    },
                     "repository_full_name": {
                         "type": [
                             "string",
@@ -4493,6 +4497,7 @@
                 "required": [
                     "id",
                     "name",
+                    "slug",
                     "repository_full_name",
                     "repository_source",
                     "github_installation_id",
