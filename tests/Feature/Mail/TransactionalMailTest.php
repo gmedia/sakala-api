@@ -544,7 +544,7 @@ test('deleting the account confirms it to the old address, with nothing to click
 
 test('a legal change reaches every verified account once, with the date, the changes, and the page', function (): void {
     // The announcement day of privasi-v5, with the shipped configuration.
-    $this->travelTo(CarbonImmutable::parse('2026-12-18 10:00:00', 'Asia/Jakarta'));
+    $this->travelTo(CarbonImmutable::parse('2026-12-22 10:00:00', 'Asia/Jakarta'));
     $user = User::factory()->create(['email' => 'rani@example.test', 'name' => 'Rani Lestari']);
 
     $this->artisan('legal:announce-change', ['version' => 'privasi-v5', '--interval' => 0])->assertSuccessful();
@@ -553,10 +553,10 @@ test('a legal change reaches every verified account once, with the date, the cha
     $html = (string) $email->getHtmlBody();
     $text = (string) $email->getTextBody();
 
-    expect($email->getSubject())->toBe('Pemberitahuan Privasi Sakala berubah mulai 25 Desember 2026')
+    expect($email->getSubject())->toBe('Pemberitahuan Privasi Sakala berubah mulai 29 Desember 2026')
         ->and(primaryLink($email))->toBe(MAIL_SITE.'/privasi')
         ->and($text)->toContain('Halo Rani Lestari,')
-        ->and($text)->toContain('Versi baru, privasi-v5, berlaku mulai 25 Desember 2026. Sampai tanggal itu, yang berlaku masih privasi-v4.')
+        ->and($text)->toContain('Versi baru, privasi-v5, berlaku mulai 29 Desember 2026. Sampai tanggal itu, yang berlaku masih privasi-v4.')
         ->and($text)->toContain('- Log tidak ikut dicadangkan, jadi log tidak kembali kalau Sakala dipulihkan dari backup.')
         ->and($text)->toContain('tidak meminta persetujuanmu')
         ->and(substr_count($html, '<li'))->toBe(7);

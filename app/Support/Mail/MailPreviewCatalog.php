@@ -335,7 +335,7 @@ final class MailPreviewCatalog
                 'trigger' => 'Maintainer menjalankan legal:announce-change untuk versi dokumen hukum yang baru',
                 'notification' => new LegalDocumentChangedNotification(
                     change: app(LegalChangeCatalog::class)->find('privasi-v5') ?? throw new LogicException('privasi-v5 has no summary.'),
-                    effectiveAt: CarbonImmutable::parse('2026-12-25 00:00:00', SakalaMailMessage::TIMEZONE),
+                    effectiveAt: CarbonImmutable::parse('2026-12-29 00:00:00', SakalaMailMessage::TIMEZONE),
                 ),
                 'notifiable' => $user,
             ],
