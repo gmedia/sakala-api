@@ -6,12 +6,14 @@ namespace App\Support\Mail;
 
 use App\Data\Notification\ProjectAlertMailData;
 use App\Data\Notification\UptimeAlertMailData;
+use App\Data\Workspace\QuotaGaugeData;
 use App\Enums\ClassroomNotice;
 use App\Enums\DeploymentStatus;
 use App\Enums\EdgeHealthReason;
 use App\Enums\ProjectAlert;
 use App\Enums\TwoFactorNotice;
 use App\Enums\UptimeFailureReason;
+use App\Enums\WorkspaceQuota;
 use App\Models\User;
 use App\Notifications\Account\AccountDeletedNotification;
 use App\Notifications\Account\ApiTokenCreatedNotification;
@@ -34,8 +36,10 @@ use App\Notifications\Legal\LegalDocumentChangedNotification;
 use App\Notifications\Messages\SakalaMailMessage;
 use App\Notifications\Project\ProjectAlertMailNotification;
 use App\Notifications\Project\ProjectSuspendedNotification;
+use App\Notifications\Workspace\QuotaNoticeMailNotification;
 use App\Notifications\Workspace\WorkspaceInvitationNotification;
 use App\Services\Learn\ClassroomRules;
+use App\Support\Formatting\ByteSize;
 use App\Support\Legal\LegalChangeCatalog;
 use Carbon\CarbonImmutable;
 use Illuminate\Mail\Markdown;
@@ -286,6 +290,21 @@ final class MailPreviewCatalog
                         recoveredAt: $unreachableSince->addMinutes(17),
                     ),
                 )),
+                'notifiable' => $user,
+            ],
+            'workspace-quota-notice' => [
+                'trigger' => 'Satu kuota workspace mencapai 80% (quotas:check)',
+                'notification' => new QuotaNoticeMailNotification($projectId, 'Tim Proyek Akhir', false, [
+                    new QuotaGaugeData(WorkspaceQuota::Projects, 4, 5),
+                ]),
+                'notifiable' => $user,
+            ],
+            'workspace-quota-notice-several' => [
+                'trigger' => 'Beberapa kuota workspace melewati batasnya di pemeriksaan yang sama',
+                'notification' => new QuotaNoticeMailNotification($projectId, 'Tim Proyek Akhir', false, [
+                    new QuotaGaugeData(WorkspaceQuota::ActiveContainers, 5, 5),
+                    new QuotaGaugeData(WorkspaceQuota::BucketUsage, 220 * ByteSize::BYTES_PER_MEGABYTE, 256 * ByteSize::BYTES_PER_MEGABYTE, $deploymentId, 'foto-produk'),
+                ]),
                 'notifiable' => $user,
             ],
             'account-deleted' => [

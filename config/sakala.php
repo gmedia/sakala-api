@@ -243,6 +243,12 @@ return [
         'retention_months' => env('SAKALA_USAGE_RETENTION_MONTHS', UsagePolicy::DEFAULT_RETENTION_MONTHS),
     ],
 
+    'quota_notices' => [
+        // Tells people when a quota of their workspace is nearly or fully used
+        // (quotas:check). Turning it on starts silently.
+        'enabled' => (bool) env('SAKALA_QUOTA_NOTICES_ENABLED', false),
+    ],
+
     'databases' => [
         // Managed PostgreSQL databases (ADR-020). Defaults for a workspace whose
         // limit profile leaves the field empty, and for a workspace without a

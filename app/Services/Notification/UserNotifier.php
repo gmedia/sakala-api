@@ -8,9 +8,11 @@ use App\Data\Notification\ProjectAlertMailData;
 use App\Enums\NotificationCategory;
 use App\Models\Project;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Notifications\Project\ProjectAlertMailNotification;
 use App\Notifications\UserAlertNotification;
 use Closure;
+use Illuminate\Notifications\Notification;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -187,8 +189,35 @@ final class UserNotifier
         return $recipients;
     }
 
+    /**
+     * Emails a notice about the workspace itself to its owners who left email
+     * on for the category and verified their address. The caller decides how
+     * often. Members and viewers get no such email.
+     */
+    public function emailOwners(Workspace $workspace, NotificationCategory $category, Notification $notification): void
+    {
+        if (! config('sakala.email_delivery_enabled')) {
+            return;
+        }
+
+        DB::afterCommit(function () use ($workspace, $category, $notification): void {
+            try {
+                $recipients = $workspace->owners()
+                    ->filter(static fn (User $user): bool => $user->email_verified_at !== null && $user->wantsNotificationEmail($category));
+            } catch (Throwable $exception) {
+                report($exception);
+
+                return;
+            }
+
+            foreach ($recipients as $user) {
+                self::deliver($user, $notification);
+            }
+        });
+    }
+
     /** A delivery problem is reported, never raised. */
-    private static function deliver(User $user, UserAlertNotification $notification): void
+    private static function deliver(User $user, Notification $notification): void
     {
         try {
             $user->notify($notification);
