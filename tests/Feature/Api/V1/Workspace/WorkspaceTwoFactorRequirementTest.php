@@ -387,6 +387,21 @@ test('an admin without it is an ordinary member, and one with it keeps every pow
 
 // Invitations
 
+test('the list of invitations says it like the opened invitation does, whatever the flag', function (bool $required, bool $enabled): void {
+    $owner = User::factory()->create();
+    $team = $required ? requiringTeam($owner) : teamWorkspace($owner);
+    $invitee = User::factory()->create(['email' => 'rani@example.test']);
+    $this->actingAs($owner, 'web')->postJson(teamUrl($team, '/invitations'), ['email' => 'rani@example.test', 'role' => 'member'])->assertCreated();
+    $invitation = WorkspaceInvitation::query()->sole();
+    config(['sakala.two_factor.enabled' => $enabled]);
+
+    $this->actingAs($invitee, 'web');
+    $listed = $this->getJson('/api/v1/app/workspace-invitations')->assertOk()->assertJsonCount(1, 'data')->json('data.0.workspace');
+
+    expect($listed)->toBe(['id' => $team->id, 'name' => $team->name, 'slug' => $team->slug, 'requires_two_factor' => $required])
+        ->and($this->getJson("/api/v1/app/workspace-invitations/{$invitation->id}")->assertOk()->json('data.workspace'))->toBe($listed);
+})->with([[true, true], [true, false], [false, true]]);
+
 test('a person without it may join, in any role, and the team opens once they enrol', function (WorkspaceRole $role): void {
     $owner = User::factory()->create();
     $team = requiringTeam($owner);

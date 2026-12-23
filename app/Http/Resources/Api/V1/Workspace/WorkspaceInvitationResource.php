@@ -35,6 +35,11 @@ final class WorkspaceInvitationResource extends JsonResource
                 'id' => $workspace->id,
                 'name' => $workspace->name,
                 'slug' => $workspace->slug,
+                /**
+                 * Whether the team requires two-factor authentication: a member without it joins, but cannot use the
+                 * team until they turn it on. The same as in the details of an invitation.
+                 */
+                'requires_two_factor' => $workspace->two_factor_required_at !== null,
             ],
             /**
              * Null once the inviter's account is deleted.
