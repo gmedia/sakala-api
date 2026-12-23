@@ -1168,6 +1168,14 @@
                             "pattern": "^[a-z][a-z0-9-]*$",
                             "maxLength": 30
                         }
+                    },
+                    {
+                        "name": "source",
+                        "in": "query",
+                        "description": "`build` sends the build log alone, without what the app and its scheduled runs printed. All lines when absent.",
+                        "schema": {
+                            "$ref": "#/components/schemas/DeploymentLogSource"
+                        }
                     }
                 ],
                 "responses": {
@@ -3670,6 +3678,14 @@
                     "recorded_at"
                 ],
                 "title": "DeploymentLogResource"
+            },
+            "DeploymentLogSource": {
+                "type": "string",
+                "description": "Which lines of a deployment's log a reader asks for. `build` is the build, the release command, and the deployment's own notices: not what a running container or a scheduled run printed.\n",
+                "enum": [
+                    "build"
+                ],
+                "title": "DeploymentLogSource"
             },
             "DeploymentResource": {
                 "type": "object",

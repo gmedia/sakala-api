@@ -8,6 +8,7 @@ use App\Enums\DeploymentStatus;
 use App\Enums\WorkspaceRole;
 use App\Models\AuditEvent;
 use App\Models\Deployment;
+use App\Models\DeploymentLog;
 use App\Models\PersonalAccessToken;
 use App\Models\Project;
 use App\Models\User;
@@ -99,6 +100,26 @@ test('a project ID that is not a UUID matches no route', function (): void {
 
     tokenApiCall($this, $token, 'GET', '/api/token/v1/projects/toko-lama')->assertNotFound();
     tokenApiCall($this, $token, 'GET', '/api/token/v1/projects/'.fake()->uuid())->assertNotFound()->assertJsonPath('message', 'Data tidak ditemukan.')->assertJsonMissingPath('code');
+});
+
+// ─── Build log ───────────────────────────────────────────────────────────────
+
+test('source=build reads the build log without the running app, and the default still sends both', function (): void {
+    $user = User::factory()->create();
+    $workspace = teamWorkspace($user);
+    $project = Project::factory()->inWorkspace($workspace, $user)->create();
+    $deployment = Deployment::factory()->create(['project_id' => $project->id]);
+    foreach ([1 => ['npm run build', false], 2 => ['[runtime] listening on 3000', true]] as $sequence => [$message, $runtime]) {
+        DeploymentLog::factory()->create(['deployment_id' => $deployment->id, 'sequence' => $sequence, 'message' => $message, 'runtime' => $runtime]);
+    }
+    $token = issueApiToken($user, $workspace, [ApiTokenScope::LogsRead])->plainTextToken;
+    $uri = "/api/token/v1/projects/{$project->id}/deployments/{$deployment->id}/logs";
+
+    tokenApiCall($this, $token, 'GET', "{$uri}?source=build")->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.message', 'npm run build');
+    tokenApiCall($this, $token, 'GET', $uri)->assertOk()->assertJsonCount(2, 'data');
+    tokenApiCall($this, $token, 'GET', "{$uri}?source=app")->assertUnprocessable()->assertJsonValidationErrors('source');
 });
 
 // ─── Rate limits ─────────────────────────────────────────────────────────────
