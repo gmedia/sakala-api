@@ -25,7 +25,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $distinct_dst_ips Summed per container, so replicas that reach the same address count it each.
  * @property int $distinct_dst_pairs
  * @property int $distinct_dst_ports
- * @property int $off_web_pairs At least this many address and port pairs were on neither a web nor the DNS port (EgressCountsData).
+ * @property int $off_web_pairs At least this many address and port pairs of one container, the one with the most, were on neither a web nor the DNS port (EgressCountsData).
  * @property bool $distinct_capped
  * @property list<array{protocol: string, port: int, new_conns: int}> $top_dst_ports
  */

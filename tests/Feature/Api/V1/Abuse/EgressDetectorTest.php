@@ -142,16 +142,16 @@ test('a broken item is left out and the others count', function (): void {
     expect(WorkloadEgressMinute::query()->sole()->new_conns)->toBe(70);
 });
 
-test('a node cannot speak for a project it does not run, also not one it once had', function (): void {
+test('a node cannot speak for a project it does not run, also not one it once had or has not started', function (DeploymentStatus $status): void {
     enableEgressDetector(suspends: true);
     [$elsewhere] = idleSleepProject(AgentNode::factory()->create(), deploymentOverrides: ['sequence' => 2]);
-    Deployment::factory()->for($elsewhere)->create(['agent_node_id' => $this->node->id, 'status' => DeploymentStatus::Failed, 'sequence' => 1]);
+    Deployment::factory()->for($elsewhere)->create(['agent_node_id' => $this->node->id, 'status' => $status, 'sequence' => 1]);
 
     sendEgressMinutes($this->node, $elsewhere, scanCounts(), 3);
 
     expect(WorkloadEgressMinute::query()->exists())->toBeFalse()
         ->and($elsewhere->fresh()->status)->toBe(ProjectStatus::Active);
-});
+})->with([DeploymentStatus::Succeeded, DeploymentStatus::Failed, DeploymentStatus::Cancelled, DeploymentStatus::Queued]);
 
 test('a node speaks for a project that is being deployed to it', function (): void {
     [$moving] = idleSleepProject(AgentNode::factory()->create());

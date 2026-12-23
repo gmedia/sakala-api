@@ -6,6 +6,7 @@ namespace App\Actions\Agent;
 
 use App\Data\Agent\EgressCountsData;
 use App\Data\Agent\WorkloadEgressData;
+use App\Enums\DeploymentStatus;
 use App\Models\AgentNode;
 use App\Models\Deployment;
 use App\Models\Project;
@@ -16,7 +17,7 @@ use Illuminate\Database\Eloquent\Builder;
 /**
  * Store the minute of outbound connections a heartbeat carries, one row per
  * project. A node speaks only for projects it runs: whose active deployment is
- * on it, which is also where their jobs run, or that are being deployed to it.
+ * on it, which is also where their jobs run, or whose deployment to it has started.
  * A deployment it once had does not count, or a node could get a project
  * suspended that lives elsewhere. A minute the API already has is skipped; the
  * node row lock keeps two heartbeats of one node
@@ -46,7 +47,7 @@ final class RecordWorkloadEgressAction
             ->whereKeyNot($stored)
             ->where(static fn (Builder $query) => $query
                 ->whereIn('active_deployment_id', Deployment::query()->select('id')->where('agent_node_id', $agent->id))
-                ->orWhereIn('id', Deployment::query()->select('project_id')->where('agent_node_id', $agent->id)->active()))
+                ->orWhereIn('id', Deployment::query()->select('project_id')->where('agent_node_id', $agent->id)->active()->whereNot('status', DeploymentStatus::Queued)))
             ->orderBy('id')
             ->pluck('id')
             ->all();
