@@ -3,8 +3,11 @@
 declare(strict_types=1);
 
 use App\Actions\Agent\RecordWorkloadMetricsAction;
+use App\Data\Deployment\WorkerProcessData;
+use App\Enums\AgentCommandType;
 use App\Enums\DeploymentStatus;
 use App\Http\Requests\Api\V1\Agent\AgentHeartbeatRequest;
+use App\Models\AgentCommand;
 use App\Models\Deployment;
 use App\Models\ProjectMetricMinute;
 use Carbon\CarbonImmutable;
@@ -53,6 +56,26 @@ function sendMetrics(mixed $test, $node, array $items): TestResponse
         ->postJson('/api/agent/v1/heartbeat', metricsPayload($items));
 }
 
+/**
+ * The DeployProject command that recorded which workers the deployment runs.
+ *
+ * @param  array<string, int>  $workers  Replicas by name.
+ */
+function recordWorkers(Deployment $deployment, array $workers): void
+{
+    AgentCommand::factory()->create([
+        'project_id' => $deployment->project_id,
+        'deployment_id' => $deployment->id,
+        'agent_node_id' => $deployment->agent_node_id,
+        'type' => AgentCommandType::DeployProject,
+        'payload' => ['processes' => array_map(
+            static fn (string $name, int $replicas): array => (new WorkerProcessData($name, 'php artisan queue:work', $replicas))->toPayload(),
+            array_keys($workers),
+            $workers,
+        )],
+    ]);
+}
+
 test('a sample of the served deployment is stored as a minute row', function (): void {
     $node = idleSleepNode();
     [$project, $deployment] = idleSleepProject($node);
@@ -75,6 +98,106 @@ test('a sample of the served deployment is stored as a minute row', function ():
         ->and($row->memory_limit_bytes)->toBe(512 * 1024 * 1024)
         ->and($row->restart_count)->toBe(2)
         ->and($row->last_sampled_at->toDateTimeString())->toBe('2026-11-18 10:30:15');
+});
+
+test('a worker replica has its own row next to the web replica of the same index', function (): void {
+    $node = idleSleepNode();
+    [$project, $deployment] = idleSleepProject($node);
+    recordWorkers($deployment, ['mailer' => 1, 'queue' => 1]);
+    $sample = fn (int $second, array $overrides = []): array => metricSample($project->id, $deployment->id, ['sampled_at' => "2026-11-18T10:29:{$second}Z", ...$overrides]);
+
+    foreach ([10, 20] as $second) {
+        sendMetrics($this, $node, [
+            $sample($second, ['cpu_percent' => 10]),
+            $sample($second, ['process' => 'queue', 'cpu_percent' => 90]),
+            $sample($second, ['process' => 'mailer', 'cpu_percent' => 50]),
+        ])->assertOk();
+    }
+
+    // A repeat counts for neither process.
+    sendMetrics($this, $node, [$sample(20, ['cpu_percent' => 10]), $sample(20, ['process' => 'queue', 'cpu_percent' => 90])])->assertOk();
+
+    expect(ProjectMetricMinute::query()->orderBy('process')->get(['process', 'replica', 'sample_count', 'cpu_percent_sum'])->toArray())->toBe([
+        ['process' => 'mailer', 'replica' => 0, 'sample_count' => 2, 'cpu_percent_sum' => 100.0],
+        ['process' => 'queue', 'replica' => 0, 'sample_count' => 2, 'cpu_percent_sum' => 180.0],
+        ['process' => 'web', 'replica' => 0, 'sample_count' => 2, 'cpu_percent_sum' => 20.0],
+    ]);
+});
+
+test('a sample whose process is a reserved name is dropped, not merged into web', function (string $process): void {
+    $node = idleSleepNode();
+    [$project, $deployment] = idleSleepProject($node);
+
+    sendMetrics($this, $node, [
+        metricSample($project->id, $deployment->id),
+        metricSample($project->id, $deployment->id, ['process' => $process, 'cpu_percent' => 900, 'sampled_at' => now()->toIso8601ZuluString()]),
+    ])->assertOk();
+
+    expect(ProjectMetricMinute::query()->sole())
+        ->process->toBe('web')
+        ->sample_count->toBe(1)
+        ->cpu_percent_max->toBe(12.5);
+})->with([
+    'web', 'release', 'job',
+    // TrimStrings runs before validation.
+    'trailing space' => 'web ', 'trailing newline' => "web\n", 'leading tab' => "\tjob",
+]);
+
+test('a reserved name in other letter case is no process name and rejects the heartbeat', function (string $process): void {
+    $node = idleSleepNode();
+    [$project, $deployment] = idleSleepProject($node);
+
+    sendMetrics($this, $node, [
+        metricSample($project->id, $deployment->id),
+        metricSample($project->id, $deployment->id, ['process' => $process]),
+    ])->assertUnprocessable()->assertJsonValidationErrors('metadata.workloads.metrics.1.process');
+
+    expect(ProjectMetricMinute::query()->count())->toBe(0);
+})->with(['Web', 'WEB', 'Release', 'JOB', 'trailing space' => 'Web ']);
+
+test('worker names the deployment was not deployed with add no rows, in one heartbeat or over many', function (): void {
+    $node = idleSleepNode();
+    [$project, $deployment] = idleSleepProject($node);
+    [$plain, $withoutWorkers] = idleSleepProject($node);
+    recordWorkers($deployment, ['queue' => 1]);
+
+    foreach (range(1, 3) as $round) {
+        $this->travel(1)->minutes();
+
+        sendMetrics($this, $node, [
+            metricSample($project->id, $deployment->id),
+            metricSample($project->id, $deployment->id, ['process' => 'queue']),
+            // Another deployment's worker is not this one's.
+            metricSample($plain->id, $withoutWorkers->id, ['process' => 'queue']),
+            ...array_map(
+                fn (int $index): array => metricSample($project->id, $deployment->id, ['process' => "made-up-{$round}-{$index}"]),
+                range(1, 200),
+            ),
+        ])->assertOk();
+    }
+
+    expect(ProjectMetricMinute::query()->where('deployment_id', $deployment->id)->orderBy('process')->pluck('process')->countBy()->all())
+        ->toBe(['queue' => 3, 'web' => 3])
+        ->and(ProjectMetricMinute::query()->where('deployment_id', $withoutWorkers->id)->count())->toBe(0);
+});
+
+test('a worker replica the deployment was not deployed with adds no row', function (): void {
+    $node = idleSleepNode();
+    [$project, $deployment] = idleSleepProject($node);
+    recordWorkers($deployment, ['mailer' => 0, 'queue' => 2]);
+
+    sendMetrics($this, $node, [
+        metricSample($project->id, $deployment->id, ['process' => 'mailer']),
+        ...array_map(
+            fn (int $replica): array => metricSample($project->id, $deployment->id, ['process' => 'queue', 'replica' => $replica]),
+            range(0, 50),
+        ),
+    ])->assertOk();
+
+    expect(ProjectMetricMinute::query()->orderBy('replica')->get(['process', 'replica'])->toArray())->toBe([
+        ['process' => 'queue', 'replica' => 0],
+        ['process' => 'queue', 'replica' => 1],
+    ]);
 });
 
 test('samples of one minute aggregate within a heartbeat and across heartbeats', function (): void {
@@ -246,4 +369,28 @@ test('a full list costs one project read, one minute read, and one upsert', func
 
     expect($metricQueries)->toBe(2)
         ->and(ProjectMetricMinute::query()->count())->toBe(40);
+});
+
+test('worker samples cost one more read, whatever the length of the list', function (): void {
+    $node = idleSleepNode();
+    $items = [];
+
+    foreach (range(1, 20) as $index) {
+        [$project, $deployment] = idleSleepProject($node);
+        recordWorkers($deployment, ['mailer' => 1, 'queue' => 1]);
+        $items[] = metricSample($project->id, $deployment->id);
+        $items[] = metricSample($project->id, $deployment->id, ['process' => 'mailer']);
+        $items[] = metricSample($project->id, $deployment->id, ['process' => 'queue']);
+    }
+
+    $queries = ['metrics' => 0, 'processes' => 0];
+    DB::listen(function (QueryExecuted $query) use (&$queries): void {
+        $queries['metrics'] += (int) str_contains($query->sql, ProjectMetricMinute::TABLE);
+        $queries['processes'] += (int) str_contains($query->sql, 'processes');
+    });
+
+    sendMetrics($this, $node, $items)->assertOk();
+
+    expect($queries)->toBe(['metrics' => 2, 'processes' => 1])
+        ->and(ProjectMetricMinute::query()->count())->toBe(60);
 });

@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Actions\Agent;
 
 use App\Data\Agent\WorkloadMetricsData;
+use App\Data\Deployment\DeploymentSettingsData;
 use App\Models\AgentNode;
 use App\Models\Deployment;
 use App\Models\Project;
 use App\Models\ProjectMetricMinute;
+use App\Models\ProjectProcess;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Database\Query\Expression as ExpressionContract;
 use Illuminate\Database\Query\Expression;
@@ -23,8 +25,14 @@ use Illuminate\Support\Facades\DB;
  * sample does not skew the averages. Heartbeats of one node are serialised by
  * the node row lock, so the read-then-upsert below does not race itself.
  *
+ * A worker sample counts only for a worker and replica the deployment was sent
+ * to the node with, so a node cannot add rows under names it makes up. That
+ * record does not change once the deployment is live, so nothing is counted or
+ * locked here.
+ *
  * Costs one project read, one minute-row read, and one upsert per heartbeat,
- * whatever the length of the list.
+ * plus one command read when it has worker samples, whatever the length of
+ * the list.
  */
 final class RecordWorkloadMetricsAction
 {
@@ -45,13 +53,13 @@ final class RecordWorkloadMetricsAction
         }
 
         $projectByDeployment = $this->servedProjectsByDeployment($agent, $samples);
+        $samples = array_values(array_filter(
+            $samples,
+            static fn (array $sample): bool => ($projectByDeployment[$sample['deployment_id']] ?? null) === $sample['project_id'],
+        ));
         $rows = [];
 
-        foreach ($samples as $sample) {
-            if (($projectByDeployment[$sample['deployment_id']] ?? null) !== $sample['project_id']) {
-                continue;
-            }
-
+        foreach ($this->withoutUnknownWorkers($samples) as $sample) {
             $this->mergeSample($rows, $sample);
         }
 
@@ -122,6 +130,29 @@ final class RecordWorkloadMetricsAction
         }
 
         return $byDeployment;
+    }
+
+    /**
+     * Drop samples of a worker, or a replica of one, that the deployment does
+     * not run; web samples pass.
+     *
+     * @template TSample of array{deployment_id: string, process: string, replica: int}
+     *
+     * @param  list<TSample>  $samples
+     * @return list<TSample>
+     */
+    private function withoutUnknownWorkers(array $samples): array
+    {
+        $isWorker = static fn (array $sample): bool => $sample['process'] !== ProjectProcess::WEB_PROCESS;
+        $replicas = DeploymentSettingsData::recordedWorkerReplicas(
+            array_values(array_unique(array_column(array_filter($samples, $isWorker), 'deployment_id'))),
+        );
+
+        return array_values(array_filter(
+            $samples,
+            static fn (array $sample): bool => ! $isWorker($sample)
+                || $sample['replica'] < ($replicas[$sample['deployment_id']][$sample['process']] ?? 0),
+        ));
     }
 
     /**

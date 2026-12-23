@@ -232,7 +232,7 @@ final class AgentHeartbeatRequest extends FormRequest
             'metadata.workloads.'.self::METRICS_KEY.'.*.memory_limit_bytes' => ['present', 'nullable', 'integer', 'min:0', 'max:'.self::MAX_REPORTED_MEMORY_BYTES],
             'metadata.workloads.'.self::METRICS_KEY.'.*.restart_count' => ['required', 'integer', 'min:0', 'max:'.self::MAX_REPORTED_RESTART_COUNT],
             // Additive within protocol revision 4 (ADR-022): only on worker
-            // containers, whose samples WorkloadMetricsData drops for now.
+            // containers, stored under that name.
             'metadata.workloads.'.self::METRICS_KEY.'.*.process' => ['sometimes', 'nullable', 'string', 'max:'.ProjectProcess::MAX_NAME_LENGTH, 'regex:'.ProjectProcess::NAME_PATTERN],
 
             ...$this->probeRules(),

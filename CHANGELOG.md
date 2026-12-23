@@ -4,6 +4,10 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+### Added
+
+- **Worker metric samples are stored, step 2 of 2.** Heartbeat samples with `process` get their own rows in `project_metric_minutes` and `project_metric_hours` under the worker's name; samples named `web`, `release`, or `job` are dropped, and so are workers and replicas that are not in the deployment's `DeployProject` payload, so a node cannot add rows under made-up names. Migration `2026_12_22_000003` drops the unique key without `process`. **Upgrade through the release that added `process` first**: older containers cannot write metrics on this schema. **Run the migration before the new containers start**: until it has run, a heartbeat with worker samples fails with a 500 and its node looks offline (docs/DATABASE.md#baris-per-proses). The metrics endpoint still answers for the web process only.
+
 ## [0.16.0] - 2026-12-23
 
 ### Added
