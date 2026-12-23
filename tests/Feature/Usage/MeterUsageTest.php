@@ -40,6 +40,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -399,7 +400,7 @@ test('container minutes are compared with the containers the node ran, less its 
     foreach (range(0, 23) as $hour) {
         metricHourRow($deployment, UsageDay::fromDate(USAGE_DAY)->start->addHours($hour), ['active_minutes' => $minutesPerHour]);
     }
-    usageJob($project, $this->node, '2026-12-22 10:00:00', '2026-12-22 10:24:00');
+    usageJob($project, $this->node, '2026-12-22 10:00:00', '2026-12-22 10:24:10', ['result' => ['exit_code' => 0, 'duration_ms' => 1_440_000, 'oom_killed' => false]]);
 
     meterUsage();
 
@@ -413,6 +414,59 @@ test('container minutes are compared with the containers the node ran, less its 
     'one minute an hour' => [59, UsageReconciliationStatus::Ok, 0.0167],
     'two minutes an hour' => [58, UsageReconciliationStatus::Over, 0.0333],
 ]);
+
+/**
+ * Staging on 23 December 2026, 12.00 to 13.00 WIB, for a whole day: one web
+ * and one worker container, and a job every minute that is claimed for about
+ * 15 seconds (911 an hour) while its container runs for about 6.
+ */
+function usageDayOfFrequentJobs(AgentNode $node, int $workerMinutesPerHour = 60, int $activeSecondsPerHour = 7574): Project
+{
+    [$project, $deployment] = usageProject($node);
+    usageCapacityDay($node, overrides: ['heartbeat_count' => 288, 'active_workload_seconds' => $activeSecondsPerHour]);
+    $start = UsageDay::fromDate(USAGE_DAY)->start;
+
+    foreach (range(0, 23) as $hour) {
+        metricHourRow($deployment, $start->addHours($hour), ['active_minutes' => 60]);
+        metricHourRow($deployment, $start->addHours($hour), ['active_minutes' => $workerMinutesPerHour, 'process' => 'queue']);
+    }
+
+    $command = usageJob($project, $node, $start->toDateTimeString(), $start->toDateTimeString());
+    $row = (array) DB::table('agent_commands')->where('id', $command->id)->first();
+    $command->delete();
+
+    foreach (range(0, 23) as $hour) {
+        DB::table('agent_commands')->insert(array_map(static function (int $minute) use ($row, $start, $hour): array {
+            $claimedAt = $start->addHours($hour)->addMinutes($minute);
+
+            return [
+                ...$row,
+                'id' => (string) Str::uuid7(),
+                'idempotency_key' => (string) Str::uuid7(),
+                'claimed_at' => $claimedAt->toDateTimeString(),
+                // 15 seconds each, 16 for 11 of them: 911 an hour.
+                'completed_at' => $claimedAt->addSeconds($minute < 11 ? 16 : 15)->toDateTimeString(),
+                'result' => json_encode(['exit_code' => 0, 'duration_ms' => 6_000, 'oom_killed' => false], JSON_THROW_ON_ERROR),
+            ];
+        }, range(0, 59)));
+    }
+
+    return $project;
+}
+
+test('a short job every minute does not put a healthy node over the limit', function (): void {
+    $project = usageDayOfFrequentJobs($this->node);
+
+    meterUsage();
+
+    // Billed job time stays from claim to finish.
+    expect(usageDayOf($project)->job_seconds)->toBe(911 * 24)
+        ->and(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes))
+        ->metered->toBe(2880.0)
+        ->observed->toBe(2885.6)
+        ->variance_ratio->toBe(0.0019)
+        ->status->toBe(UsageReconciliationStatus::Ok);
+});
 
 test('below 95 % coverage nothing is judged', function (): void {
     [, $deployment] = usageProject($this->node);
