@@ -559,7 +559,7 @@ test('a legal change reaches every verified account once, with the date, the cha
         ->and($text)->toContain('Versi baru, privasi-v6, berlaku mulai 5 Januari 2027. Sampai tanggal itu, yang berlaku masih privasi-v5.')
         ->and($text)->toContain('- Halaman status Sakala dan pemeriksaannya berjalan di GitHub, jadi GitHub mencatat alamat IP pengunjung halaman itu.')
         ->and($text)->toContain('tidak meminta persetujuanmu')
-        ->and(substr_count($html, '<li'))->toBe(8);
+        ->and(substr_count($html, '<li'))->toBe(9);
 
     expectAddressLink($email, (string) config('sakala.contact.privacy_email'));
 
