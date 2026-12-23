@@ -367,7 +367,7 @@ test('the list shows only the account\'s own tokens, newest first, expired ones 
         ->assertJsonPath('meta.unexpired_count', 1);
 
     expect(array_keys($response->json('data.0')))->toBe([
-        'id', 'name', 'workspace', 'scopes', 'inactive_scopes', 'expires_at', 'expired',
+        'id', 'name', 'workspace', 'scopes', 'inactive_scopes', 'awaiting_two_factor', 'expires_at', 'expired',
         'last_used_at', 'last_used_ip', 'last_used_user_agent', 'created_at',
     ])
         ->and($response->getContent())->not->toContain($new->token)

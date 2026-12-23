@@ -62,7 +62,7 @@ test('the holder of the link reads the invitation without seeing the invited add
             'role' => 'member',
             'expires_at' => $invitation->expires_at->toAtomString(),
             'created_at' => $invitation->created_at?->toAtomString(),
-            'workspace' => ['id' => $team->id, 'name' => 'GMEDIA Magang', 'slug' => $team->slug],
+            'workspace' => ['id' => $team->id, 'name' => 'GMEDIA Magang', 'slug' => $team->slug, 'requires_two_factor' => false],
             'invited_by' => ['id' => $owner->id, 'name' => 'Dina', 'username' => $owner->username],
             'restricted_to_invited_email' => false,
             'can_accept' => true,
