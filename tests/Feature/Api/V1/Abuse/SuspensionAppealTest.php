@@ -9,6 +9,7 @@ use App\Enums\AbuseReportSource;
 use App\Enums\AbuseReportStatus;
 use App\Enums\AppealDecision;
 use App\Enums\ProjectStatus;
+use App\Enums\WorkspaceRole;
 use App\Exceptions\Runtime\ProjectSuspendedException;
 use App\Models\AbuseReport;
 use App\Models\AuditEvent;
@@ -133,6 +134,16 @@ test('upholding keeps the suspension, and the project can appeal again', functio
     expect($visible)->not->toContain('Admin Satu');
 
     sentAppeal($this->project, $this->owner, 'Sudah dihapus.');
+});
+
+test('the audit event says when an admin decides their own appeal', function (): void {
+    addWorkspaceMember($this->team, $this->admin, WorkspaceRole::Member);
+    suspendedProject($this->admin, $this->project);
+    $appeal = sentAppeal($this->project, $this->admin);
+
+    $this->postJson(abuseReportUrl($appeal, '/lift-suspension'), ['message' => 'Sudah bersih.'])->assertOk();
+
+    expect(AuditEvent::query()->where('action', 'abuse_report.appeal_lifted')->sole()->metadata)->toMatchArray(['decider_is_appellant' => true]);
 });
 
 test('an answer that names the reporter is refused, also after suspending the whole owner', function (bool $wholeOwner): void {
