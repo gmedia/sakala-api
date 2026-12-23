@@ -113,6 +113,34 @@
               "reachable": { "type": ["boolean", "null"] }
             }
           }
+        },
+        "abuse_reports": {
+          "$ref": "#/$defs/check",
+          "if": { "$ref": "#/$defs/ran" },
+          "then": {
+            "required": ["open", "urgent", "urgent_reports"],
+            "properties": {
+              "open": { "type": "integer", "minimum": 0 },
+              "urgent": { "type": "integer", "minimum": 0 },
+              "urgent_reports": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "required": ["id", "reference", "category", "source", "project_slug", "received_at"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": { "type": "string" },
+                    "reference": { "type": "string" },
+                    "category": { "type": "string" },
+                    "source": { "type": "string" },
+                    "project_slug": { "type": ["string", "null"] },
+                    "received_at": { "$ref": "#/$defs/timestamp" }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }

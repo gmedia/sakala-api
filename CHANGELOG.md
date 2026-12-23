@@ -4,6 +4,10 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+### Added
+
+- **Abuse reports, behind `SAKALA_ABUSE_REPORTS_ENABLED` (off by default).** First part of trust and safety (`audit/DESIGN_TAHAP3_2026-12-22.md`, section 2; `docs/ABUSE.md`). `POST /api/v1/public/abuse-reports` takes the plain HTML form of the public site, checks Cloudflare Turnstile on the server (`TURNSTILE_SECRET_KEY`), and always answers `303` back to `SAKALA_LANDING_URL`, the same whether or not the address belongs to a project; five per hour per IP address (`SAKALA_ABUSE_REPORT_RATE_LIMIT`), whose address is not stored. Someone who left an email address gets an acknowledgement with only the reference and category. Admins work the queue under `admin/abuse-reports`: list, detail, record a report that came by email, triage, notes, resolve, dismiss, duplicate, and act through the existing suspend, custom domain, bucket, and Valkey actions, or suspend every project in the workspaces one owner has. The reporter's name and address, and what was typed, are encrypted; who reported never reaches the project's people. New codes: `ABUSE_REPORT_CLOSED`, `ABUSE_REPORT_NOT_MATCHED`, `ABUSE_REPORT_MATCH_CHANGED`, `ABUSE_TARGET_STATE`, `ABUSE_REASON_NAMES_REPORTER`. `platform:health` gains the check `abuse_reports`, a `problem` while a phishing or malware report waits for an admin. `abuse:prune` deletes reports 12 months after they were closed. `GET app/pilot-limits` gains `abuse_reports.enabled`. Migration `2026_12_24_000001` only creates tables. Production turns it on only after `privasi-v7` and `penggunaan-wajar-v2` apply.
+
 ## [0.17.0] - 2026-12-23
 
 ### Added

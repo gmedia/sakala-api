@@ -72,6 +72,8 @@ Tabel append-only berukuran besar seperti `deployment_events`, `deployment_logs`
 | `agent_node_storage_samples` | Total ukuran database dan bucket per node per jam: yang dikenal API dan yang dilaporkan node. |
 | `usage_reconciliations` | Perbandingan hasil metering dengan data node per hari, node, dan metrik. Tanpa project atau workspace. |
 | `usage_signal_records` | Sinyal agregat penggunaan dan abuse (deployment attempts, agent failures, rejected limits, dll.) untuk observabilitas pilot. Append-only, diproses secara berkala oleh scheduler. |
+| `abuse_reports` | Laporan penyalahgunaan dari formulir publik, email, atau admin ([ABUSE.md](ABUSE.md)). Pelapor, URL, isi, dan catatannya terenkripsi; `workspace_id` tanpa foreign key, supaya laporan tetap ada setelah workspace dihapus. Unik parsial `(project_id, source, category)` untuk laporan detektor yang terbuka. Dihapus 12 bulan setelah ditutup. |
+| `abuse_report_events` | Riwayat sebuah laporan, append-only. Cascade dari laporannya. |
 
 Project dimiliki workspace (`projects.workspace_id`), dan `projects.user_id` adalah pembuatnya. Keduanya nullable hanya untuk project yang sudah dihapus dan menunggu purge setelah akun atau timnya hilang; foreign key keduanya `RESTRICT`, jadi project hidup menahan penghapusan workspace dan user. Migrasi `move_projects_into_workspaces` membuat workspace pribadi untuk setiap user yang sudah ada (slug sama dengan username) dalam batch per 500 user, lalu memindahkan project dengan satu `UPDATE`; rollback ditolak setelah ada tim. Project dari GitHub App menyimpan installation UUID dan repository ID; project URL publik tidak memerlukan installation. Lihat [Workspace](API_CONVENTIONS.md#workspace).
 

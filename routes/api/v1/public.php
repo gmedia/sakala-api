@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Classroom\ClassroomInviteController;
+use App\Http\Controllers\Api\V1\PublicAbuse\AbuseReportController;
 use App\Http\Controllers\Api\V1\PublicNotification\NotificationUnsubscribeController;
 use App\Http\Controllers\Api\V1\PublicProject\ProjectWakeController;
 use App\Http\Middleware\EnsureRuntimeFeatureEnabled;
@@ -45,4 +46,10 @@ Route::prefix('public')
             ->where('token', ClassroomRules::JOIN_TOKEN_ROUTE_PATTERN)
             ->middleware([EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::LEARN, 'throttle:classroom-invite'])
             ->name('api.v1.public.classroom-invites.show');
+
+        // The report form of the public site, a plain form post; 404 while
+        // SAKALA_ABUSE_REPORTS_ENABLED is off.
+        Route::post('abuse-reports', AbuseReportController::class)
+            ->middleware([EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::ABUSE_REPORTS, 'throttle:abuse-report'])
+            ->name('api.v1.public.abuse-reports.store');
     });

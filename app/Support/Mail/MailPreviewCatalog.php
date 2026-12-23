@@ -7,6 +7,7 @@ namespace App\Support\Mail;
 use App\Data\Notification\ProjectAlertMailData;
 use App\Data\Notification\UptimeAlertMailData;
 use App\Data\Workspace\QuotaGaugeData;
+use App\Enums\AbuseReportCategory;
 use App\Enums\ClassroomNotice;
 use App\Enums\DeploymentStatus;
 use App\Enums\EdgeHealthReason;
@@ -15,6 +16,7 @@ use App\Enums\TwoFactorNotice;
 use App\Enums\UptimeFailureReason;
 use App\Enums\WorkspaceQuota;
 use App\Models\User;
+use App\Notifications\Abuse\AbuseReportReceivedNotification;
 use App\Notifications\Account\AccountDeletedNotification;
 use App\Notifications\Account\ApiTokenCreatedNotification;
 use App\Notifications\Account\TwoFactorNotification;
@@ -171,6 +173,11 @@ final class MailPreviewCatalog
                     'Halaman login yang meniru situs bank.',
                 ),
                 'notifiable' => $user,
+            ],
+            'abuse-report-received' => [
+                'trigger' => 'Seseorang mengirim formulir laporan penyalahgunaan dan mengisi email',
+                'notification' => new AbuseReportReceivedNotification('LP-7KQ2M9XWTB', AbuseReportCategory::Phishing),
+                'notifiable' => $address,
             ],
             'edge-unhealthy' => [
                 'trigger' => 'edge:check-health melihat Sakala Edge menjadi tidak sehat',

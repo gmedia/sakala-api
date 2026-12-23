@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Enums\AbuseReportFormError;
 use App\Models\PersonalAccessToken;
 use App\Models\ProjectDomain;
 use App\Models\User;
+use App\Services\Abuse\AbuseReportRules;
 use App\Services\ApiToken\ApiTokenAuthentication;
 use App\Services\ApiToken\ApiTokenPolicy;
 use App\Services\Auth\PendingTwoFactorLogin;
 use App\Services\Auth\TwoFactorPolicy;
 use App\Services\CustomDomain\Dns\DnsResolver;
 use App\Services\CustomDomain\Dns\NetDnsResolver;
+use App\Support\Abuse\AbuseReportFormRedirect;
 use App\Support\Domains\ProjectDomainGenerator;
 use App\Support\Scramble\TokenApiDocumentation;
 use App\Support\Slug\ReservedSlug;
@@ -23,6 +26,7 @@ use Dedoc\Scramble\Support\Generator\Types\ObjectType;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Markdown;
 use Illuminate\Support\Facades\Gate;
@@ -302,6 +306,14 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('notification-unsubscribe', function (Request $request): Limit {
             return Limit::perMinute((int) config('sakala.rate_limits.notification_unsubscribe', 10))
                 ->by('notification-unsubscribe:'.(string) $request->ip());
+        });
+
+        // Anonymous: the abuse report form on the public site, per IP. It is a
+        // plain form post, so a refusal sends the browser back to the form.
+        RateLimiter::for('abuse-report', function (Request $request): Limit {
+            return Limit::perHour((int) config('sakala.rate_limits.abuse_report', AbuseReportRules::DEFAULT_REPORTS_PER_HOUR))
+                ->by('abuse-report:'.(string) $request->ip())
+                ->response(static fn (Request $request): RedirectResponse => AbuseReportFormRedirect::refused($request, AbuseReportFormError::RateLimited));
         });
 
         RateLimiter::for('feedback', function (Request $request): Limit {

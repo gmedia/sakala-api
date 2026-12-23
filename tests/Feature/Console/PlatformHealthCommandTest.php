@@ -5,10 +5,15 @@ declare(strict_types=1);
 use App\Actions\Edge\GetEdgeRouteTableAction;
 use App\Actions\Usage\MeterUsageAction;
 use App\Actions\Usage\MeterUsageDayAction;
+use App\Enums\AbuseReportCategory;
+use App\Enums\AbuseReportSource;
+use App\Enums\AbuseReportStatus;
 use App\Enums\AgentAuthStatus;
 use App\Enums\AgentNodeStatus;
+use App\Models\AbuseReport;
 use App\Models\AgentNode;
 use App\Models\EdgeToken;
+use App\Models\Project;
 use App\Support\System\SchedulerHeartbeat;
 use App\Support\Usage\UsageDay;
 use Carbon\CarbonImmutable;
@@ -136,6 +141,7 @@ test('a healthy platform reports ok on every check and exits 0', function (): vo
                 'custom_domains' => ['status' => 'skipped', 'hostnames' => []],
                 'usage_metering' => ['status' => 'skipped', 'usage_last_metered_day' => null, 'expected_day' => null],
                 'realtime' => ['status' => 'skipped', 'reachable' => null],
+                'abuse_reports' => ['status' => 'skipped', 'open' => 0, 'urgent' => 0, 'urgent_reports' => []],
             ],
         ]);
 });
@@ -291,6 +297,32 @@ test('a Reverb that does not answer is a problem of its own, not of the queue', 
             ->and($report['checks']['realtime'])->toBe(['status' => 'problem', 'reachable' => false])
             ->and($report['checks']['queue']['status'])->toBe('ok');
     }
+});
+
+test('a new phishing or malware report, or a detector finding, is a problem until an admin takes it', function (): void {
+    enableAbuseReports();
+    $project = Project::factory()->create(['slug' => 'toko-palsu']);
+    $phishing = AbuseReport::factory()->about($project)->from('Rani', 'rani@example.test')->create();
+    AbuseReport::factory()->create(['category' => AbuseReportCategory::Spam]);
+    AbuseReport::factory()->closed()->create();
+    $mining = AbuseReport::factory()->about($project)->create(['source' => AbuseReportSource::DetectorCpu, 'category' => AbuseReportCategory::Mining, 'created_at' => now()->subHour()]);
+
+    [$exitCode, $report] = platformHealth();
+
+    expect($exitCode)->toBe(0)
+        ->and($report['checks']['abuse_reports'])->toMatchArray(['status' => 'problem', 'open' => 3, 'urgent' => 2])
+        ->and($report['checks']['abuse_reports']['urgent_reports'])->toBe(array_map(static fn (AbuseReport $report): array => [
+            'id' => $report->id,
+            'reference' => $report->reference,
+            'category' => $report->category->value,
+            'source' => $report->source->value,
+            'project_slug' => 'toko-palsu',
+            'received_at' => $report->created_at->toIso8601ZuluString(),
+        ], [$mining, $phishing]))
+        ->and(json_encode($report))->not->toContain('rani')->not->toContain('masuk')->not->toContain('https');
+
+    AbuseReport::query()->update(['status' => AbuseReportStatus::Triaging]);
+    expect(platformHealth()[1]['checks']['abuse_reports'])->toMatchArray(['status' => 'ok', 'open' => 4, 'urgent' => 0, 'urgent_reports' => []]);
 });
 
 test('the scheduler is a problem once its heartbeat is older than five minutes', function (): void {

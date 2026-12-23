@@ -33,3 +33,9 @@ test('php-fpm finishes in-flight requests when the container stops', function ()
     expect($config)->toMatch('/^process_control_timeout\s*=\s*25s$/m')
         ->and($dockerfile)->toContain('COPY docker/php/php-fpm.d/zz-sakala.conf /usr/local/etc/php-fpm.d/zz-sakala.conf');
 });
+
+test('the abuse report form is left out of the access log', function (): void {
+    expect((string) file_get_contents(base_path('docker/nginx/default.conf')))
+        ->toMatch('#^\s*~\^/api/v1/public/abuse-reports 0;$#m')
+        ->toContain('if=$sakala_access_loggable;');
+});

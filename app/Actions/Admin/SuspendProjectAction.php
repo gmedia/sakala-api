@@ -23,6 +23,7 @@ use App\Models\User;
 use App\Notifications\Project\ProjectSuspendedNotification;
 use App\Services\Notification\UserNotifier;
 use App\Services\Schedule\ScheduleRunCanceller;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -99,12 +100,21 @@ final class SuspendProjectAction
             ->first(static fn (AgentCommand $command): bool => $command->carriesOutSuspension());
     }
 
+    /**
+     * With $recorded, the caller writes what belongs to a new suspension in
+     * its transaction, under the project row lock (an abuse report's timeline);
+     * throwing there undoes the suspension. Not called for a retried request,
+     * which was recorded the first time.
+     *
+     * @param  (Closure(ProjectControlRequest): void)|null  $recorded
+     */
     public function handle(
         Project $project,
         User $user,
         ProjectControlData $data,
+        ?Closure $recorded = null,
     ): ProjectControlResultData {
-        $result = $this->apply($project, $user, $data);
+        $result = $this->apply($project, $user, $data, $recorded);
 
         // After commit, in its own transaction (ValkeySuspensionLock). The
         // suspension stands whatever happens here; a failure is reported.
@@ -117,15 +127,18 @@ final class SuspendProjectAction
         return $result;
     }
 
+    /** @param  (Closure(ProjectControlRequest): void)|null  $recorded */
     private function apply(
         Project $project,
         User $user,
         ProjectControlData $data,
+        ?Closure $recorded,
     ): ProjectControlResultData {
         return DB::transaction(function () use (
             $project,
             $user,
             $data,
+            $recorded,
         ): ProjectControlResultData {
             /** @var Project $lockedProject */
             $lockedProject = Project::query()
@@ -244,6 +257,10 @@ final class SuspendProjectAction
             );
 
             $this->notifyOwner($lockedProject, $data->reason);
+
+            if ($recorded !== null) {
+                $recorded($controlRequest);
+            }
 
             return new ProjectControlResultData(
                 project: $lockedProject->refresh(),

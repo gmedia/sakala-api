@@ -369,6 +369,15 @@ final class PilotLimitsResource extends JsonResource
                 'retention_months' => $usage->retentionMonths(),
                 'max_period_days' => UsagePolicy::MAX_PERIOD_DAYS,
             ],
+            /**
+             * Abuse reports on this installation (docs/ABUSE.md). `enabled` follows `SAKALA_ABUSE_REPORTS_ENABLED`;
+             * while it is false `admin/abuse-reports` answers 404 and the Console hides the queue.
+             *
+             * @var array{enabled: bool}
+             */
+            'abuse_reports' => [
+                'enabled' => RuntimeFeatures::abuseReportsEnabled(),
+            ],
         ];
     }
 }

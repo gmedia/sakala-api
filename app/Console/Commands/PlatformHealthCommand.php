@@ -21,7 +21,7 @@ final class PlatformHealthCommand extends Command
     protected $signature = 'platform:health
         {--json : Print one JSON line for scripts instead of text (docs/PLATFORM_HEALTH.md)}';
 
-    protected $description = 'Report runtime nodes, Edges, the queue, the scheduler, metering, and Reverb, without changing anything';
+    protected $description = 'Report runtime nodes, Edges, the queue, the scheduler, metering, Reverb, and urgent abuse reports, without changing anything';
 
     public function handle(GetPlatformHealthAction $action): int
     {
