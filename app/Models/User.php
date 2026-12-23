@@ -48,6 +48,7 @@ use Laravel\Sanctum\TransientToken;
  * @property CarbonImmutable|null $onboarding_completed_at
  * @property CarbonImmutable|null $last_login_at
  * @property UserRole $role
+ * @property int $session_generation Raised to end every session started before (SessionGeneration).
  * @property int|null $max_owned_teams Null follows config('sakala.workspaces.max_owned_teams_per_user').
  */
 #[Fillable([
@@ -71,6 +72,11 @@ class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, MustVerifyEmailTrait, Notifiable;
+
+    /** @var array<string, mixed> The column default, so a user that was just created carries it too. */
+    protected $attributes = [
+        'session_generation' => 0,
+    ];
 
     public function sendEmailVerificationNotification(): void
     {
@@ -139,6 +145,32 @@ class User extends Authenticatable implements MustVerifyEmail
     public function oauthAccounts(): HasMany
     {
         return $this->hasMany(OAuthAccount::class);
+    }
+
+    /**
+     * The TOTP secret, confirmed or still waiting for its first code.
+     *
+     * @return HasOne<UserTwoFactor, $this>
+     */
+    public function twoFactor(): HasOne
+    {
+        return $this->hasOne(UserTwoFactor::class);
+    }
+
+    /** @return HasMany<UserRecoveryCode, $this> */
+    public function recoveryCodes(): HasMany
+    {
+        return $this->hasMany(UserRecoveryCode::class);
+    }
+
+    /**
+     * Whether signing in needs a second factor. Follows the account, not
+     * SAKALA_TWO_FACTOR_ENABLED: turning the flag off must not weaken an
+     * account that already enrolled.
+     */
+    public function hasTwoFactorEnabled(): bool
+    {
+        return $this->twoFactor()->whereNotNull('confirmed_at')->exists();
     }
 
     /** @return HasMany<LegalAcceptance, $this> */
@@ -269,6 +301,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'notification_email_preferences' => 'array',
             'created_at' => 'immutable_datetime',
             'max_owned_teams' => 'integer',
+            'session_generation' => 'integer',
         ];
     }
 }

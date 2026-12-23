@@ -63,6 +63,11 @@ final class AccountExportResource extends JsonResource
                 'notification_email_preferences' => $user->notificationPreferences()->email,
                 'last_login_at' => $user->last_login_at?->toAtomString(),
                 'created_at' => $user->created_at?->toAtomString(),
+                /** Only for an account with two-factor authentication: since when. The secret and codes are never exported. */
+                'two_factor_enabled_at' => $this->when(
+                    $user->twoFactor?->confirmed_at !== null,
+                    static fn (): ?string => $user->twoFactor?->confirmed_at?->toAtomString(),
+                ),
                 'legal_acceptances' => $user->legalAcceptances->map(static fn (LegalAcceptance $acceptance): array => [
                     'document' => $acceptance->document->value,
                     'version' => $acceptance->version,

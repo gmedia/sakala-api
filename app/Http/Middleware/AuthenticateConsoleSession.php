@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
+use App\Services\Auth\SessionGeneration;
 use Closure;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\SessionGuard;
@@ -20,6 +22,7 @@ use Symfony\Component\HttpFoundation\Response;
  * empty so that `auth:sanctum` accepts a personal access token only, which
  * would also turn this check off. The body below is Sanctum 4.5's `handle()`
  * with that list replaced by {@see self::GUARDS}; the helpers are inherited.
+ * It also ends a session whose SessionGeneration is no longer the account's.
  */
 class AuthenticateConsoleSession extends AuthenticateSession
 {
@@ -35,6 +38,16 @@ class AuthenticateConsoleSession extends AuthenticateSession
         $guards = Collection::make(self::GUARDS)
             ->mapWithKeys(fn (string $guard) => [$guard => $this->auth->guard($guard)])
             ->filter(fn ($guard) => $guard instanceof SessionGuard);
+
+        $user = $request->user('web');
+
+        if ($user instanceof User && ! SessionGeneration::isCurrent($request->session(), $user)) {
+            $guards->each->logoutCurrentDevice();
+
+            $request->session()->flush();
+
+            throw new AuthenticationException('Unauthenticated.', ['web', 'sanctum']);
+        }
 
         $shouldLogout = $guards->filter(
             fn ($guard, string $driver) => $request->session()->has('password_hash_'.$driver)

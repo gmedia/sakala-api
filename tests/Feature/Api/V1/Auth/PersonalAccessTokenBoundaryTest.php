@@ -57,6 +57,8 @@ const PAT_BOUNDARY_GUEST_ROUTES = [
     'api.v1.auth.password.forgot',
     'api.v1.auth.password.reset',
     'api.v1.auth.register',
+    'api.v1.auth.two-factor-challenge.show',
+    'api.v1.auth.two-factor-challenge.store',
 ];
 
 /** @return list<string> resolved `Authenticate` middleware of the route, e.g. `…\Authenticate:web` */

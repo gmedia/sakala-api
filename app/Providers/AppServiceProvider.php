@@ -9,6 +9,8 @@ use App\Models\ProjectDomain;
 use App\Models\User;
 use App\Services\ApiToken\ApiTokenAuthentication;
 use App\Services\ApiToken\ApiTokenPolicy;
+use App\Services\Auth\PendingTwoFactorLogin;
+use App\Services\Auth\TwoFactorPolicy;
 use App\Services\CustomDomain\Dns\DnsResolver;
 use App\Services\CustomDomain\Dns\NetDnsResolver;
 use App\Support\Domains\ProjectDomainGenerator;
@@ -141,6 +143,26 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute((int) config('sakala.rate_limits.account_security', 5))
                 ->by((string) $identifier);
+        });
+
+        // The second step of a login: per account, whatever the session or
+        // address the codes come from, and per address across accounts. The
+        // hourly budget per account is TwoFactorAttempts.
+        RateLimiter::for('two-factor-challenge', function (Request $request): array {
+            $policy = app(TwoFactorPolicy::class);
+            $pending = $request->hasSession() ? app(PendingTwoFactorLogin::class)->find($request->session()) : null;
+            $limits = [Limit::perMinute($policy->challengesPerMinutePerIp())->by('two-factor-challenge:ip:'.(string) $request->ip())];
+
+            return $pending === null
+                ? $limits
+                : [Limit::perMinute($policy->challengesPerMinute())->by('two-factor-challenge:user:'.$pending->userId), ...$limits];
+        });
+
+        RateLimiter::for('two-factor-enrol', function (Request $request): Limit {
+            $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
+
+            return Limit::perMinute(app(TwoFactorPolicy::class)->enrolmentConfirmationsPerMinute())
+                ->by('two-factor-enrol:'.(string) $identifier);
         });
 
         RateLimiter::for('account-export', function (Request $request): Limit {

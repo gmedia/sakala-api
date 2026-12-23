@@ -55,15 +55,11 @@ final class SyncGoogleOAuthIdentityAction
                             'avatar_url' => $identity->avatarUrl,
                         ]);
 
-                        $user = User::query()
+                        // `last_login_at` waits for ConsoleLogin: the login
+                        // may still need a second factor.
+                        return User::query()
                             ->lockForUpdate()
                             ->findOrFail($account->user_id);
-
-                        $user->update([
-                            'last_login_at' => now(),
-                        ]);
-
-                        return $user;
                     }
 
                     $emailAlreadyExists = User::query()

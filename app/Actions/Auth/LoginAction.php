@@ -5,15 +5,23 @@ declare(strict_types=1);
 namespace App\Actions\Auth;
 
 use App\Data\Auth\LoginData;
+use App\Data\Auth\PendingTwoFactorLoginData;
+use App\Enums\LoginMethod;
 use App\Exceptions\Auth\EmailNotVerifiedException;
 use App\Models\User;
+use App\Services\Auth\ConsoleLogin;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Support\Facades\Auth;
 
 final class LoginAction
 {
-    public function handle(LoginData $data): User
+    public function __construct(
+        private readonly ConsoleLogin $consoleLogin,
+    ) {}
+
+    /** The signed-in user, or the login that still waits for its second factor. */
+    public function handle(LoginData $data): User|PendingTwoFactorLoginData
     {
         /** @var SessionGuard $guard */
         $guard = Auth::guard('web');
@@ -22,21 +30,32 @@ final class LoginAction
         // the distinct error is limited to callers who already know it and
         // cannot be used to probe which emails are registered.
         $emailUnverified = false;
+        // Refused by the guard as well, so nobody is signed in on the password
+        // alone; the challenge starts below instead.
+        $challengedUser = null;
 
         $authenticated = $guard->attemptWhen(
             [
                 'email' => $data->email,
                 'password' => $data->password,
             ],
-            static function (User $user) use (&$emailUnverified): bool {
+            static function (User $user) use (&$emailUnverified, &$challengedUser): bool {
                 $emailUnverified = $user->email_verified_at === null;
 
-                return ! $emailUnverified;
+                if (! $emailUnverified && $user->hasTwoFactorEnabled()) {
+                    $challengedUser = $user;
+                }
+
+                return ! $emailUnverified && $challengedUser === null;
             },
         );
 
         if ($emailUnverified) {
             throw new EmailNotVerifiedException;
+        }
+
+        if ($challengedUser instanceof User) {
+            return $this->consoleLogin->challenge($challengedUser, LoginMethod::Password);
         }
 
         if (! $authenticated) {
@@ -49,7 +68,7 @@ final class LoginAction
             throw new AuthenticationException(guards: ['web']);
         }
 
-        $user->forceFill(['last_login_at' => now()])->save();
+        $this->consoleLogin->recordSignIn($user, LoginMethod::Password);
 
         return $user->fresh() ?? $user;
     }

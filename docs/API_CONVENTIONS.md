@@ -113,6 +113,12 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `email_not_verified` | `403` | Login dengan kata sandi benar, tetapi email belum diverifikasi. Lihat [Autentikasi](AUTHENTICATION.md). | - |
 | `LEGAL_ACCEPTANCE_REQUIRED` | `403` | Membuat proyek, membuat bucket atau Valkey, inspeksi ulang, deploy, rollback, atau restart sebelum menyetujui versi terbaru. Lihat [Persetujuan Dokumen](AUTHENTICATION.md#persetujuan-dokumen). | - |
 | `REAUTHENTICATION_REQUIRED` | `403` | Akun tanpa kata sandi menghapus akun tanpa login baru di provider. Lihat [Menghapus Akun](AUTHENTICATION.md#menghapus-akun). | - |
+| `REAUTHENTICATION_REQUIRED` | `403` | Mendaftar, mematikan, atau membuat ulang kode cadangan verifikasi dua langkah tanpa login atau konfirmasi baru, atau mengirim bukti yang salah jenisnya ke `auth/confirm`. Lihat [Konfirmasi baru](AUTHENTICATION.md#konfirmasi-baru). | `methods` (`password`, `totp`, `recovery_code`, atau `login`) |
+| `TWO_FACTOR_CODE_INVALID` | `422` | Kode autentikator atau kode cadangan salah, terlalu lama, atau sudah pernah dipakai. Lihat [Verifikasi Dua Langkah](AUTHENTICATION.md#verifikasi-dua-langkah), juga untuk kode berikut. | - |
+| `TWO_FACTOR_CHALLENGE_EXPIRED` | `409` | Session ini tidak punya proses masuk yang menunggu kode. Masuk lagi dari awal. | - |
+| `TWO_FACTOR_ENROLMENT_EXPIRED` | `409` | Tidak ada secret yang menunggu kode pertama. | - |
+| `TWO_FACTOR_ALREADY_ENABLED` | `409` | Mendaftar saat verifikasi dua langkah sudah aktif. | - |
+| `TWO_FACTOR_NOT_ENABLED` | `409` | Mematikan atau membuat ulang kode cadangan saat verifikasi dua langkah tidak aktif. | - |
 | `ADMIN_ACCOUNT_CANNOT_BE_DELETED` | `409` | Admin menghapus akunnya sendiri. | - |
 | `ACCOUNT_DELETION_CONFLICT` | `409` | Proyek baru terus muncul selama akun dihapus. Aman diulang. | - |
 | `WORKSPACE_IS_PERSONAL` | `409` | Mengganti nama, menghapus, meninggalkan, atau mengundang ke workspace pribadi. | - |

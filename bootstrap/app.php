@@ -5,9 +5,11 @@ declare(strict_types=1);
 use App\Exceptions\ApiToken\TokenInvalidException;
 use App\Exceptions\ApiToken\TokenScopeMissingException;
 use App\Exceptions\GitHub\GithubRateLimitedException;
+use App\Http\Middleware\EndSupersededSession;
 use App\Http\Middleware\EnsureFirstPartyOrigin;
 use App\Http\Middleware\EnsurePersonalAccessToken;
 use App\Http\Middleware\EnsureTokenApiEnabled;
+use App\Http\Middleware\LogOutPendingTwoFactorLogin;
 use App\Http\Middleware\PreventRequestForgery;
 use App\Services\Auth\ConsoleAuthenticationRedirect;
 use App\Support\Http\MissingModel;
@@ -53,6 +55,13 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(before: AuthenticatesRequests::class, prepend: EnsureTokenApiEnabled::class);
         $middleware->appendToPriorityList(after: AuthenticatesRequests::class, append: EnsurePersonalAccessToken::class);
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: CheckAbilities::class);
+
+        // Before authentication, which would refuse a login that still waits
+        // for its second factor.
+        $middleware->prependToPriorityList(before: AuthenticatesRequests::class, prepend: LogOutPendingTwoFactorLogin::class);
+        // Likewise, so a superseded session is a guest by the time `auth:web` looks.
+        $middleware->prependToPriorityList(before: AuthenticatesRequests::class, prepend: EndSupersededSession::class);
+        $middleware->web(append: [EndSupersededSession::class]);
 
         // Same checks as the framework's, with XSRF-TOKEN on its own domain.
         $middleware->web(replace: [

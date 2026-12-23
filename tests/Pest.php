@@ -68,6 +68,7 @@ require_once __DIR__.'/Support/ProjectMetricFixtures.php';
 require_once __DIR__.'/Support/RailpackInspectionFixtures.php';
 require_once __DIR__.'/Support/RollbackFixtures.php';
 require_once __DIR__.'/Support/TokenApiFixtures.php';
+require_once __DIR__.'/Support/TwoFactorFixtures.php';
 require_once __DIR__.'/Support/WorkerScheduleFixtures.php';
 require_once __DIR__.'/Support/ValkeyFixtures.php';
 require_once __DIR__.'/Support/WorkspaceFixtures.php';

@@ -6,13 +6,13 @@ namespace App\Http\Controllers\Auth;
 
 use App\Actions\Auth\SyncGithubOAuthIdentityAction;
 use App\Enums\GithubOAuthFailure;
+use App\Enums\LoginMethod;
 use App\Exceptions\Auth\GithubOAuthIdentityException;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Api\V1\Auth\DeleteAccountRequest;
 use App\Services\Auth\ConsoleAuthenticationRedirect;
+use App\Services\Auth\ConsoleLogin;
 use App\Services\GitHub\GithubAppOAuthService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Throwable;
 
@@ -22,6 +22,7 @@ final class GithubCallbackController extends Controller
         Request $request,
         SyncGithubOAuthIdentityAction $syncGithubOAuthIdentity,
         ConsoleAuthenticationRedirect $consoleAuthenticationRedirect,
+        ConsoleLogin $consoleLogin,
         GithubAppOAuthService $oauth,
     ): RedirectResponse {
         if ($request->query('error') !== null) {
@@ -50,9 +51,9 @@ final class GithubCallbackController extends Controller
             );
         }
 
-        Auth::guard('web')->login($user);
-        $request->session()->regenerate();
-        $request->session()->put(DeleteAccountRequest::OAUTH_AUTHENTICATED_AT, now()->getTimestamp());
+        if ($consoleLogin->start($user, LoginMethod::Github) !== null) {
+            return redirect()->away($consoleAuthenticationRedirect->twoFactorChallenge(LoginMethod::Github));
+        }
 
         return redirect()->away($consoleAuthenticationRedirect->githubOAuthCallback());
     }
