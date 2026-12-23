@@ -101,7 +101,10 @@ final class LegalChangeCatalog
                     'Kami bisa menangguhkan sekaligus semua proyek di workspace yang kamu miliki, termasuk workspace tim yang juga punya pemilik lain. Sebelumnya tertulis satu per satu.',
                     'Kalau penangguhan dibuka, Sakala menyalakan lagi aplikasimu kalau bisa. Sebelumnya tertulis bahwa kamu selalu perlu men-deploy ulang.',
                     'Pembaruan fakta: custom domain, worker, dan jadwal sudah tersedia dalam batas kuota workspace. Database, bucket, dan Valkey terkelola masih pilot terbatas untuk workspace yang mendapat kuota.',
-                    'Pembaruan fakta: lalu lintas keluar dari container sudah dibatasi. Aplikasi bisa menjangkau internet publik, tetapi tidak jaringan privat server atau port SMTP 25, kecuali layanan terkelola yang kamu pasang.',
+                    'Pembaruan fakta: lalu lintas keluar dari container sudah dibatasi. Aplikasi bisa menjangkau internet publik, tetapi tidak jaringan privat, port SMTP 25, atau port lain di server Sakala selain 80 dan 443, kecuali untuk layanan terkelola yang kamu pasang.',
+                    'Berkas di dalam container juga hilang saat proyek tidur, di-restart, atau crash. Sebelumnya hanya disebut saat deploy baru selesai.',
+                    'Sebelum kamu menyetujui versi baru, yang terbuka di Console hanya Pengaturan, tempat mengunduh salinan data dan menghapus akun. Sebelumnya tertulis bahwa kamu juga tetap bisa membaca data, membatalkan deployment, dan menghapus proyek.',
+                    'Penjelasan yang dilengkapi: alamat layanan, masa simpan log, proyek tidur, backup, siapa yang bisa melihat datamu, dan syarat menghapus akun.',
                 ],
             ),
             'penggunaan-wajar-v2' => new LegalChangeData(

@@ -366,7 +366,7 @@ test('the three documents that change together have a summary that follows the v
         ->and($change->changes)->toHaveCount($changes)
         ->and(collect($change->changes)->every(fn (string $line): bool => trim($line) !== ''))->toBeTrue();
 })->with([
-    ['syarat-v2', LegalDocument::Terms, 'syarat-v1', 5],
+    ['syarat-v2', LegalDocument::Terms, 'syarat-v1', 8],
     ['penggunaan-wajar-v2', LegalDocument::AcceptableUse, 'penggunaan-wajar-v1', 6],
     ['privasi-v7', LegalDocument::PrivacyNotice, 'privasi-v6', 8],
 ]);
