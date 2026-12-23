@@ -57,6 +57,7 @@ function adminApiRoutes(): array
         'users show' => ['GET', "/api/v1/admin/users/{$user->id}"],
         'users role' => ['PATCH', "/api/v1/admin/users/{$user->id}/role"],
         'users team limit' => ['PATCH', "/api/v1/admin/users/{$user->id}/team-limit"],
+        'users two-factor reset' => ['POST', "/api/v1/admin/users/{$user->id}/two-factor/reset"],
         'users limit profile' => ['PUT', "/api/v1/admin/users/{$user->id}/limit-profile"],
         'workspaces index' => ['GET', '/api/v1/admin/workspaces'],
         'workspaces show' => ['GET', "/api/v1/admin/workspaces/{$workspace->id}"],

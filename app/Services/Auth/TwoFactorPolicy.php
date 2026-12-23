@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Enums\UserRole;
+use App\Models\User;
+
 /** The fixed rules and the configurable limits of two-factor authentication (audit/DESIGN_TAHAP3_2026-12-22.md, section 1). */
 final class TwoFactorPolicy
 {
@@ -34,6 +37,15 @@ final class TwoFactorPolicy
         return config('sakala.two_factor.enabled') === true;
     }
 
+    /**
+     * Whether this account must have a second factor: it cannot turn it off,
+     * and without one it has no admin powers (User::isAdmin()).
+     */
+    public static function requiredFor(User $user): bool
+    {
+        return self::enabled() && $user->role === UserRole::Admin;
+    }
+
     public function challengesPerMinute(): int
     {
         return max(1, (int) config('sakala.rate_limits.two_factor_challenge'));
@@ -53,6 +65,12 @@ final class TwoFactorPolicy
     public function enrolmentConfirmationsPerMinute(): int
     {
         return max(1, (int) config('sakala.rate_limits.two_factor_enrol'));
+    }
+
+    /** Changes to two-factor settings per minute. None of them checks a code or a password. */
+    public function settingsChangesPerMinute(): int
+    {
+        return max(1, (int) config('sakala.rate_limits.two_factor_settings'));
     }
 
     /** How long a login or a confirmation counts as recent. */

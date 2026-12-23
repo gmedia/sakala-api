@@ -6,6 +6,7 @@ namespace App\Actions\Admin;
 
 use App\Data\Admin\AdminUserFilterData;
 use App\Models\User;
+use App\Models\UserTwoFactor;
 use App\Support\Admin\AdminSearch;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
@@ -14,7 +15,7 @@ final class GetAdminUserCollectionAction
     /** @return LengthAwarePaginator<int, User> */
     public function handle(AdminUserFilterData $data): LengthAwarePaginator
     {
-        $query = User::query()->withCount('projects');
+        $query = User::query()->withCount('projects')->with(UserTwoFactor::STATUS_RELATION);
 
         AdminSearch::apply($query, ['name', 'username', 'email'], $data->search);
 

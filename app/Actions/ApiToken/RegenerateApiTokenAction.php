@@ -10,6 +10,7 @@ use App\Models\PersonalAccessToken;
 use App\Models\User;
 use App\Services\ApiToken\ApiTokenPolicy;
 use App\Support\ApiToken\ApiTokenAudit;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -32,6 +33,9 @@ final class RegenerateApiTokenAction
     ) {}
 
     /**
+     * @param  User  $user  the instance the guard signed the request in with, not a re-read one
+     *
+     * @throws AuthenticationException
      * @throws ApiTokenLimitExceededException
      * @throws ModelNotFoundException<PersonalAccessToken>
      * @throws ValidationException

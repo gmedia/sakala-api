@@ -40,6 +40,12 @@ final class TwoFactorAttempts
         RateLimiter::decrement($this->budgetKey($user), TwoFactorPolicy::ATTEMPT_WINDOW_SECONDS);
     }
 
+    /** Empties the hourly budget once the factor it protected is gone. */
+    public function forget(User $user): void
+    {
+        RateLimiter::clear($this->budgetKey($user));
+    }
+
     /**
      * A wrong code after a right first step. Ten within an hour mean someone
      * else may hold the first factor, so the owner is told, once per hour.

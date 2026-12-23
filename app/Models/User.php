@@ -12,6 +12,7 @@ use App\Enums\OnboardingSource;
 use App\Enums\UserRole;
 use App\Notifications\Auth\ResetPasswordNotification;
 use App\Notifications\Auth\VerifyEmailNotification;
+use App\Services\Auth\TwoFactorPolicy;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
@@ -118,11 +119,21 @@ class User extends Authenticatable implements MustVerifyEmail
     /**
      * Admin powers (policy bypasses, admin routes, quota bypasses) belong to a
      * person signed in to the Console, never to a token they made. Fails
-     * closed: any access token other than Sanctum's session marker counts.
+     * closed: any access token other than Sanctum's session marker counts. While
+     * admins must have a second factor, an admin without one has none of them
+     * either; for the account's role alone, read `role`.
      */
     public function isAdmin(): bool
     {
-        return $this->role === UserRole::Admin && ! $this->actsThroughAccessToken();
+        return $this->role === UserRole::Admin
+            && ! $this->actsThroughAccessToken()
+            && ! $this->hasAdminRoleWithoutRequiredTwoFactor();
+    }
+
+    /** An admin who has to enrol in two-factor authentication before the role does anything (TwoFactorPolicy::requiredFor()). */
+    public function hasAdminRoleWithoutRequiredTwoFactor(): bool
+    {
+        return $this->role === UserRole::Admin && TwoFactorPolicy::requiredFor($this) && ! $this->hasTwoFactorEnabled();
     }
 
     /**

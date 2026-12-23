@@ -164,7 +164,7 @@ final class DeleteAccountAction
 
             // Before any workspace goes: deleting one would cascade its tokens
             // away uncounted.
-            $this->revokeTokens->handle($user, ApiTokenAudit::REASON_ACCOUNT_DELETED);
+            $this->revokeTokens->handle($user, ApiTokenAudit::REASON_ACCOUNT_DELETED, $user);
 
             $deletedProjects = $this->eraser->releaseDeletedProjects($ownedIds, forgetCreator: true);
 

@@ -62,6 +62,6 @@ final class ConfirmIdentityAction
 
     private function refuse(User $user): never
     {
-        throw new RecentAuthenticationRequiredException($this->recentAuthentication->methodsFor($user));
+        throw $this->recentAuthentication->refusal($user);
     }
 }

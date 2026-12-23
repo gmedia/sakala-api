@@ -39,7 +39,7 @@ final class ChangePasswordAction
             ])->save();
 
             // Every personal access token goes with the old password.
-            $this->revokeTokens->handle($user, ApiTokenAudit::REASON_PASSWORD_CHANGED);
+            $this->revokeTokens->handle($user, ApiTokenAudit::REASON_PASSWORD_CHANGED, $user);
         });
 
         $this->notifier->send(

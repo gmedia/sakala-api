@@ -33,7 +33,9 @@ tidak pernah bisa memakai endpoint Console:
 - Hak admin hanya milik session. `User::isAdmin()` bernilai `false` bila
   request memakai access token apa pun selain penanda session Sanctum
   (`TransientToken`), sehingga request bertoken dari admin tidak mendapat
-  bypass policy, route admin, maupun bypass kuota. Pemeriksaan yang justru
+  bypass policy, route admin, maupun bypass kuota. Admin yang wajib memakai
+  verifikasi dua langkah tetapi belum mendaftar juga tidak mendapatnya
+  ([Wajib untuk admin](#wajib-untuk-admin)). Pemeriksaan yang justru
   membatasi admin, seperti larangan menghapus akun admin, membaca peran akun
   (`role`), bukan `isAdmin()`.
 - `ProjectPolicy::before()` untuk request bertoken: tidak ada bypass admin,
@@ -108,7 +110,10 @@ proxy tepercaya (`bootstrap/app.php`).
 | `DELETE /api/v1/app/api-tokens` | Mencabut semua token akun, di semua workspace. `204`. |
 
 Token milik akun lain, atau token workspace yang sudah ditinggalkan, dijawab
-`404`. Membuat dan membuat ulang berbagi limiter `api-token-create`, 10 per jam
+`404`. Akun dengan [verifikasi dua langkah](#verifikasi-dua-langkah) harus
+baru masuk atau baru menjawab `auth/confirm` untuk membuat dan membuat ulang
+token; selain itu `403 REAUTHENTICATION_REQUIRED` ([Konfirmasi
+baru](#konfirmasi-baru)). Membuat dan membuat ulang berbagi limiter `api-token-create`, 10 per jam
 per akun (`SAKALA_API_TOKEN_CREATE_RATE_LIMIT`), `429` dengan `Retry-After`.
 Error bisnis: `422 API_TOKEN_SCOPE_NOT_ALLOWED` dan `422
 API_TOKEN_LIMIT_EXCEEDED` ([API Conventions](API_CONVENTIONS.md#error-bisnis));
@@ -116,7 +121,11 @@ workspace yang bukan milik akun dijawab `422` validasi pada `workspace_id`.
 
 **Invariant dan lock.** Membuat dan membuat ulang mengunci baris `users` milik
 akun (`FOR NO KEY UPDATE`) sebelum menghitung token yang belum berakhir, sehingga dua
-request bersamaan tidak bisa sama-sama mengambil tempat terakhir. Sesudah itu
+request bersamaan tidak bisa sama-sama mengambil tempat terakhir. Di bawah lock
+yang sama, `SessionGeneration::lockAccount()` memeriksa ulang session: request
+yang menunggu ganti kata sandi, reset kata sandi, atau perubahan verifikasi dua
+langkah dijawab `401`, karena perubahan itu sudah mencabut semua token dan token
+yang dibuat sesudahnya akan lolos (`TwoFactorLockingTest`). Sesudah itu
 baris workspace dikunci `FOR KEY SHARE`, lock yang memang diambil foreign key:
 mengeluarkan anggota memegang workspace `FOR UPDATE` selama menghapus token
 anggota itu, jadi pembuatan token menunggu lalu membaca keanggotaan yang sudah
@@ -141,7 +150,7 @@ Console lalu ganti kata sandimu." Token asli tidak pernah ikut.
   token itu tetap ditolak saat autentikasi karena keanggotaan dibaca ulang.
 - Menghapus workspace menghapus tokennya lewat foreign key.
 - Ganti kata sandi, reset kata sandi, mematikan verifikasi dua langkah (alasan
-  `two_factor_disabled`), dan hapus akun mencabut semua token
+  `two_factor_disabled`), reset oleh admin (`two_factor_reset`), dan hapus akun mencabut semua token
   dengan satu `api_token.revoked_all` berisi `count` dan alasan
   `password_changed`, `password_reset`, atau `account_deleted` (tidak ditulis
   bila tidak ada token).
@@ -445,18 +454,19 @@ Selama menunggu, session hanya berisi ID akun, cara masuknya, batas waktu, dan s
 | `POST /api/v1/auth/two-factor` | Session, konfirmasi baru | Mulai mendaftar: `secret`, `otpauth_uri` untuk QR, dan `expires_at` (15 menit). Memanggilnya lagi mengganti secret yang belum dikonfirmasi. |
 | `POST /api/v1/auth/two-factor/confirm` | Session | Body `code` pertama dari aplikasi. Menyalakan verifikasi dua langkah dan mengembalikan `recovery_codes`, satu-satunya saat kode itu terlihat. |
 | `POST /api/v1/auth/two-factor/recovery-codes` | Session, konfirmasi baru | Mengganti semua kode cadangan; `recovery_codes` baru terlihat sekali. |
-| `DELETE /api/v1/auth/two-factor` | Session, konfirmasi baru | Mematikan. `204`, dan session ini ikut berakhir: Console mengarahkan ke halaman masuk. |
+| `DELETE /api/v1/auth/two-factor` | Session, konfirmasi baru | Mematikan. `204`, dan session ini ikut berakhir: Console mengarahkan ke halaman masuk. `409 TWO_FACTOR_DISABLE_REFUSED` selama `required` `true`. |
 | `POST /api/v1/auth/confirm` | Session | Konfirmasi bahwa pemiliknya masih di sini. Lihat [Konfirmasi baru](#konfirmasi-baru). |
 
 `GET /api/v1/auth/two-factor`:
 
 ```json
-{ "data": { "available": true, "enabled": true, "confirmed_at": "2026-12-23T03:00:00+00:00", "recovery_codes_generated_at": "2026-12-23T03:00:00+00:00", "recovery_codes_remaining": 10 } }
+{ "data": { "available": true, "required": false, "enabled": true, "confirmed_at": "2026-12-23T03:00:00+00:00", "recovery_codes_generated_at": "2026-12-23T03:00:00+00:00", "recovery_codes_remaining": 10 } }
 ```
 
 | Field | Tipe | Arti |
 | --- | --- | --- |
 | `available` | boolean | Apakah instalasi ini membuka pendaftaran (`SAKALA_TWO_FACTOR_ENABLED`). |
+| `required` | boolean | Apakah akun ini wajib memakainya: akun admin selama `available` `true`. Lihat [Wajib untuk admin](#wajib-untuk-admin). |
 | `enabled` | boolean | Apakah akun ini memakai verifikasi dua langkah. Bisa `true` saat `available` `false`. |
 | `confirmed_at` | string atau `null` | Sejak kapan (ISO 8601). `null` bila tidak aktif, juga saat secret masih menunggu kode pertama. |
 | `recovery_codes_generated_at` | string atau `null` | Kapan set kode cadangan yang berlaku dibuat. |
@@ -483,21 +493,27 @@ Ketiga response itu membawa `Cache-Control: no-store`. Kode boleh diketik dengan
 | `TWO_FACTOR_ENROLMENT_EXPIRED` | `409` | Tidak ada secret yang menunggu kode pertama. Mulai mendaftar lagi. |
 | `TWO_FACTOR_ALREADY_ENABLED` | `409` | Mendaftar saat sudah aktif. Matikan dulu untuk ganti aplikasi autentikator. |
 | `TWO_FACTOR_NOT_ENABLED` | `409` | Mematikan atau membuat ulang kode cadangan saat tidak aktif. |
-| `REAUTHENTICATION_REQUIRED` | `403` | Butuh konfirmasi baru, dengan `methods`. |
+| `REAUTHENTICATION_REQUIRED` | `403` | Butuh konfirmasi baru, dengan `methods` dan `providers`. |
+| `TWO_FACTOR_REQUIRED_FOR_ADMIN` | `403` | Route admin dibuka akun admin yang belum mendaftar. |
+| `TWO_FACTOR_DISABLE_REFUSED` | `409` | Mematikan saat akun ini wajib memakainya. |
+| `TWO_FACTOR_SELF_RESET` | `409` | Admin mereset akunnya sendiri. |
+| `TWO_FACTOR_RESET_TARGET_IS_ADMIN` | `409` | Admin mereset akun admin lain yang perannya belum dicabut. |
 
 #### Konfirmasi baru
 
-Mendaftar, membuat ulang kode cadangan, dan mematikan hanya boleh dalam `SAKALA_REAUTHENTICATION_MINUTES` (default 15) setelah session itu masuk atau menjawab `POST /api/v1/auth/confirm` (`RecentAuthentication`). Di luar itu:
+Mendaftar, membuat ulang kode cadangan, mematikan, dan mereset akun lain sebagai admin hanya boleh dalam `SAKALA_REAUTHENTICATION_MINUTES` (default 15) setelah session itu masuk atau menjawab `POST /api/v1/auth/confirm` (`RecentAuthentication`). Di luar itu:
 
 ```json
-{ "message": "Demi keamanan, konfirmasi dulu bahwa ini kamu, lalu ulangi langkah ini.", "code": "REAUTHENTICATION_REQUIRED", "methods": ["totp", "recovery_code"] }
+{ "message": "Demi keamanan, konfirmasi dulu bahwa ini kamu, lalu ulangi langkah ini.", "code": "REAUTHENTICATION_REQUIRED", "methods": ["totp", "recovery_code"], "providers": [] }
 ```
+
+Membuat dan membuat ulang [token API](#token-api) memakai aturan yang sama, tetapi hanya untuk akun dengan verifikasi dua langkah. Begitu juga mengubah peran pengguna sebagai admin (`PATCH admin/users/{user}/role`): tanpa itu, session admin yang dicuri bisa mengangkat akun lain menjadi admin lalu mereset siapa pun dari sana. Akun tanpa verifikasi dua langkah tidak pernah diminta konfirmasi di kedua tempat itu, seberapa lama pun session-nya. Melihat dan mencabut token tidak pernah meminta konfirmasi.
 
 | Akun | `methods` | Yang dikirim ke `auth/confirm` |
 | --- | --- | --- |
 | Dengan verifikasi dua langkah | `totp`, `recovery_code` | `code` atau `recovery_code`. Kata sandi saja ditolak dengan `403` yang sama, supaya orang yang memegang session dan kata sandi tidak bisa mematikan langkah kedua. |
 | Tanpa verifikasi dua langkah, punya kata sandi | `password` | `password`. Salah: `422` validasi pada `password`. |
-| Tanpa keduanya (hanya GitHub atau Google) | `login` | Tidak ada; masuk ulang lewat provider-nya. |
+| Tanpa keduanya (hanya GitHub atau Google) | `login` | Tidak ada; masuk ulang lewat salah satu `providers`: `github`, `google`, yaitu yang tertaut ke akun ini. Untuk metode lain `providers` selalu kosong. |
 
 Berhasil: `200` dengan `{ "data": { "expires_at": "…" } }`. Hapus akun tetap memakai aturannya sendiri ([Menghapus Akun](#menghapus-akun)).
 
@@ -508,11 +524,12 @@ Berhasil: `200` dengan `{ "data": { "expires_at": "…" } }`. Hapus akun tetap m
 | Menyalakan | Berakhir, karena dibuka tanpa langkah kedua | Tetap, dengan ID baru | Tetap |
 | Membuat ulang kode cadangan | Tetap | Tetap | Tetap |
 | Mematikan | Berakhir | Berakhir | Semua dicabut (`api_token.revoked_all`, alasan `two_factor_disabled`) |
+| Direset admin | Berakhir | Berakhir | Semua dicabut (alasan `two_factor_reset`) |
 | Ganti atau reset kata sandi | Berakhir seperti biasa | Seperti biasa | Semua dicabut, seperti biasa |
 
 Reset kata sandi tidak mematikan verifikasi dua langkah dan tidak membuat session, jadi akses ke kotak surat saja tidak cukup untuk masuk. Proses masuk yang sedang menunggu kode batal begitu kata sandinya berubah.
 
-Session diakhiri lewat `users.session_generation` (`SessionGeneration`): setiap session membawa angka milik akunnya saat masuk, dan menaikkan angka itu mengakhiri semua session lain pada request berikutnya. Cara ini tidak bergantung pada `SESSION_DRIVER`, berlaku untuk akun tanpa kata sandi, dan juga menutup login tanpa kode yang selesai tepat bersamaan dengan pengaktifan, yang akan lolos bila session dihapus dari tabelnya. Diperiksa `AuthenticateConsoleSession` untuk API dan `EndSupersededSession` untuk route browser dan `broadcasting/auth`. Request yang mengubah verifikasi dua langkah memeriksanya sekali lagi, bersama hash kata sandi, setelah memegang lock baris akun: request yang sudah berjalan saat kata sandi direset atau langkah keduanya berubah dijawab `401`. Koneksi WebSocket yang sudah terbuka tidak diputus.
+Session diakhiri lewat `users.session_generation` (`SessionGeneration`): setiap session membawa angka milik akunnya saat masuk, dan menaikkan angka itu mengakhiri semua session lain pada request berikutnya. Cara ini tidak bergantung pada `SESSION_DRIVER`, berlaku untuk akun tanpa kata sandi, dan juga menutup login tanpa kode yang selesai tepat bersamaan dengan pengaktifan, yang akan lolos bila session dihapus dari tabelnya. Diperiksa `AuthenticateConsoleSession` untuk API dan `EndSupersededSession` untuk route browser dan `broadcasting/auth`. Request yang mengubah verifikasi dua langkah, dan yang membuat atau membuat ulang token API, memeriksanya sekali lagi, bersama hash kata sandi, setelah memegang lock baris akun: request yang sudah berjalan saat kata sandi direset atau langkah keduanya berubah dijawab `401`. Koneksi WebSocket yang sudah terbuka tidak diputus.
 
 Token API tidak meminta kode di setiap request, karena dipakai CI dan CLI.
 
@@ -532,22 +549,89 @@ Token API tidak meminta kode di setiap request, karena dipakai CI dan CLI.
 | Kode saat masuk | 20 per menit | IP, untuk semua akun |
 | Kode salah, saat masuk dan di `auth/confirm` | 30 per jam | Akun. Dihitung sebelum kode diperiksa, dan dikembalikan bila kodenya benar |
 | Konfirmasi pendaftaran | 10 per menit | Akun |
-| Mendaftar, membuat ulang, mematikan, `auth/confirm` | `SAKALA_ACCOUNT_SECURITY_RATE_LIMIT` | Akun |
+| `auth/confirm` | `SAKALA_ACCOUNT_SECURITY_RATE_LIMIT` (5 per menit) | Akun, dihitung bersama ganti kata sandi dan hapus akun, supaya tebakan kata sandi tidak mendapat jatah kedua |
+| Mendaftar, membuat ulang, mematikan | `SAKALA_TWO_FACTOR_SETTINGS_RATE_LIMIT` (10 per menit) | Akun. Ketiganya tidak memeriksa kode atau kata sandi, jadi penolakan `403` dan pengulangannya tidak mengurangi jatah `auth/confirm` |
+| Membuat dan membuat ulang token API | `SAKALA_API_TOKEN_CREATE_RATE_LIMIT` (10 per jam) | Akun. Penolakan `403` ikut dihitung |
 
 Di atasnya `429` dengan `Retry-After`. Orang yang tahu kata sandi seseorang bisa menghabiskan batas 30 per jam itu dan menahan pemiliknya masuk sampai jamnya habis; session yang sudah terbuka tidak terganggu. Reset kata sandi tidak mengosongkan hitungannya, supaya pemegang kotak surat tidak bisa menebak tanpa batas.
 
 #### Pemberitahuan dan audit
 
-Pemilik akun selalu diberi tahu lewat notifikasi in-app kategori `account_security`, dan lewat email bila pengiriman menyala dan alamatnya terverifikasi: saat dinyalakan, dimatikan, kode cadangan dibuat ulang, dan kode cadangan dipakai (dengan sisanya). Sepuluh kode salah saat masuk dalam satu jam mengirim satu peringatan, paling banyak sekali per jam, karena itu berarti langkah pertamanya sudah dilewati orang lain.
+Pemilik akun selalu diberi tahu lewat notifikasi in-app kategori `account_security`, dan lewat email bila pengiriman menyala dan alamatnya terverifikasi: saat dinyalakan, dimatikan, direset admin, kode cadangan dibuat ulang, dan kode cadangan dipakai (dengan sisanya). Sepuluh kode salah saat masuk dalam satu jam mengirim satu peringatan, paling banyak sekali per jam, karena itu berarti langkah pertamanya sudah dilewati orang lain.
 
-`TwoFactorAudit` menulis `two_factor.enabled`, `two_factor.disabled`, `two_factor.recovery_codes_regenerated`, dan `two_factor.recovery_code_used` (metadata `remaining`), dengan akun itu sendiri sebagai pelaku dan subjek. Tidak pernah berisi secret, kode, IP, atau user agent.
+`TwoFactorAudit` menulis `two_factor.enabled`, `two_factor.disabled`, `two_factor.recovery_codes_regenerated`, dan `two_factor.recovery_code_used` (metadata `remaining`), dengan akun itu sendiri sebagai pelaku dan subjek. Tidak pernah berisi secret, kode, IP, atau user agent. Reset admin mencatat `user.two_factor_reset` lewat `AdminAudit`: admin sebagai pelaku, akunnya sebagai subjek, `reason`, serta IP dan user agent admin seperti tindakan admin lain.
 
 #### Saat flag mati
 
 - Akun yang belum mendaftar tidak merasakan apa pun: login dan semua response lama tetap sama. Mendaftar, `auth/confirm`, dan pengelolaan dijawab `404`; `GET auth/two-factor` melaporkan `available: false`.
+- Admin tidak wajib apa pun, dan reset admin tetap berjalan, karena akun yang sudah mendaftar tetap bisa kehilangan perangkatnya. Admin tanpa verifikasi dua langkah mengonfirmasi reset itu dengan kata sandinya; hanya bagi admin `auth/confirm` terbuka saat flag mati (membuat ulang kode dan mematikan lalu menjawab `409 TWO_FACTOR_NOT_ENABLED`, bukan `404`).
 - Akun yang sudah mendaftar tetap diminta kode, dan tetap bisa menjawabnya. Mematikan flag tidak diam-diam melemahkan akun itu dan tidak menguncinya. Akun itu masih bisa membuat ulang kode cadangan dan mematikannya sendiri (`EnsureTwoFactorManageable`), tetapi setelah itu tidak bisa mendaftar lagi sampai flag menyala.
 
-Reset oleh admin untuk perangkat yang hilang, konfirmasi baru sebelum membuat token API, kewajiban bagi admin, dan kewajiban per tim belum ada. Sampai reset admin ada, akun yang kehilangan aplikasi autentikator dan semua kode cadangannya hanya bisa dibuka lewat database.
+Kewajiban per tim belum ada.
+
+#### Wajib untuk admin
+
+Selama `SAKALA_TWO_FACTOR_ENABLED` menyala, akun admin yang belum mendaftar tidak punya hak admin. `User::isAdmin()` bernilai `false`, jadi yang tertutup bukan hanya route admin tetapi juga bypass admin di policy dan kuota: di route `app/*` ia diperlakukan seperti pengguna biasa. Peran di akunnya tidak berubah, dan haknya kembali begitu pendaftarannya selesai, di session yang sama.
+
+Semua route `/api/v1/admin/*` dan `/api/agent/v1/agents/*` menjawab (`EnsureAdminHasTwoFactor`):
+
+```json
+{ "message": "Akun admin wajib memakai verifikasi dua langkah. Aktifkan dulu di pengaturan akun, lalu buka lagi halaman ini.", "code": "TWO_FACTOR_REQUIRED_FOR_ADMIN" }
+```
+
+Semua route `auth/*`, termasuk mendaftar, `auth/confirm`, ganti kata sandi, dan logout, tetap terbuka. Jadi menyalakan flag tidak bisa mengunci siapa pun.
+
+Admin tidak bisa mematikannya sendiri. Untuk pindah aplikasi autentikator, pakai fitur transfer di aplikasi lama. Kalau tidak bisa, ikuti [reset untuk admin](#reset-oleh-admin).
+
+Mengangkat akun yang belum mendaftar menjadi admin tetap boleh. Perannya baru berguna setelah ia mendaftar.
+
+#### Reset oleh admin
+
+Untuk pemilik akun yang kehilangan aplikasi autentikator dan semua kode cadangannya.
+
+`POST /api/v1/admin/users/{user}/two-factor/reset`, body `reason` (wajib, maksimal 500 karakter), butuh konfirmasi baru dari admin. `200` dengan `AdminUserResource`. Secret dan kode cadangan dihapus, semua session akun itu berakhir, semua token API-nya dicabut, dan pemiliknya diberi tahu in-app dan lewat email. Kata sandinya tidak berubah.
+
+Sejak direset sampai pemiliknya mendaftar lagi, kata sandi atau GitHub/Google saja cukup untuk masuk. Karena itu:
+
+- **Akun sendiri ditolak** (`TWO_FACTOR_SELF_RESET`), karena itu jalan memutar untuk mematikannya.
+- **Admin lain ditolak** (`TWO_FACTOR_RESET_TARGET_IS_ADMIN`) sampai perannya dicabut. Orang yang sudah tahu kata sandi admin itu dan berhasil membujuk tim support akan bisa mendaftarkan perangkatnya sendiri dan menjadi admin. Urutannya: cabut peran, reset, tunggu pemiliknya mendaftar lagi, pastikan lewat telepon atau tatap muka bahwa ia sendiri yang mendaftar, lalu kembalikan perannya.
+- **Admin satu-satunya** tidak bisa direset lewat API, karena tidak ada admin lain dan perannya tidak bisa dicabut. Jalannya lewat server, lihat di bawah.
+
+Reset memeriksa ulang session dan peran admin setelah memegang lock, jadi admin yang baru saja dikeluarkan atau diturunkan tidak bisa menyelesaikan request yang sudah berjalan (`401` atau `403`).
+
+**Memastikan orangnya.** Permintaan reset adalah sasaran empuk penipuan: penyerang yang sudah punya kata sandi hanya perlu meyakinkan satu admin. Sebelum mereset:
+
+1. Terima permintaan hanya dari alamat email akun itu. Permintaan lewat WhatsApp, telepon, media sosial, atau alamat lain dijawab dengan meminta orangnya menulis dari email akunnya.
+2. Jangan membalas email yang masuk, karena alamat pengirim bisa dipalsukan. Tulis email baru ke alamat yang tertera di halaman admin, berisi satu kode acak, dan minta kodenya dikirim balik.
+3. Tanyakan dulu apakah kode cadangannya masih ada, atau apakah ada perangkat yang masih masuk.
+4. Minta satu bukti lagi yang tidak bisa didapat dari kotak surat. Orang yang menguasai kotak suratnya juga bisa mereset kata sandinya, jadi langkah 2 saja sama dengan menghapus langkah keduanya. Contohnya tatap muka atau video call dengan orang yang dikenal, konfirmasi pemilik workspace atau dosennya lewat jalur yang sudah dikenal, atau commit berisi kode acak dari akun GitHub yang tertaut.
+5. Lihat 20 audit event terbaru di halaman akunnya. Kalau ada `api_token.revoked_all` beralasan `password_changed` atau `password_reset`, `two_factor.enabled`, atau `two_factor.recovery_code_used` yang tidak ia kenali, anggap akunnya sedang diambil alih: tahan resetnya sampai bukti kedua itu benar-benar kuat. **Riwayat yang bersih bukan bukti aman**: ganti email tidak tercatat di sana, dan ganti kata sandi hanya terlihat bila akunnya punya token API. Penyerang yang sudah memindahkan akun ke emailnya sendiri akan lolos langkah 1 dan 2. Petunjuknya `email_verified_at`, yang ikut berubah setiap kali email diganti: kalau tanggalnya baru padahal akunnya lama, tanyakan kapan dan dari alamat apa email itu diganti, lalu cocokkan lewat bukti kedua.
+6. Jangan pernah meminta kata sandi, kode autentikator, atau kode cadangan. Rasa terburu-buru bukan alasan melewati langkah mana pun.
+7. Isi `reason` dengan cara verifikasinya dan nomor tiketnya, tanpa email atau data pribadi lain.
+8. Setelah reset, minta pemiliknya segera masuk, mengganti kata sandi, dan mendaftar lagi.
+
+#### Menyalakan di production
+
+Yang dibutuhkan: Console yang mengenal `202` saat login dan `TWO_FACTOR_REQUIRED_FOR_ADMIN`, serta akses ke server untuk menjalankan Artisan di container API. Akses server itulah jalan pulihnya, jadi pastikan bisa dipakai sebelum mulai.
+
+1. Pastikan setiap admin masih bisa masuk, dan catat siapa saja adminnya (`GET admin/users?role=admin`). Pastikan juga `php artisan user:reset-two-factor --help` jalan di container API.
+2. Isi `SAKALA_TWO_FACTOR_ENABLED=true` lalu deploy seperti biasa. Sejak saat itu halaman admin menjawab `TWO_FACTOR_REQUIRED_FOR_ADMIN` untuk admin yang belum mendaftar. Halaman lain dan aplikasi yang sedang berjalan tidak terganggu. Bypass kuota admin itu ikut berhenti sampai ia mendaftar, jadi push ke workspace miliknya yang melebihi kuota ditolak seperti milik pengguna biasa.
+3. Setiap admin langsung mendaftar di pengaturan akun. Konfirmasinya kata sandi, atau masuk ulang untuk akun GitHub/Google. Simpan sepuluh kode cadangan di password manager, terpisah dari ponsel yang memuat autentikatornya.
+4. Buka halaman admin di session itu, lalu coba masuk dari browser lain dengan kode autentikator, sebelum menutup session yang pertama.
+5. Lihat `two_factor_enabled` semua admin di halaman pengguna. Admin yang belum mendaftar tetap bisa didaftarkan oleh siapa pun yang tahu kata sandinya, jadi jangan biarkan berhari-hari: cabut peran admin yang tidak aktif.
+6. Kalau adminnya baru satu, angkat admin kedua yang juga sudah mendaftar.
+
+Membatalkan: set flag ke `false`. Halaman admin terbuka lagi tanpa syarat, dan akun yang sudah mendaftar tetap diminta kode. Jangan kembali ke rilis API sebelum fitur ini setelah ada yang mendaftar.
+
+**Admin satu-satunya kehilangan perangkat.** Coba kode cadangan dulu. Kalau habis atau hilang, operator server menjalankan di container API:
+
+```bash
+php artisan user:reset-two-factor admin@example.com --reason="HP hilang, diverifikasi tatap muka"
+```
+
+Perintah itu melakukan hal yang sama dengan reset admin, juga untuk akun admin, dan mencatat `user.two_factor_reset` dengan pelaku `system`/`cli`. Alasannya selalu wajib. Lakukan bersama pemiliknya, yang langsung masuk dan mendaftar lagi. Sampai ia mendaftar, akun itu tidak punya hak admin. Kalau kata sandinya mungkin bocor, reset dulu kata sandinya lewat `/forgot-password`.
+
+Perintah ini tidak perlu membaca secret, jadi tetap jalan ketika `APP_KEY` lama hilang.
 
 ### Persetujuan Dokumen
 

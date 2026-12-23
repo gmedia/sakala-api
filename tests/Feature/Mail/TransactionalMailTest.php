@@ -600,7 +600,7 @@ const MAIL_NAMES = [
     'project-app-crashed', 'project-auto-deploy-skipped', 'project-worker-crashed', 'project-schedule-failing', 'project-schedule-paused',
     'project-app-unreachable', 'project-app-unreachable-repeated', 'project-app-recovered',
     'account-deleted', 'api-token-created',
-    'two-factor-enabled', 'two-factor-disabled', 'two-factor-codes-regenerated', 'two-factor-code-used', 'two-factor-failures',
+    'two-factor-enabled', 'two-factor-disabled', 'two-factor-reset', 'two-factor-codes-regenerated', 'two-factor-code-used', 'two-factor-failures',
     'campus-verification-code', 'campus-email-in-use', 'campus-verification-reminder', 'campus-verification-grace',
     'campus-verification-released', 'campus-verification-expired', 'campus-verification-revoked', 'legal-document-changed',
     'classroom-invitation', 'classroom-ending-soon', 'classroom-ended', 'classroom-purge-soon', 'classroom-participant-removed',

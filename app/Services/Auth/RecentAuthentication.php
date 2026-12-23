@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Enums\OAuthProvider;
 use App\Enums\ReauthenticationMethod;
 use App\Exceptions\TwoFactor\RecentAuthenticationRequiredException;
+use App\Models\OAuthAccount;
 use App\Models\User;
 use Illuminate\Contracts\Session\Session;
+use Illuminate\Http\Request;
 
 /**
  * Step-up: whether this session proved recently that its owner is present, by
@@ -33,8 +36,38 @@ final class RecentAuthentication
     public function ensure(Session $session, User $user): void
     {
         if (! $this->isRecent($session)) {
-            throw new RecentAuthenticationRequiredException($this->methodsFor($user));
+            throw $this->refusal($user);
         }
+    }
+
+    /**
+     * The step-up of an action that asks for one only from accounts with a
+     * second factor: a stolen session must not get around it.
+     *
+     * @throws RecentAuthenticationRequiredException
+     */
+    public function ensureWithTwoFactor(Request $request, User $user): void
+    {
+        if ($user->hasTwoFactorEnabled()) {
+            $this->ensure($request->session(), $user);
+        }
+    }
+
+    public function refusal(User $user): RecentAuthenticationRequiredException
+    {
+        $methods = $this->methodsFor($user);
+
+        return new RecentAuthenticationRequiredException(
+            $methods,
+            in_array(ReauthenticationMethod::Login, $methods, true) ? $this->providersOf($user) : [],
+        );
+    }
+
+    /** @return list<OAuthProvider> */
+    private function providersOf(User $user): array
+    {
+        return array_values($user->oauthAccounts()->orderBy('provider')->get(['id', 'provider'])
+            ->map(static fn (OAuthAccount $account): OAuthProvider => $account->provider)->unique()->all());
     }
 
     /**

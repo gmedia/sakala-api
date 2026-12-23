@@ -308,6 +308,11 @@ final class MailPreviewCatalog
                 'notification' => new TwoFactorNotification(TwoFactorNotice::Disabled),
                 'notifiable' => $user,
             ],
+            'two-factor-reset' => [
+                'trigger' => 'Admin mereset verifikasi dua langkah akun ini',
+                'notification' => new TwoFactorNotification(TwoFactorNotice::ResetByAdmin),
+                'notifiable' => $user,
+            ],
             'two-factor-codes-regenerated' => [
                 'trigger' => 'Pengguna membuat ulang kode cadangan',
                 'notification' => new TwoFactorNotification(TwoFactorNotice::RecoveryCodesRegenerated),

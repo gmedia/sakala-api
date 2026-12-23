@@ -46,6 +46,7 @@ final class TwoFactorNotification extends Notification implements ShouldQueueAft
         return match ($this->notice) {
             TwoFactorNotice::Enabled => 'Verifikasi dua langkah aktif',
             TwoFactorNotice::Disabled => 'Verifikasi dua langkah dimatikan',
+            TwoFactorNotice::ResetByAdmin => 'Verifikasi dua langkah direset admin',
             TwoFactorNotice::RecoveryCodesRegenerated => 'Kode cadangan baru dibuat',
             TwoFactorNotice::RecoveryCodeUsed => 'Kode cadangan dipakai',
             TwoFactorNotice::ChallengeFailures => 'Verifikasi dua langkah gagal berulang kali',
@@ -57,6 +58,7 @@ final class TwoFactorNotification extends Notification implements ShouldQueueAft
         return match ($this->notice) {
             TwoFactorNotice::Enabled => 'Mulai sekarang, masuk ke akun Sakala kamu butuh kode dari aplikasi autentikator. Perangkat lain yang sedang masuk sudah dikeluarkan. Kalau ini bukan kamu, segera hubungi admin Sakala.',
             TwoFactorNotice::Disabled => 'Akun Sakala kamu tidak lagi meminta kode saat masuk. Semua perangkat sudah dikeluarkan dan semua token API dicabut. Kalau ini bukan kamu, segera reset kata sandi.',
+            TwoFactorNotice::ResetByAdmin => 'Admin Sakala mematikan verifikasi dua langkah di akun kamu. Semua perangkat sudah dikeluarkan dan semua token API dicabut. Masuk lagi, lalu aktifkan kembali dari pengaturan akun. Kalau kamu tidak memintanya, segera reset kata sandi dan hubungi admin Sakala.',
             TwoFactorNotice::RecoveryCodesRegenerated => 'Kode cadangan yang lama sudah tidak berlaku. Kalau ini bukan kamu, segera reset kata sandi.',
             TwoFactorNotice::RecoveryCodeUsed => sprintf(
                 'Satu kode cadangan akun Sakala kamu baru saja dipakai. Sisa kode cadangan: %d. Kalau ini bukan kamu, segera reset kata sandi lalu buat kode cadangan baru.',
@@ -107,8 +109,8 @@ final class TwoFactorNotification extends Notification implements ShouldQueueAft
             ->line($this->message())
             ->reason('Kamu menerima email ini karena alamat ini adalah email akun Sakala tersebut.');
 
-        // The owner may be locked out, or about to be, in these two cases.
-        return in_array($this->notice, [TwoFactorNotice::Disabled, TwoFactorNotice::ChallengeFailures], true)
+        // The account may be in someone else's hands, or about to be, in these cases.
+        return in_array($this->notice, [TwoFactorNotice::Disabled, TwoFactorNotice::ResetByAdmin, TwoFactorNotice::ChallengeFailures], true)
             ? $mail->action('Reset kata sandi', $redirect->forgotPassword())
             : $mail->action('Buka keamanan akun', $redirect->accountSettings());
     }
@@ -118,6 +120,7 @@ final class TwoFactorNotification extends Notification implements ShouldQueueAft
         return match ($this->notice) {
             TwoFactorNotice::Enabled => 'Masuk ke akunmu sekarang butuh kode dari aplikasi autentikator.',
             TwoFactorNotice::Disabled => 'Akunmu tidak lagi meminta kode saat masuk. Kalau bukan kamu, reset kata sandi sekarang.',
+            TwoFactorNotice::ResetByAdmin => 'Akunmu tidak lagi meminta kode saat masuk. Kalau kamu tidak memintanya, reset kata sandi sekarang.',
             TwoFactorNotice::RecoveryCodesRegenerated => 'Kode cadangan yang lama sudah tidak berlaku.',
             TwoFactorNotice::RecoveryCodeUsed => sprintf('Sisa kode cadangan: %d.', $this->recoveryCodesRemaining ?? 0),
             TwoFactorNotice::ChallengeFailures => 'Seseorang mungkin tahu kata sandimu. Ganti sekarang kalau itu bukan kamu.',

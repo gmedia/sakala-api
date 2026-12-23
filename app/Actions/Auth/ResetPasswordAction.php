@@ -45,7 +45,7 @@ final class ResetPasswordAction
 
                 $user->save();
                 // Every personal access token goes with the old password.
-                $this->revokeTokens->handle($user, ApiTokenAudit::REASON_PASSWORD_RESET);
+                $this->revokeTokens->handle($user, ApiTokenAudit::REASON_PASSWORD_RESET, $user);
 
                 event(new PasswordReset($user));
 

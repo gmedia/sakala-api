@@ -11,7 +11,9 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Services\ApiToken\ApiTokenPolicy;
+use App\Services\Auth\SessionGeneration;
 use App\Support\Database\RowLock;
+use Illuminate\Auth\AuthenticationException;
 
 /**
  * The locks and checks creating and regenerating a token share, inside the
@@ -23,7 +25,10 @@ use App\Support\Database\RowLock;
  *   per-user limit. Deleting the account (FOR UPDATE) waits for it, and it
  *   never blocks the FOR KEY SHARE of an insert that references the user
  *   (a database or an invitation created at the same moment), which FOR
- *   UPDATE would, and could deadlock with.
+ *   UPDATE would, and could deadlock with. A password change or reset, and
+ *   any change of the second factor, writes the same row and revokes the
+ *   tokens it finds, so a request that waited for one must not go on:
+ *   SessionGeneration::lockAccount() refuses it.
  * - The workspace row waits for a member removal, which holds it FOR UPDATE
  *   while it deletes the member's tokens; the membership read afterwards
  *   sees the removal, so no token is left behind for a member who is gone.
@@ -32,9 +37,14 @@ use App\Support\Database\RowLock;
  */
 final class ApiTokenLocks
 {
+    /**
+     * @param  User  $user  the instance the guard signed the request in with, not a re-read one
+     *
+     * @throws AuthenticationException when its sessions ended since the request was authenticated
+     */
     public static function lockOwner(User $user): void
     {
-        User::query()->whereKey($user->id)->lock(RowLock::NO_KEY_UPDATE)->firstOrFail();
+        SessionGeneration::lockAccount($user);
     }
 
     /** The user's current role in the workspace, or null when it is gone or they are not a member. */

@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Notifications\Account\ApiTokenCreatedNotification;
 use App\Services\ApiToken\ApiTokenPolicy;
 use App\Support\ApiToken\ApiTokenAudit;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -36,6 +37,9 @@ final class CreateApiTokenAction
     ) {}
 
     /**
+     * @param  User  $user  the instance the guard signed the request in with, not a re-read one
+     *
+     * @throws AuthenticationException
      * @throws ApiTokenScopeNotAllowedException
      * @throws ApiTokenLimitExceededException
      * @throws ValidationException
