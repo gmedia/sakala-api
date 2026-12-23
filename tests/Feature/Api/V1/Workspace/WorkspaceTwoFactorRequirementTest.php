@@ -26,6 +26,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Tests\Support\ConsoleBrowser;
 
 uses(RefreshDatabase::class);
 
@@ -39,6 +40,16 @@ beforeEach(function (): void {
 function teamUrl(Workspace $team, string $path = ''): string
 {
     return "/api/v1/app/workspaces/{$team->id}{$path}";
+}
+
+/** A browser past the login challenge of an account that enrolled. */
+function signedInAs(User $user): ConsoleBrowser
+{
+    $browser = consoleBrowser();
+    $browser->login($user->email)->assertStatus(202);
+    $browser->json('POST', '/api/v1/auth/two-factor-challenge', ['code' => totpCode($user->twoFactor()->sole()->secret)])->assertOk();
+
+    return $browser;
 }
 
 function loseTwoFactor(User $user): void
@@ -148,9 +159,7 @@ test('no longer requiring it asks for a recent confirmation; requiring it does n
     $owner = User::factory()->create();
     $secret = enrolInTwoFactor($owner);
     $team = teamWorkspace($owner);
-    $browser = consoleBrowser();
-    $browser->login($owner->email)->assertStatus(202);
-    $browser->json('POST', '/api/v1/auth/two-factor-challenge', ['code' => totpCode($secret)])->assertOk();
+    $browser = signedInAs($owner);
     $this->travel(16)->minutes();
 
     $browser->json('PATCH', teamUrl($team), ['require_two_factor' => true])->assertOk();
@@ -310,19 +319,21 @@ test('an owner of a requiring team cannot turn two-factor authentication off; a 
     enrolInTwoFactor($member);
     $team = requiringTeam($owner, [[$member, WorkspaceRole::Member]], ['name' => 'Tim Kopi']);
 
-    $this->actingAs($owner, 'web')->withSession(['auth.confirmed_at' => now()->getTimestamp()]);
-    $this->getJson('/api/v1/auth/two-factor')->assertJsonPath('data.required', true)->assertJsonPath('data.required_by', ['team_owner']);
-    $this->deleteJson('/api/v1/auth/two-factor')->assertConflict()->assertExactJson([
+    $browser = signedInAs($owner);
+    $browser->json('GET', '/api/v1/auth/two-factor')->assertJsonPath('data.required', true)->assertJsonPath('data.required_by', ['team_owner']);
+    $browser->json('DELETE', '/api/v1/auth/two-factor')->assertConflict()->assertExactJson([
         'message' => 'Kamu pemilik tim yang mewajibkan verifikasi dua langkah (Tim Kopi), jadi tidak bisa dimatikan. Matikan dulu kewajibannya di pengaturan tim itu.',
         'code' => 'TWO_FACTOR_DISABLE_REFUSED',
         'required_by' => ['team_owner'],
         'workspaces' => [['id' => $team->id, 'name' => 'Tim Kopi', 'slug' => $team->slug]],
     ]);
 
-    $this->actingAs($member, 'web')->withSession(['auth.confirmed_at' => now()->getTimestamp()]);
-    $this->getJson('/api/v1/auth/two-factor')->assertJsonPath('data.required', false)->assertJsonPath('data.required_by', []);
-    $this->deleteJson('/api/v1/auth/two-factor')->assertNoContent();
-    $this->actingAs($member->refresh(), 'web')->getJson(teamUrl($team, '/members'))->assertForbidden()->assertJsonPath('code', REQUIRED_CODE);
+    $browser = signedInAs($member);
+    $browser->json('GET', '/api/v1/auth/two-factor')->assertJsonPath('data.required', false)->assertJsonPath('data.required_by', []);
+    $browser->json('GET', teamUrl($team, '/members'))->assertOk();
+    $browser->json('DELETE', '/api/v1/auth/two-factor')->assertNoContent();
+    $browser->login($member->email)->assertOk();
+    $browser->json('GET', teamUrl($team, '/members'))->assertForbidden()->assertJsonPath('code', REQUIRED_CODE);
 });
 
 test('resetting the only owner keeps the requirement, and the owner gets back in by enrolling', function (): void {
@@ -432,20 +443,20 @@ test('a token stops while its owner does not comply, and the same token works ag
     $ownToken = issueApiToken($member);
     $uri = tokenApiUri('projects/{project}', $subject);
 
-    tokenApiCall($this, $token->plainText, 'GET', $uri)->assertUnauthorized()->assertJsonPath('code', 'TOKEN_INVALID');
-    tokenApiCall($this, $ownToken->plainText, 'GET', '/api/token/v1/token')->assertOk();
+    tokenApiCall($this, $token->plainTextToken, 'GET', $uri)->assertUnauthorized()->assertJsonPath('code', 'TOKEN_INVALID');
+    tokenApiCall($this, $ownToken->plainTextToken, 'GET', '/api/token/v1/token')->assertOk();
     auth()->forgetGuards();
     $listed = collect($this->flushHeaders()->actingAs($member, 'web')->getJson('/api/v1/app/api-tokens')->assertOk()->json('data'))->pluck('awaiting_two_factor', 'id');
     expect($listed->all())->toEqualCanonicalizing([$token->token->id => true, $ownToken->token->id => false]);
 
     enrolInTwoFactor($member);
-    tokenApiCall($this, $token->plainText, 'GET', $uri)->assertOk();
+    tokenApiCall($this, $token->plainTextToken, 'GET', $uri)->assertOk();
 
     loseTwoFactor($member);
-    tokenApiCall($this, $token->plainText, 'GET', $uri)->assertUnauthorized();
+    tokenApiCall($this, $token->plainTextToken, 'GET', $uri)->assertUnauthorized();
 
     config(['sakala.two_factor.enabled' => false]);
-    tokenApiCall($this, $token->plainText, 'GET', $uri)->assertOk();
+    tokenApiCall($this, $token->plainTextToken, 'GET', $uri)->assertOk();
 });
 
 test('no token is made or renewed for a team that waits for the second factor', function (): void {

@@ -15,6 +15,7 @@ use App\Models\AuditEvent;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Project;
+use App\Models\UserTwoFactor;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Services\Agent\AgentCommandPayloadMaterializer;
@@ -263,6 +264,31 @@ test('a requester who left the workspace is not deployed as', function (): void 
     $this->actingAs($team['owner'], 'web');
     showDatabase($database)->assertJsonPath('data.password_rotation.redeploys.0.skipped_reason', 'requester_cannot_deploy');
 });
+
+// Skipping it would leave the app on a password that no longer works.
+test('a requester the team shut out meanwhile for want of two-factor authentication is still deployed as', function (string $why): void {
+    $node = rotationNode();
+    $team = databaseTeam();
+    enableTwoFactor();
+    enrolInTwoFactor($team['member']);
+    $database = databaseIn($team['workspace'], $node);
+    $project = rotationServedProject($team['workspace'], $node);
+    attachDatabase($database, $project);
+    if ($why === 'factor lost') {
+        requireTwoFactorOf($team['workspace']);
+    }
+    $this->actingAs($team['member'], 'web');
+    rotateDatabase($database, ['redeploy_attached' => true])->assertAccepted();
+
+    UserTwoFactor::query()->whereKey($team['member']->id)->delete();
+    requireTwoFactorOf($team['workspace']);
+    showDatabase($database)->assertForbidden()->assertJsonPath('code', 'WORKSPACE_TWO_FACTOR_REQUIRED');
+    completeRotation($database, $node);
+
+    expect(rotationDeployments()->sole())
+        ->project_id->toBe($project->id)
+        ->requested_by->toBe($team['member']->id);
+})->with(['factor lost', 'required since']);
 
 test('an unexpected error on one project is reported and does not stop the others', function (): void {
     $node = rotationNode();

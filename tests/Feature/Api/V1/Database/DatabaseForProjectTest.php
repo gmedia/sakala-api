@@ -504,6 +504,20 @@ test('a requester who lost access to the workspace is skipped', function (): voi
         ->and(AuditEvent::query()->where('action', DatabaseAudit::PROJECT_DEPLOY_SKIPPED)->sole()->metadata['reason'])->toBe('requester_cannot_deploy');
 });
 
+test('a requester the team shut out meanwhile for want of two-factor authentication still gets the deployment they asked for', function (): void {
+    enableTwoFactor();
+    $node = forProjectNode();
+    $team = databaseTeam();
+    $project = forProjectProject($team['workspace']);
+    $database = databaseForProjectWaiting($team, $project);
+    requireTwoFactorOf($team['workspace']);
+
+    reportDatabaseCreated($database, $node);
+
+    expect(Deployment::query()->sole()->requested_by)->toBe($team['member']->id)
+        ->and(forProjectAttachment($project)->deploy_skipped_reason)->toBeNull();
+});
+
 test('a requester whose account is gone is skipped', function (): void {
     $node = forProjectNode();
     $team = databaseTeam();
