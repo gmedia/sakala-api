@@ -34,16 +34,13 @@ All notable changes to Sakala API will be documented in this file. The format fo
 ### Changed
 
 - The worker check of every heartbeat finds the deployment's `DeployProject` command through its own partial index (migration `2026_12_23_000003`, built `CONCURRENTLY`) instead of reading every command of the deployment.
-<<<<<<< HEAD
 - The privacy notice default is `privasi-v6`, announced on 29 December 2026 and in force from 5 January 2027 00:00 WIB; until then the API keeps reporting and recording `privasi-v5`. `LegalChangeCatalog` gains the `privasi-v6` summary (API tokens, two-factor authentication, daily usage kept 13 months, quota notices, operational alerts through Telegram, the status page on GitHub, two additions for data already processed: the log of blocked or over-limit outgoing connections, and project metrics, and a correction of when the audit trail keeps an IP address), so `legal:announce-change privasi-v6` can announce it, and `mail:preview legal-document-changed` shows it. **Do not release before 29 December 2026 00:00 WIB**: until then `privasi-v4` is in force, and this release would record `privasi-v5` too early.
-=======
 - **A Reverb restart no longer looks like queue trouble.** A queued broadcast that Reverb cannot take is tried again after 5, 10, 20, and 30 seconds, and dropped once it is a minute old, without a failed job: every control plane deploy left a few, and `platform:health` then reported `queue` for an hour. A live log line older than two minutes is not sent at all. A broadcast that a running Reverb refuses still becomes a failed job. The API gives up on Reverb after 2 seconds to connect and 5 in total, instead of 10 and 30.
 - `platform:health` reports `realtime`: whether Reverb answers. `schema_version` stays 1.
 
 ### Fixed
 
 - **Usage reconciliation of a node with frequent jobs.** `container_minutes` took the whole time from claim to finish of every job off what the node ran, although the job's container exists for only part of it, so a healthy node with a job every minute came out `over`. It now takes off the time the container ran, as the agent reports it (`duration_ms`). `usage_reconciliations` gains `observed_margin` (migration `2026_12_23_000004`): how far the observed minutes may be off because jobs are counted once per heartbeat or their end is not known. Where that is more than the 2 % limit, a small difference is `incomplete` instead of `over`. The limit, the metered figures, and closed days do not change. See docs/USAGE_METERING.md.
->>>>>>> origin/main
 
 ### Security
 
