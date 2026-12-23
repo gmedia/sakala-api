@@ -4,12 +4,15 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+### Added
+
+- **Two-factor authentication with a login challenge, behind `SAKALA_TWO_FACTOR_ENABLED` (off by default).** First of three API parts of `audit/DESIGN_TAHAP3_2026-12-22.md`, section 1. TOTP through `pragmarx/google2fa` 9.1 (new dependency), with ten single-use recovery codes stored as password hashes and the secret encrypted. An account that enrolled is signed in only after its second factor, whichever way it passed the first: `POST auth/login` then answers `202` with `code: TWO_FACTOR_REQUIRED`, and the GitHub and Google callbacks redirect to the Console's `/login/verifikasi?via=github|google`. Until then the session holds nothing but the pending login: every signed-in route answers `401`, and only `GET`/`POST auth/two-factor-challenge` and logout work. A code works once, enforced by a conditional update under the account's row lock. New session endpoints: `GET`, `POST`, `DELETE auth/two-factor`, `POST auth/two-factor/confirm`, `POST auth/two-factor/recovery-codes`, and `POST auth/confirm`, which renews the 15 minutes (`SAKALA_REAUTHENTICATION_MINUTES`) after a login in which two-factor settings can be changed. Enrolling ends the account's other sessions; disabling ends all of them and revokes its API tokens (`api_token.revoked_all`, reason `two_factor_disabled`), through the new `users.session_generation`, checked on every session request. Audit events `two_factor.enabled`, `.disabled`, `.recovery_codes_regenerated`, and `.recovery_code_used`; in-app and email notices for each, and one when ten codes failed within an hour. The account export gains `two_factor_enabled_at` for an enrolled account. Migration `2026_12_23_000001`. **With the flag off nobody can enrol and every existing response is unchanged, but an account that already enrolled keeps its challenge and can still turn it off.** Turn the flag on only with a Console that knows the `202`. Contract in `docs/AUTHENTICATION.md#verifikasi-dua-langkah`.
+
 ## [0.16.1] - 2026-12-23
 
 ### Added
 
 - **Worker metric samples are stored, step 2 of 2.** Heartbeat samples with `process` get their own rows in `project_metric_minutes` and `project_metric_hours` under the worker's name; samples named `web`, `release`, or `job` are dropped, and so are workers and replicas that are not in the deployment's `DeployProject` payload, so a node cannot add rows under made-up names. Migration `2026_12_22_000003` drops the unique key without `process`. **Upgrade through the release that added `process` first**: older containers cannot write metrics on this schema. **Run the migration before the new containers start**: until it has run, a heartbeat with worker samples fails with a 500 and its node looks offline (docs/DATABASE.md#baris-per-proses). The metrics endpoint still answers for the web process only.
-
 ## [0.16.0] - 2026-12-23
 
 ### Added

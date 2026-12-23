@@ -27,6 +27,7 @@ use App\Console\Commands\SweepClassroomsCommand;
 use App\Console\Commands\SweepInstitutionVerificationsCommand;
 use App\Console\Commands\TakeAssignmentSnapshotsCommand;
 use App\Console\Commands\UptimeSweepCommand;
+use App\Models\UserTwoFactor;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -199,6 +200,13 @@ Schedule::command(PruneUptimeIncidentsCommand::class)
 // Until then the Console lists them as "Sudah berakhir". Sanctum's own
 // command; runs whether or not SAKALA_API_TOKENS_ENABLED is on.
 Schedule::command('sanctum:prune-expired', ['--hours' => 720])
+    ->daily()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// Two-factor secrets nobody confirmed within 15 minutes. Runs whether or not
+// SAKALA_TWO_FACTOR_ENABLED is on.
+Schedule::command('model:prune', ['--model' => [UserTwoFactor::class]])
     ->daily()
     ->withoutOverlapping()
     ->onOneServer();

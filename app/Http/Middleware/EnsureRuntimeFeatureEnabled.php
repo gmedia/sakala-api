@@ -17,8 +17,8 @@ use Symfony\Component\HttpFoundation\Response;
  * parameter is RuntimeFeatures::WORKERS, RuntimeFeatures::SCHEDULES,
  * RuntimeFeatures::VALKEY, RuntimeFeatures::CUSTOM_DOMAINS,
  * RuntimeFeatures::CAMPUS_VERIFICATION, RuntimeFeatures::LEARN,
- * RuntimeFeatures::RUNTIME_LOG_SEARCH, RuntimeFeatures::UPTIME, or
- * RuntimeFeatures::API_TOKENS.
+ * RuntimeFeatures::RUNTIME_LOG_SEARCH, RuntimeFeatures::UPTIME,
+ * RuntimeFeatures::API_TOKENS, or RuntimeFeatures::TWO_FACTOR.
  */
 final class EnsureRuntimeFeatureEnabled
 {

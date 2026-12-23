@@ -7,12 +7,12 @@ namespace App\Http\Controllers\Auth;
 use App\Actions\Auth\SyncGoogleOAuthIdentityAction;
 use App\Data\Auth\GoogleOAuthIdentityData;
 use App\Enums\GoogleOAuthFailure;
+use App\Enums\LoginMethod;
 use App\Exceptions\Auth\GoogleOAuthIdentityException;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Api\V1\Auth\DeleteAccountRequest;
 use App\Services\Auth\ConsoleAuthenticationRedirect;
+use App\Services\Auth\ConsoleLogin;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\InvalidStateException;
 use Laravel\Socialite\Two\User as SocialiteUser;
@@ -25,6 +25,7 @@ final class GoogleCallbackController extends Controller
         Request $request,
         SyncGoogleOAuthIdentityAction $syncGoogleOAuthIdentity,
         ConsoleAuthenticationRedirect $consoleAuthenticationRedirect,
+        ConsoleLogin $consoleLogin,
     ): RedirectResponse {
         if ($request->query('error') !== null) {
             if (! $this->consumeAndValidateOAuthState($request)) {
@@ -70,9 +71,9 @@ final class GoogleCallbackController extends Controller
             );
         }
 
-        Auth::guard('web')->login($user);
-        $request->session()->regenerate();
-        $request->session()->put(DeleteAccountRequest::OAUTH_AUTHENTICATED_AT, now()->getTimestamp());
+        if ($consoleLogin->start($user, LoginMethod::Google) !== null) {
+            return redirect()->away($consoleAuthenticationRedirect->twoFactorChallenge(LoginMethod::Google));
+        }
 
         return redirect()->away($consoleAuthenticationRedirect->dashboard());
     }

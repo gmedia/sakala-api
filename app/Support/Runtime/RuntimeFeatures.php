@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Runtime;
 
 use App\Services\ApiToken\ApiTokenPolicy;
+use App\Services\Auth\TwoFactorPolicy;
 use App\Services\CustomDomain\CustomDomainPolicy;
 use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Institution\CampusVerificationPolicy;
@@ -19,8 +20,9 @@ use App\Services\Uptime\UptimePolicy;
  * `SAKALA_LEARN_ENABLED`), runtime log search
  * (`SAKALA_RUNTIME_LOG_SEARCH_ENABLED`), uptime alerts
  * (`SAKALA_UPTIME_ALERTS_ENABLED`), static sites without a container
- * (`SAKALA_STATIC_FILES_ENABLED`, no endpoint of its own), and personal
- * access tokens (`SAKALA_API_TOKENS_ENABLED`, api #130).
+ * (`SAKALA_STATIC_FILES_ENABLED`, no endpoint of its own), personal
+ * access tokens (`SAKALA_API_TOKENS_ENABLED`, api #130), and enrolment in
+ * two-factor authentication (`SAKALA_TWO_FACTOR_ENABLED`).
  */
 final class RuntimeFeatures
 {
@@ -50,6 +52,9 @@ final class RuntimeFeatures
 
     /** Route middleware parameter of EnsureRuntimeFeatureEnabled for personal access tokens (api #130). */
     public const API_TOKENS = 'api-tokens';
+
+    /** Route middleware parameter of EnsureRuntimeFeatureEnabled for enrolling in two-factor authentication. */
+    public const TWO_FACTOR = 'two-factor';
 
     public static function workersEnabled(): bool
     {
@@ -100,6 +105,12 @@ final class RuntimeFeatures
         return ApiTokenPolicy::enabled();
     }
 
+    /** Whether accounts may enrol; see User::hasTwoFactorEnabled() for whether one has to pass a challenge. */
+    public static function twoFactorEnabled(): bool
+    {
+        return TwoFactorPolicy::enabled();
+    }
+
     /**
      * Whether DeployProject asks a node with AgentNode::STATIC_FILES_CAPABILITY
      * to serve a static site as files (AgentCommandPayloadMaterializer).
@@ -121,6 +132,7 @@ final class RuntimeFeatures
             self::RUNTIME_LOG_SEARCH => self::runtimeLogSearchEnabled(),
             self::UPTIME => self::uptimeEnabled(),
             self::API_TOKENS => self::apiTokensEnabled(),
+            self::TWO_FACTOR => self::twoFactorEnabled(),
             default => false,
         };
     }
