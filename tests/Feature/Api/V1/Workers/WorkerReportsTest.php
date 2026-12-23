@@ -127,12 +127,15 @@ test('the agent worker heartbeat example records the crashing worker without mar
         ->and($live->fresh()->crashed_processes)->toHaveKey('queue')
         ->and($live->fresh()->crashed_processes['queue'])->toMatchArray(['exit_code' => 1, 'restart_count' => 4, 'running' => false]);
 
-    // Web samples only: the worker's replica 0 does not merge into the web one.
-    expect(ProjectMetricMinute::query()->where('deployment_id', $live->id)->sole())
-        ->process->toBe('web')
+    // The worker's replica 0 has its own row next to the web replica 0.
+    expect(ProjectMetricMinute::query()->where('deployment_id', $live->id)->where('process', 'web')->sole())
+        ->replica->toBe(0)
         ->sample_count->toBe(1)
         ->memory_bytes_max->toBe(104857600)
-        // The samples are not kept in the node's metadata either.
+        ->and(ProjectMetricMinute::query()->where('deployment_id', $live->id)->where('process', 'queue')->sole())
+        ->replica->toBe(0)
+        ->sample_count->toBe(1)
+        // The samples are not kept in the node's metadata.
         ->and($node->fresh()->metadata['workloads'])->not->toHaveKey('metrics');
 
     Notification::assertSentTimes(UserAlertNotification::class, 2);
@@ -150,6 +153,24 @@ test('the agent worker heartbeat example records the crashing worker without mar
     }))->assertOk();
 
     expect($live->fresh()->crashed_processes)->toBeNull();
+});
+
+test('a worker keeps its samples after its definition is deleted or workers are turned off, until the next deployment', function (): void {
+    ['project' => $project, 'node' => $node, 'live' => $live] = workerLive();
+    $project->processes()->delete();
+    // Defined after the deployment, so no container of it runs yet.
+    addProcess($project, ['name' => 'mailer']);
+    enableWorkersAndSchedules(workers: false);
+
+    $this->withHeaders(workerNodeHeaders($node))->postJson('/api/agent/v1/heartbeat', workerHeartbeat($project, $live, function (array $payload): array {
+        $worker = collect($payload['metadata']['workloads']['metrics'])->firstWhere('process', 'queue');
+        $payload['metadata']['workloads']['metrics'][] = [...$worker, 'process' => 'mailer'];
+        $payload['metadata']['detail_counts']['metrics']++;
+
+        return $payload;
+    }))->assertOk();
+
+    expect(ProjectMetricMinute::query()->where('deployment_id', $live->id)->orderBy('process')->pluck('process')->all())->toBe(['queue', 'web']);
 });
 
 test('a web crash next to a worker crash still marks the project crashed', function (): void {

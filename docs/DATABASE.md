@@ -109,7 +109,7 @@ Index dibuat dari query path yang sudah diketahui:
 - Custom domain (ADR-024): partial unique `project_domains_hostname_verified_unique` `(hostname) WHERE status = 'verified' AND deleted_at IS NULL`, penjaga terakhir bila dua klaim nama yang sama lolos bersamaan, juga dipakai tabel Edge dan pengecekan `DOMAIN_TAKEN`; `(hostname)` untuk semua klaim satu nama (melepas klaim `disabled`, pencarian admin); `(project_id, status)` untuk daftar domain project, hitungan `max_custom_domains` lewat `projects.workspace_id`, dan daftar hostname aktif yang diisi ke payload agent saat poll; `(next_check_at)` untuk `custom-domains:check`;
 - verifikasi kampus (ADR-025): partial unique `institution_verifications_active_email_unique` `(canonical_email) WHERE status IN ('verified','grace')` menjaga satu alamat aktif di satu akun, juga saat dua konfirmasi bersamaan; partial unique `institution_verifications_active_user_unique` dan `institution_verifications_pending_user_unique` pada `user_id` untuk satu klaim aktif dan satu `pending` per akun, yang juga melayani pencarian klaim akun; `(user_id, created_at)` untuk status dan ekspor; `(status, verified_until)` dan `(status, grace_ends_at)` untuk penyapu; `(institution_domain, verified_at)` untuk hitungan verifikasi baru per institusi dan filter admin; unique `domain` pada `institution_domains` untuk pencocokan blokir per akhiran host;
 - worker dan jadwal (ADR-022): unique `(project_id, name)` pada `project_processes` untuk aturan nama dan daftar proyek; `(enabled, next_run_at)` pada `project_schedules` untuk pemindaian `schedules:dispatch` setiap menit, dan `(project_id, created_at)` untuk daftar jadwal proyek; pada `schedule_runs` unique `(schedule_id, scheduled_for)` supaya satu slot tidak pernah dicatat dua kali (Run now punya `scheduled_for` `null`, yang tidak dibandingkan index unik), `(schedule_id, created_at)` untuk riwayat dan pemangkasan 100 run, `(schedule_id, status)` untuk mencari run yang masih terbuka (overlap), `(status, project_id)` untuk run yang menunggu dan hitungan `max_concurrent_job_runs` per workspace, dan unique `agent_command_id` untuk menemukan run dari laporan `RunJob`. Log run dibaca lewat index `(agent_command_id, recorded_at)` yang sudah ada pada `deployment_logs`; filter `process` pada log deployment tidak diberi index karena log satu deployment dibatasi `max_total_bytes`;
-- metrik project: unique `(deployment_id, process, replica, bucket)` (`*_process_unique`) sebagai kunci upsert heartbeat dan rollup, yang sekaligus melayani cascade saat deployment dihapus; `(project_id, bucket)` untuk `GET app/projects/{project}/metrics`; `(bucket)` untuk rollup dan prune lintas project. Ketiganya ada di `project_metric_minutes` dan `project_metric_hours`. Unique lama `(deployment_id, replica, bucket)` masih ada sampai rilis berikutnya, lihat [Baris per proses](#baris-per-proses).
+- metrik project: unique `(deployment_id, process, replica, bucket)` (`*_process_unique`) sebagai kunci upsert heartbeat dan rollup, yang sekaligus melayani cascade saat deployment dihapus; `(project_id, bucket)` untuk `GET app/projects/{project}/metrics`; `(bucket)` untuk rollup dan prune lintas project. Ketiganya ada di `project_metric_minutes` dan `project_metric_hours`.
 
 ### Pilot validation metrics
 
@@ -246,9 +246,13 @@ Rata-rata disimpan sebagai jumlah dan `sample_count`, bukan sebagai rata-rata, s
 
 `GET app/projects/{project}/metrics` hanya membaca baris `web`. Rollup menghitung setiap proses sendiri-sendiri, dan prune berlaku untuk semua proses.
 
-Sampel worker belum disimpan di rilis ini. Kolom, index, dan pembacanya dipasang dulu, karena selama rollout dan setelah rollback container rilis lama tetap menulis ke skema yang baru dengan `ON CONFLICT (deployment_id, replica, bucket)`. Statement itu gagal kalau unique lamanya hilang, dan selama unique lama ada, replika 0 worker tidak bisa punya baris di samping replika 0 web. Karena itu urutannya dua rilis:
+Sampel worker punya barisnya sendiri dengan nama worker itu di `process`. Nama yang dicadangkan (`web`, `release`, `job`) dibuang: waktu job datang dari `schedule_runs`.
 
-| | Rilis 1 (`2026_12_22_000002`) | Rilis 2 |
+Sampel worker hanya disimpan kalau nama dan indeks replikanya ada di `processes` payload `DeployProject` deployment itu; sisanya dibuang tanpa menolak heartbeat. Karena daftar itu berisi paling banyak lima worker dan tidak berubah setelah deployment berjalan, node yang bermasalah tidak bisa menambah baris dengan nama karangan, dan heartbeat yang bersamaan tidak perlu saling menghitung. Tabel `project_processes` tidak dipakai di sini: definisinya bisa dihapus atau ditambah selagi deployment lama masih berjalan. Payload dibaca dengan satu query lewat index `(deployment_id, status)` di `agent_commands`, dan hanya kalau heartbeat membawa sampel worker.
+
+Penyimpanannya dipasang dalam dua rilis, karena selama rollout dan setelah rollback container rilis lama tetap menulis ke skema yang baru dengan `ON CONFLICT (deployment_id, replica, bucket)`. Statement itu gagal kalau unique lamanya hilang, dan selama unique lama ada, replika 0 worker tidak bisa punya baris di samping replika 0 web. Karena itu urutannya dua rilis:
+
+| | Rilis 1 (`2026_12_22_000002`) | Rilis 2 (`2026_12_22_000003`) |
 | --- | --- | --- |
 | Skema | Tambah `process` (default `web`), `active_minutes`, dan unique baru. Unique lama tetap. | Hapus unique lama. |
 | Kode | Upsert lewat unique baru, pembaca dan rollup sadar proses, sampel worker tetap dibuang. | Simpan sampel worker. |
@@ -257,10 +261,12 @@ Sampel worker belum disimpan di rilis ini. Kolom, index, dan pembacanya dipasang
 
 Rilis 2 hanya boleh dipasang setelah rilis 1 berjalan di semua container, termasuk scheduler. Instalasi yang melompati rilis 1 harus menghentikan container API lama sebelum migrasi.
 
+**Migrasi rilis 2 wajib selesai sebelum container rilis 2 menerima heartbeat.** Selama unique lama masih ada, heartbeat yang membawa sampel worker gagal dengan `500` dan seluruh transaksinya batal, termasuk `last_seen_at`, sehingga node terlihat offline sampai migrasinya jalan. Kode sengaja tidak menangkap error itu. Baris worker yang sempat masuk lebih dulu menempati replika dan menit yang sama dengan web, jadi berikutnya baris web yang ditolak; menangkap error unique saja akan menghilangkan metrik web tanpa jejak. Mencegahnya butuh pemeriksaan skema di setiap heartbeat untuk keadaan yang tidak terjadi kalau urutannya benar. Script deploy staging dan production menjalankan `migrate` sebelum mengganti container; instalasi lain harus memakai urutan yang sama.
+
 Rollback dari rilis 2 ke rilis sebelum rilis 1 menghapus baris worker dan butuh urutan ini:
 
 1. Kembalikan semua container ke image rilis 1, yang tidak menulis baris worker.
-2. Batalkan migrasi rilis 2 dengan perintah sekali jalan dari **image rilis 2** (image rilis 1 tidak punya file migrasinya, jadi `migrate:rollback` di sana tidak melakukan apa-apa).
+2. Jalankan `php artisan migrate:rollback --force --path=database/migrations/2026_12_22_000003_drop_old_unique_key_from_project_metric_tables.php` sekali jalan dari **image rilis 2**, ditambah `--batch=<nomor dari migrate:status>` kalau sudah ada migrasi yang lebih baru (image rilis 1 tidak punya file migrasinya, jadi `migrate:rollback` di sana tidak melakukan apa-apa).
 3. Pastikan constraint `project_metric_minutes_deployment_id_replica_bucket_unique` dan `project_metric_hours_deployment_id_replica_bucket_unique` ada di `pg_constraint`.
 4. Baru kembalikan container ke image yang lebih lama.
 
@@ -271,7 +277,7 @@ Perkiraan volume untuk 100 container (replika) yang berjalan terus:
 | `project_metric_minutes` (24 jam) | 1.440 | 144.000 | sekitar 40 MB termasuk index |
 | `project_metric_hours` (30 hari) | 720 | 72.000 | sekitar 20 MB termasuk index |
 
-Satu replika worker, begitu sampelnya disimpan, menambah sebanyak satu replika web: 1.440 baris menit dan 24 baris jam per hari. Dengan retensi yang sama jumlahnya berhenti di 1.440 baris menit dan 720 baris jam, sekitar 0,7 MB per replika worker, jadi retensi tidak perlu diubah. Selama unique lama masih ada, setiap baris memakai sekitar 90 byte index tambahan (diukur di PostgreSQL 17 dengan sejuta baris).
+Satu replika worker menambah sebanyak satu replika web: 1.440 baris menit dan 24 baris jam per hari. Dengan retensi yang sama jumlahnya berhenti di 1.440 baris menit dan 720 baris jam, sekitar 0,7 MB per replika worker, jadi retensi tidak perlu diubah.
 
 Ukuran dihitung sekitar 130 byte per baris di heap ditambah sekitar 130 byte untuk empat index (primary key dan tiga index di atas). Dengan heartbeat 10 detik, setiap baris menit ditulis sekali lalu diperbarui sekitar lima kali, jadi 100 container menghasilkan sekitar 10 penulisan baris per detik, ditambah prune sekitar 500 baris menit setiap 5 menit. Kolom yang diperbarui tidak masuk index mana pun, jadi PostgreSQL bisa memakai HOT update bila halaman masih punya ruang. Satu `GET` metrik membaca paling banyak 1.450 baris per replika (24 jam ditambah 10 menit pembanding) atau 720 baris jam per replika.
 
