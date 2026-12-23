@@ -79,10 +79,13 @@ function announceLogLine(): void
     DeploymentLogCreated::dispatch(DeploymentLog::factory()->for(Deployment::factory())->create(), 1);
 }
 
-/** Lets one worker take every job that is ready now. */
+/**
+ * Lets one worker take every job that is ready now. The memory limit is that of
+ * the whole test process, which a worker with the default 128 MB would stop for.
+ */
 function workQueue(): void
 {
-    Artisan::call('queue:work', ['connection' => 'database', '--stop-when-empty' => true, '--sleep' => 0, '--tries' => 3]);
+    Artisan::call('queue:work', ['connection' => 'database', '--stop-when-empty' => true, '--sleep' => 0, '--tries' => 3, '--memory' => 4096]);
 }
 
 /** @return array{waiting: int, failed: int} */
