@@ -11,8 +11,10 @@ use App\Exceptions\Auth\InvalidPasswordResetTokenException;
 use App\Models\User;
 use App\Services\Notification\UserNotifier;
 use App\Support\ApiToken\ApiTokenAudit;
+use App\Support\User\AccountAudit;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Contracts\Auth\PasswordBroker;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 
@@ -43,9 +45,12 @@ final class ResetPasswordAction
                     $user->email_verified_at = now();
                 }
 
-                $user->save();
-                // Every personal access token goes with the old password.
-                $this->revokeTokens->handle($user, ApiTokenAudit::REASON_PASSWORD_RESET, $user);
+                DB::transaction(function () use ($user): void {
+                    $user->save();
+                    // Every personal access token goes with the old password.
+                    $this->revokeTokens->handle($user, ApiTokenAudit::REASON_PASSWORD_RESET, $user);
+                    AccountAudit::record($user, AccountAudit::PASSWORD_RESET);
+                });
 
                 event(new PasswordReset($user));
 

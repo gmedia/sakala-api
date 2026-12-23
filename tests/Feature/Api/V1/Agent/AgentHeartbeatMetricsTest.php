@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\Agent\RecordWorkloadMetricsAction;
+use App\Data\Deployment\DeploymentSettingsData;
 use App\Data\Deployment\WorkerProcessData;
 use App\Enums\AgentCommandType;
 use App\Enums\DeploymentStatus;
@@ -393,4 +394,31 @@ test('worker samples cost one more read, whatever the length of the list', funct
 
     expect($queries)->toBe(['metrics' => 2, 'processes' => 1])
         ->and(ProjectMetricMinute::query()->count())->toBe(60);
+});
+
+test('the workers of a deployment are read from the DeployProject index', function (): void {
+    if (DB::getDriverName() !== 'pgsql') {
+        $this->markTestSkipped('Reads a PostgreSQL query plan.');
+    }
+
+    [, $deployment] = idleSleepProject(idleSleepNode());
+    AgentCommand::query()->delete();
+    recordWorkers($deployment, ['queue' => 2]);
+    // A long-lived deployment of a project that sleeps and wakes all day.
+    DB::insert(
+        "INSERT INTO agent_commands (id, project_id, deployment_id, type, status, idempotency_key, available_at, created_at, updated_at)
+         SELECT gen_random_uuid(), ?, ?, 'SleepProject', 'Succeeded', 'plan-' || n, now(), now(), now() FROM generate_series(1, 5000) n",
+        [$deployment->project_id, $deployment->id],
+    );
+    DB::statement('ANALYZE agent_commands');
+
+    DB::enableQueryLog();
+    $replicas = DeploymentSettingsData::recordedWorkerReplicas([$deployment->id]);
+    $query = collect(DB::getQueryLog())->sole();
+    DB::disableQueryLog();
+
+    $plan = collect(DB::select('EXPLAIN '.$query['query'], $query['bindings']))->pluck('QUERY PLAN')->implode("\n");
+
+    expect($replicas)->toBe([mb_strtolower($deployment->id) => ['queue' => 2]])
+        ->and($plan)->toContain('agent_commands_deploy_deployment_id_index');
 });
