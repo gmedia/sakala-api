@@ -13,6 +13,7 @@ use App\Models\UserTwoFactor;
 use App\Notifications\Account\TwoFactorNotification;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route as RouteFacade;
 use Illuminate\Support\Str;
@@ -209,6 +210,27 @@ test('a reset needs the admin to confirm with their own second factor', function
     $browser->json('POST', resetUri($user), ['reason' => 'tes'])->assertOk();
 });
 
+test('changing a role needs the same confirmation, so it is no way around it', function (): void {
+    [, $secret, $browser] = signedInAdmin();
+    $user = User::factory()->create();
+    $this->travel(16)->minutes();
+    $promote = fn () => $browser->json('PATCH', "/api/v1/admin/users/{$user->id}/role", ['role' => 'admin', 'reason' => 'tes']);
+
+    $promote()->assertForbidden()->assertJsonPath('code', 'REAUTHENTICATION_REQUIRED');
+    expect($user->refresh()->role)->toBe(UserRole::User);
+    $browser->json('POST', '/api/v1/auth/confirm', ['code' => totpCode($secret)])->assertOk();
+    $promote()->assertOk();
+});
+
+test('an admin without a second factor changes roles as before while the flag is off', function (): void {
+    config(['sakala.two_factor.enabled' => false]);
+    $browser = consoleBrowser();
+    $browser->login(adminApiAdmin()->email)->assertOk();
+    $this->travel(60)->minutes();
+
+    $browser->json('PATCH', '/api/v1/admin/users/'.User::factory()->create()->id.'/role', ['role' => 'admin', 'reason' => 'tes'])->assertOk();
+});
+
 test('a reset needs a reason', function (mixed $reason): void {
     [, , $browser] = signedInAdmin();
     $user = User::factory()->create();
@@ -273,7 +295,10 @@ test('admins see whether an account uses it and since when, and nothing more', f
     UserTwoFactor::query()->create(['user_id' => $waiting->id, 'secret' => 'JBSWY3DPEHPK3PXP', 'pending_expires_at' => now()->addMinutes(5)]);
     $since = $enrolled->twoFactor()->sole()->confirmed_at->toAtomString();
 
+    DB::enableQueryLog();
     $list = $browser->json('GET', '/api/v1/admin/users')->assertOk();
+    // One for the whole page, however many accounts it has.
+    expect(collect(DB::getQueryLog())->filter(static fn (array $query): bool => str_contains($query['query'], '"user_two_factor"."user_id" in ('))->count())->toBe(1);
     expect(collect($list->json('data'))->mapWithKeys(static fn (array $row): array => [$row['id'] => [$row['two_factor_enabled'], $row['two_factor_enabled_at']]])->all())
         ->toEqual([
             $admin->id => [true, $admin->twoFactor()->sole()->confirmed_at->toAtomString()],

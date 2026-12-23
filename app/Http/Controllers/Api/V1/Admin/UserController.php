@@ -50,12 +50,20 @@ final class UserController extends Controller
      * Promote a user to admin or demote an admin.
      *
      * Answers 409 `ADMIN_SELF_DEMOTION` when demoting yourself and `LAST_ADMIN` when it would leave no admin. Setting
-     * the role a user already has changes nothing and records nothing.
+     * the role a user already has changes nothing and records nothing. An admin with two-factor authentication needs a
+     * recent login or confirmation: a new admin could do whatever this one had to confirm.
+     *
+     * @throws RecentAuthenticationRequiredException
      */
-    public function updateRole(UpdateUserRoleRequest $request, User $user, ChangeUserRoleAction $action): AdminUserResource
-    {
+    public function updateRole(
+        UpdateUserRoleRequest $request,
+        User $user,
+        RecentAuthentication $recentAuthentication,
+        ChangeUserRoleAction $action,
+    ): AdminUserResource {
         /** @var User $admin */
         $admin = $request->user();
+        $recentAuthentication->ensureWithTwoFactor($request, $admin);
 
         return new AdminUserResource($action->handle($admin, $user, $request->role(), $request->reason())->loadCount('projects'));
     }

@@ -507,7 +507,7 @@ Mendaftar, membuat ulang kode cadangan, mematikan, dan mereset akun lain sebagai
 { "message": "Demi keamanan, konfirmasi dulu bahwa ini kamu, lalu ulangi langkah ini.", "code": "REAUTHENTICATION_REQUIRED", "methods": ["totp", "recovery_code"], "providers": [] }
 ```
 
-Membuat dan membuat ulang [token API](#token-api) memakai aturan yang sama, tetapi hanya untuk akun dengan verifikasi dua langkah. Akun tanpa itu tidak pernah diminta konfirmasi di sana, seberapa lama pun session-nya. Melihat dan mencabut token tidak pernah meminta konfirmasi.
+Membuat dan membuat ulang [token API](#token-api) memakai aturan yang sama, tetapi hanya untuk akun dengan verifikasi dua langkah. Begitu juga mengubah peran pengguna sebagai admin (`PATCH admin/users/{user}/role`): tanpa itu, session admin yang dicuri bisa mengangkat akun lain menjadi admin lalu mereset siapa pun dari sana. Akun tanpa verifikasi dua langkah tidak pernah diminta konfirmasi di kedua tempat itu, seberapa lama pun session-nya. Melihat dan mencabut token tidak pernah meminta konfirmasi.
 
 | Akun | `methods` | Yang dikirim ke `auth/confirm` |
 | --- | --- | --- |
@@ -564,7 +564,7 @@ Pemilik akun selalu diberi tahu lewat notifikasi in-app kategori `account_securi
 #### Saat flag mati
 
 - Akun yang belum mendaftar tidak merasakan apa pun: login dan semua response lama tetap sama. Mendaftar, `auth/confirm`, dan pengelolaan dijawab `404`; `GET auth/two-factor` melaporkan `available: false`.
-- Admin tidak wajib apa pun, dan reset admin tetap berjalan, karena akun yang sudah mendaftar tetap bisa kehilangan perangkatnya. Admin tanpa verifikasi dua langkah mengonfirmasi reset itu dengan kata sandinya; hanya bagi admin `auth/confirm` terbuka saat flag mati.
+- Admin tidak wajib apa pun, dan reset admin tetap berjalan, karena akun yang sudah mendaftar tetap bisa kehilangan perangkatnya. Admin tanpa verifikasi dua langkah mengonfirmasi reset itu dengan kata sandinya; hanya bagi admin `auth/confirm` terbuka saat flag mati (membuat ulang kode dan mematikan lalu menjawab `409 TWO_FACTOR_NOT_ENABLED`, bukan `404`).
 - Akun yang sudah mendaftar tetap diminta kode, dan tetap bisa menjawabnya. Mematikan flag tidak diam-diam melemahkan akun itu dan tidak menguncinya. Akun itu masih bisa membuat ulang kode cadangan dan mematikannya sendiri (`EnsureTwoFactorManageable`), tetapi setelah itu tidak bisa mendaftar lagi sampai flag menyala.
 
 Kewajiban per tim belum ada.
@@ -605,7 +605,7 @@ Reset memeriksa ulang session dan peran admin setelah memegang lock, jadi admin 
 2. Jangan membalas email yang masuk, karena alamat pengirim bisa dipalsukan. Tulis email baru ke alamat yang tertera di halaman admin, berisi satu kode acak, dan minta kodenya dikirim balik.
 3. Tanyakan dulu apakah kode cadangannya masih ada, atau apakah ada perangkat yang masih masuk.
 4. Minta satu bukti lagi yang tidak bisa didapat dari kotak surat. Orang yang menguasai kotak suratnya juga bisa mereset kata sandinya, jadi langkah 2 saja sama dengan menghapus langkah keduanya. Contohnya tatap muka atau video call dengan orang yang dikenal, konfirmasi pemilik workspace atau dosennya lewat jalur yang sudah dikenal, atau commit berisi kode acak dari akun GitHub yang tertaut.
-5. Lihat 20 audit event terbaru di halaman akunnya. Kalau email atau kata sandinya baru berubah, atau ada `two_factor.recovery_code_used` yang tidak ia kenali, anggap akunnya sedang diambil alih: tahan resetnya sampai bukti kedua itu benar-benar kuat.
+5. Lihat 20 audit event terbaru di halaman akunnya. Kalau ada `api_token.revoked_all` beralasan `password_changed` atau `password_reset`, `two_factor.enabled`, atau `two_factor.recovery_code_used` yang tidak ia kenali, anggap akunnya sedang diambil alih: tahan resetnya sampai bukti kedua itu benar-benar kuat. **Riwayat yang bersih bukan bukti aman**: ganti email tidak tercatat di sana, dan ganti kata sandi hanya terlihat bila akunnya punya token API. Penyerang yang sudah memindahkan akun ke emailnya sendiri akan lolos langkah 1 dan 2. Petunjuknya `email_verified_at`, yang ikut berubah setiap kali email diganti: kalau tanggalnya baru padahal akunnya lama, tanyakan kapan dan dari alamat apa email itu diganti, lalu cocokkan lewat bukti kedua.
 6. Jangan pernah meminta kata sandi, kode autentikator, atau kode cadangan. Rasa terburu-buru bukan alasan melewati langkah mana pun.
 7. Isi `reason` dengan cara verifikasinya dan nomor tiketnya, tanpa email atau data pribadi lain.
 8. Setelah reset, minta pemiliknya segera masuk, mengganti kata sandi, dan mendaftar lagi.
@@ -615,7 +615,7 @@ Reset memeriksa ulang session dan peran admin setelah memegang lock, jadi admin 
 Yang dibutuhkan: Console yang mengenal `202` saat login dan `TWO_FACTOR_REQUIRED_FOR_ADMIN`, serta akses ke server untuk menjalankan Artisan di container API. Akses server itulah jalan pulihnya, jadi pastikan bisa dipakai sebelum mulai.
 
 1. Pastikan setiap admin masih bisa masuk, dan catat siapa saja adminnya (`GET admin/users?role=admin`). Pastikan juga `php artisan user:reset-two-factor --help` jalan di container API.
-2. Isi `SAKALA_TWO_FACTOR_ENABLED=true` lalu deploy seperti biasa. Sejak saat itu halaman admin menjawab `TWO_FACTOR_REQUIRED_FOR_ADMIN` untuk admin yang belum mendaftar. Halaman lain dan aplikasi pengguna tidak terganggu.
+2. Isi `SAKALA_TWO_FACTOR_ENABLED=true` lalu deploy seperti biasa. Sejak saat itu halaman admin menjawab `TWO_FACTOR_REQUIRED_FOR_ADMIN` untuk admin yang belum mendaftar. Halaman lain dan aplikasi yang sedang berjalan tidak terganggu. Bypass kuota admin itu ikut berhenti sampai ia mendaftar, jadi push ke workspace miliknya yang melebihi kuota ditolak seperti milik pengguna biasa.
 3. Setiap admin langsung mendaftar di pengaturan akun. Konfirmasinya kata sandi, atau masuk ulang untuk akun GitHub/Google. Simpan sepuluh kode cadangan di password manager, terpisah dari ponsel yang memuat autentikatornya.
 4. Buka halaman admin di session itu, lalu coba masuk dari browser lain dengan kode autentikator, sebelum menutup session yang pertama.
 5. Lihat `two_factor_enabled` semua admin di halaman pengguna. Admin yang belum mendaftar tetap bisa didaftarkan oleh siapa pun yang tahu kata sandinya, jadi jangan biarkan berhari-hari: cabut peran admin yang tidak aktif.

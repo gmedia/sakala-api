@@ -23,6 +23,7 @@ use App\Models\UserTwoFactor;
 use App\Services\Auth\RecoveryCodes;
 use App\Services\Auth\Totp;
 use App\Services\Auth\TwoFactorVerifier;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -156,3 +157,21 @@ test('a reset and a role change of the same account wait for each other', functi
     expect(lockTimeoutTable($blocked))->toBe('users')
         ->and($reset)->toThrow(TwoFactorResetTargetIsAdminException::class);
 });
+
+test('a reset waits for a change to the admin who asked for it, and is then refused', function (Closure $change, string $refusal): void {
+    $admin = adminApiAdmin();
+    adminApiAdmin();
+    $user = User::factory()->create();
+    enrolInTwoFactor($user);
+    $authenticated = User::query()->findOrFail($admin->id);
+    $reset = fn () => app(ResetUserTwoFactorAction::class)->handle($authenticated, $user, 'tes');
+
+    $blocked = whileTransactionHoldsLocks(fn () => $change($admin), $reset);
+
+    expect(lockTimeoutTable($blocked))->toBe('users')
+        ->and($reset)->toThrow($refusal)
+        ->and($user->hasTwoFactorEnabled())->toBeTrue();
+})->with([
+    'demoted' => [static fn (User $admin) => app(ChangeUserRoleAction::class)->handleFromConsole($admin, UserRole::User, 'tes'), AuthorizationException::class],
+    'password changed' => [static fn (User $admin) => app(ChangePasswordAction::class)->handle($admin, 'KataSandiBaru123'), AuthenticationException::class],
+]);
