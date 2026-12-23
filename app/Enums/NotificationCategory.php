@@ -13,6 +13,8 @@ enum NotificationCategory: string
     case Workspace = 'workspace';
     /** A running app stopped answering its uptime checks, and answered again. */
     case ProjectUptime = 'project_uptime';
+    /** A workspace has nearly or fully used one of its quotas. */
+    case Quota = 'quota';
 
     /**
      * Whether email is on for someone who never chose, or null when the category
@@ -24,7 +26,7 @@ enum NotificationCategory: string
     public function emailDefault(): ?bool
     {
         return match ($this) {
-            self::DeploymentFailure, self::ProjectIssue, self::ProjectUptime => true,
+            self::DeploymentFailure, self::ProjectIssue, self::ProjectUptime, self::Quota => true,
             self::DeploymentSuccess => false,
             self::AccountSecurity, self::Workspace => null,
         };
@@ -57,6 +59,7 @@ enum NotificationCategory: string
             self::AccountSecurity => 'Perubahan kata sandi dan email',
             self::Workspace => 'Undangan dan keanggotaan tim',
             self::ProjectUptime => 'Aplikasi tidak menjawab',
+            self::Quota => 'Kuota hampir habis',
         };
     }
 }

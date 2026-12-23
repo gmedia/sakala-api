@@ -147,6 +147,8 @@ SELECT p.slug FROM projects p JOIN deployments d ON d.id = p.active_deployment_i
 - `SAKALA_USAGE_METERING_ENABLED`: menyalakan pencatatan pemakaian harian per project dan workspace (default `false`). Selama mati, heartbeat, `usage:snapshot-storage`, dan `usage:meter` tidak mencatat apa pun, hari yang lewat tidak dihitung belakangan, dan endpoint pemakaian menjawab `404`. Production tetap mati sampai pemberitahuan privasi yang memuatnya (`privasi-v6`) berlaku. Setel `SAKALA_METRICS_INTERVAL_SECONDS=30` di agent sebelum menyalakannya. Lihat [Metering Pemakaian](USAGE_METERING.md).
 - `SAKALA_USAGE_RETENTION_MONTHS`: berapa bulan pemakaian harian dan sampel di baliknya disimpan sebelum `usage:prune` (harian, juga saat metering mati) menghapusnya (default `13`, paling kecil `1`).
 
+- `SAKALA_QUOTA_NOTICES_ENABLED`: memberi tahu pemilik dan anggota workspace saat sebuah kuota hampir atau sudah habis (default `false`), lewat `quotas:check` tiap 15 menit. Tidak membaca data metering, jadi tidak bergantung pada `SAKALA_USAGE_METERING_ENABLED`. Production tetap mati sampai pemberitahuan privasi yang memuatnya (`privasi-v6`) berlaku. Pemeriksaan pertama setelah dinyalakan tidak mengirim apa pun. Lihat [Pemberitahuan kuota](API_CONVENTIONS.md#pemberitahuan-kuota).
+
 ## Database dan Infrastruktur
 
 - `DB_*`: koneksi PostgreSQL. `DB_TIMEZONE` (default `UTC`) mengunci timezone sesi PostgreSQL; control plane menyimpan dan mengembalikan UTC apa pun timezone server database.

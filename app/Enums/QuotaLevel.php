@@ -15,6 +15,9 @@ enum QuotaLevel: string
 
     public const int WARNING_PERCENT = 80;
 
+    /** Below this share a crossing is over, and the next one is news again (QuotaNoticePolicy). */
+    public const int CLEAR_PERCENT = 70;
+
     private const int PERCENT = 100;
 
     /** Null below the warning, for a quota without a limit, and for one that allows nothing and holds nothing. */
@@ -25,6 +28,16 @@ enum QuotaLevel: string
             $used >= $limit => self::Reached,
             self::isAtLeast($used, $limit, self::WARNING_PERCENT) => self::Warning,
             default => null,
+        };
+    }
+
+    /** 0 for no level, higher for worse. */
+    public static function rank(?self $level): int
+    {
+        return match ($level) {
+            null => 0,
+            self::Warning => 1,
+            self::Reached => 2,
         };
     }
 

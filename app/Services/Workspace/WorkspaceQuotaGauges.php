@@ -6,6 +6,7 @@ namespace App\Services\Workspace;
 
 use App\Data\Workspace\QuotaGaugeData;
 use App\Enums\BucketStatus;
+use App\Enums\ValkeyMode;
 use App\Enums\ValkeyStatus;
 use App\Enums\WorkspaceQuota;
 use App\Models\ManagedBucket;
@@ -73,13 +74,14 @@ final class WorkspaceQuotaGauges
             ->whereIn('status', ValkeyStatus::provisionedCases())
             ->orderBy('name')
             ->orderBy('id')
-            ->get(['id', 'name', 'used_memory_bytes', 'maxmemory_mb'])
+            ->get(['id', 'name', 'mode', 'used_memory_bytes', 'maxmemory_mb'])
             ->map(static fn (ManagedValkey $valkey): QuotaGaugeData => new QuotaGaugeData(
                 WorkspaceQuota::ValkeyUsage,
                 $valkey->used_memory_bytes,
                 DatabaseSize::bytesOf($valkey->maxmemory_mb),
                 $valkey->id,
                 $valkey->name,
+                fillsByDesign: $valkey->mode === ValkeyMode::Cache,
             ))->all());
     }
 }
