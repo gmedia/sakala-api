@@ -71,16 +71,20 @@ final class QuotaNoticePolicy
         }
     }
 
-    /** Whether to tell the pending crossing in the app now. One told lately waits, and is told if it is still there then. */
-    public function isDueInApp(WorkspaceQuotaState $state, CarbonImmutable $now): bool
+    /**
+     * Whether to tell the pending crossing in the app now. One told lately
+     * waits, and so does one whose use eased meanwhile: a notice says what is
+     * so now, and is told if use is that high again.
+     */
+    public function isDueInApp(WorkspaceQuotaState $state, QuotaGaugeData $gauge, CarbonImmutable $now): bool
     {
-        return $state->app_pending && ! $this->isRecent($state->notified_level, $state->notified_at, $state->level, $now);
+        return $state->app_pending && $gauge->level() === $state->level && ! $this->isRecent($state->notified_level, $state->notified_at, $state->level, $now);
     }
 
     /** The same for email. */
-    public function isDueByEmail(WorkspaceQuotaState $state, CarbonImmutable $now): bool
+    public function isDueByEmail(WorkspaceQuotaState $state, QuotaGaugeData $gauge, CarbonImmutable $now): bool
     {
-        return $state->email_pending && ! $this->isRecent($state->emailed_level, $state->emailed_at, $state->level, $now);
+        return $state->email_pending && $gauge->level() === $state->level && ! $this->isRecent($state->emailed_level, $state->emailed_at, $state->level, $now);
     }
 
     /**

@@ -128,8 +128,7 @@ final class CheckWorkspaceQuotasAction
 
             $this->policy->advance($state, $gauge, $silent);
 
-            // One that eased since it was marked waits: it is not news now.
-            if ($gauge->level() !== null && $this->policy->isDueInApp($state, $now)) {
+            if ($this->policy->isDueInApp($state, $gauge, $now)) {
                 $state->fill(['app_pending' => false, 'notified_level' => $state->level, 'notified_at' => $now]);
                 $news[] = $gauge;
             }
@@ -181,7 +180,7 @@ final class CheckWorkspaceQuotasAction
      */
     private function email(Workspace $workspace, array $current, Collection $before, CarbonImmutable $now): bool
     {
-        $pending = array_filter($current, fn (array $entry): bool => $entry['gauge']->level() !== null && $this->policy->isDueByEmail($entry['state'], $now));
+        $pending = array_filter($current, fn (array $entry): bool => $this->policy->isDueByEmail($entry['state'], $entry['gauge'], $now));
 
         if ($pending === []) {
             return false;

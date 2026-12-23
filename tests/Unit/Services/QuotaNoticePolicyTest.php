@@ -25,9 +25,10 @@ function quotaNews(WorkspaceQuota $quota, array $steps, bool $fillsByDesign = fa
     foreach ($steps as $step) {
         $now = isset($step[2]) ? $now->addDays($step[2]) : $now->addHour();
         $policy = new QuotaNoticePolicy;
-        $policy->advance($state, new QuotaGaugeData($quota, $step[0], $step[1], fillsByDesign: $fillsByDesign), silent: false);
+        $gauge = new QuotaGaugeData($quota, $step[0], $step[1], fillsByDesign: $fillsByDesign);
+        $policy->advance($state, $gauge, silent: false);
         $state->exists = true;
-        [$inApp, $email] = [$policy->isDueInApp($state, $now), $policy->isDueByEmail($state, $now)];
+        [$inApp, $email] = [$policy->isDueInApp($state, $gauge, $now), $policy->isDueByEmail($state, $gauge, $now)];
         $news[] = implode('+', array_filter([$inApp ? 'app' : null, $email ? 'email' : null])) ?: '-';
         // As the sweep records what it told.
         $state->fill($inApp ? ['app_pending' => false, 'notified_level' => $state->level, 'notified_at' => $now] : []);
@@ -59,6 +60,11 @@ test('a repeat within a week is told late, when it is still there, and not at al
         ->toBe(['app+email', '-', '-', 'app+email'])
         ->and(quotaNews(WorkspaceQuota::Projects, [[10, 10], [5, 10, 1], [10, 10, 2], [5, 10, 2], [5, 10, 10]]))
         ->toBe(['app+email', '-', '-', '-', '-']);
+});
+
+test('a waiting notice whose use eased is not told as something less, but once use is back', function (): void {
+    expect(quotaNews(WorkspaceQuota::Projects, [[10, 10], [5, 10, 1], [10, 10, 2], [8, 10, 5], [10, 10], [10, 10]]))
+        ->toBe(['app+email', '-', '-', '-', 'app+email', '-']);
 });
 
 test('a notice in the app about a lowered limit does not hold back the first email', function (): void {

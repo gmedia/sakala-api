@@ -150,6 +150,25 @@ test('a crossing told less than a week ago is told late, when it is still there'
     Notification::assertSentToTimes($this->owner, UserAlertNotification::class, 2);
 });
 
+test('a full quota that eased inside the mail window is emailed once it is full again', function (): void {
+    checkQuotas($this);
+    addQuotaProjects($this, 4);
+    checkQuotas($this);
+    addQuotaProjects($this, 1);
+    checkQuotas($this);
+    $last = Project::query()->where('workspace_id', $this->workspace->id)->firstOrFail();
+    $last->delete();
+    checkQuotas($this);
+    Notification::assertSentToTimes($this->owner, QuotaNoticeMailNotification::class, 1);
+
+    addQuotaProjects($this, 1);
+    checkQuotas($this);
+    checkQuotas($this);
+    Notification::assertSentToTimes($this->owner, QuotaNoticeMailNotification::class, 2);
+    Notification::assertSentTo($this->owner, QuotaNoticeMailNotification::class, fn (QuotaNoticeMailNotification $mail): bool => str_ends_with((string) $mail->toMail($this->owner)->subject, ' habis')
+        && ! str_contains((string) $mail->toMail($this->owner)->subject, 'hampir'));
+});
+
 test('deleting the bucket that was emailed about does not open the mail window', function (): void {
     checkQuotas($this);
     $bucket = bucketIn($this->workspace, storageNode(), ['quota_mb' => 100, 'reserved_quota_mb' => 100, 'size_bytes' => 90 * 1024 * 1024]);
