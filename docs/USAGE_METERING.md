@@ -111,16 +111,18 @@ Hari dengan cakupan di bawah 0,95 dianggap tidak lengkap dan tidak boleh ditagih
 | Melewati batas waktu | Antara `duration_ms` dan seluruh waktu job, karena container masih berjalan sampai node selesai mematikannya. Dipakai nilai tengahnya |
 | Dibatalkan, hilang, masih berjalan, atau gagal sebelum container-nya ada | Antara nol dan seluruh waktu job. Dipakai nilai tengahnya |
 
-Agent mengukur `duration_ms` dari container menyala sampai ia tahu container itu berhenti, jadi nilainya lebih panjang beberapa ratus milidetik per job.
+Agent mengukur `duration_ms` dari container menyala sampai ia tahu container itu berhenti, termasuk mengirim event `job.started` ke API, jadi nilainya sedikit lebih panjang per job: 0,2 sampai 0,5 detik di uji Docker lokal, lebih lama bila API lambat. Selisih ini searah dan tidak ikut di `observed_margin`; pada job per menit besarnya sekitar 5 sampai 12 menit sehari.
 
-Node menghitung container-nya sekali per heartbeat, dan hitungan itu berlaku sampai heartbeat berikutnya. Job yang lebih pendek dari jarak itu terhitung satu jarak penuh atau tidak sama sekali. Rata-ratanya benar, tetapi satu hari bisa meleset. `observed_margin` memperkirakannya: tiga kali setengah jarak heartbeat dikali akar jumlah job, ditambah setengah rentang waktu container yang tidak diketahui di tabel atas. Dengan jarak 12,5 detik dan 1.440 job sehari, hasilnya sekitar 12 menit.
+Node menghitung container-nya sekali per heartbeat, dan hitungan itu berlaku sampai heartbeat berikutnya. Job yang lebih pendek dari jarak itu terhitung satu jarak penuh atau tidak sama sekali. Rata-ratanya benar, tetapi satu hari bisa meleset. `observed_margin` memperkirakannya: tiga kali setengah jarak heartbeat dikali akar jumlah job, ditambah bagian untuk heartbeat yang seirama dengan job (di bawah), ditambah setengah rentang waktu container yang tidak diketahui di tabel atas. Dengan jarak 12,5 detik dan 1.440 job sehari, hasilnya sekitar 12 menit.
 
 Batas 2% tidak berubah:
 
 - Bila `observed_margin` di dalam batas itu, penilaiannya biasa: `ok` atau `over`.
 - Bila `observed_margin` lebih besar dari batas itu, misalnya di node yang hampir hanya menjalankan job, selisih kecil tidak membuktikan apa-apa dan statusnya `incomplete`. Selisih yang lebih besar dari batas ditambah `observed_margin` tetap `over`.
 
-Perkiraan itu menganggap heartbeat dan job tidak seirama. Kalau jarak heartbeat hampir tepat membagi satu menit (misalnya selalu 12 detik), job per menit bisa berulang kali jatuh di posisi yang sama dan selisihnya lebih besar dari `observed_margin`. Ini baru hilang bila agent melaporkan jumlah container job di heartbeat yang sama.
+Kalau jarak heartbeat hampir tepat membagi satu menit (10, 12, atau 15 detik), job per menit berulang kali jatuh di posisi yang sama dan selisihnya menumpuk, bukan saling menutupi. Makin dekat rata-rata jaraknya ke angka itu, makin besar `observed_margin`, sampai harinya `incomplete` karena memang tidak bisa dinilai. Jarak rata-rata satu node adalah `covered_seconds` dibagi `heartbeat_count` di `agent_node_capacity_hours`.
+
+Perkiraan ini juga menganggap job mulai di waktu yang berbeda. Beberapa jadwal yang job-nya berjalan bersamaan tertangkap heartbeat yang sama, jadi selisihnya bisa sesekali lebih besar; `SAKALA_MAX_CONCURRENT_JOBS` di agent (default 2) membatasinya. Ketidaktelitian ini baru hilang bila agent melaporkan jumlah container job di heartbeat yang sama.
 
 `platform:health` melaporkan hari terakhir yang dihitung; lihat [`usage_metering`](PLATFORM_HEALTH.md#usage_metering).
 

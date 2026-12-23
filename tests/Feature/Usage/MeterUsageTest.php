@@ -466,7 +466,7 @@ test('a short job every minute does not put a healthy node over the limit', func
         ->and(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes))
         ->metered->toBe(2880.0)
         ->observed->toBe(2885.6)
-        ->observed_margin->toBe(11.86)
+        ->observed_margin->toBe(12.38)
         ->variance_ratio->toBe(0.0019)
         ->status->toBe(UsageReconciliationStatus::Ok);
 });
@@ -531,12 +531,29 @@ test('a node that runs little besides jobs is not judged by less than its job co
 
     expect(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes))
         ->metered->toBe(0.0)
-        // Three times half of a 12.5 second gap, times the root of 1,440 jobs.
-        ->observed_margin->toBe(11.86)
+        // Three times half of a 12.5 second gap, times the root of 1,440 jobs,
+        // and 5 jobs in step: 5 gaps are 2.5 seconds more than a minute.
+        ->observed_margin->toBe(12.38)
         ->status->toBe($status);
 })->with([
     'a few seconds an hour more than the jobs' => [380, UsageReconciliationStatus::Incomplete],
     'a container nobody metered' => [360 + 1200, UsageReconciliationStatus::Over],
+]);
+
+test('heartbeats in step with an every-minute schedule prove no small difference', function (int $workerMinutesPerHour, UsageReconciliationStatus $status): void {
+    // Every 12 seconds, so each job is met at the same point: all count as 12 seconds, or none at all.
+    usageDayOfFrequentJobs($this->node, $workerMinutesPerHour, activeSecondsPerHour: 7200 + 60 * 12);
+    AgentNodeCapacityHour::query()->update(['heartbeat_count' => 300]);
+
+    meterUsage();
+
+    expect(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes))
+        ->observed->toBe(3024.0)
+        ->observed_margin->toBe(155.38)
+        ->status->toBe($status);
+})->with([
+    'a healthy node' => [60, UsageReconciliationStatus::Incomplete],
+    'a worker missing for a sixth of the day' => [50, UsageReconciliationStatus::Over],
 ]);
 
 test('below 95 % coverage nothing is judged', function (): void {

@@ -181,7 +181,7 @@ final class DayUsageCollector
             ->all();
 
         AgentCommandReport::query()
-            ->whereIn('agent_command_id', $commands->modelKeys())
+            ->whereIn('agent_command_id', array_diff($commands->modelKeys(), array_keys($finished)))
             ->where('kind', AgentCommandReportKind::Event)
             ->where('type', ScheduleRunOutcomeService::JOB_FINISHED_EVENT)
             ->get(['id', 'agent_command_id', 'metadata'])

@@ -78,15 +78,34 @@ final class UsageReconciler
      * its containers once per heartbeat and that count stands until the next,
      * so a job shorter than the gap counts as a whole gap or not at all. That
      * is right on average, with a standard deviation of at most half a gap
-     * per job, which grows with the square root of their number. Added to it
-     * is the container time that is not known.
+     * per job, which grows with the square root of their number.
+     *
+     * That needs heartbeats that fall anywhere in a job. When their gap nearly
+     * divides a minute, the jobs of an every-minute schedule are met at the
+     * same point again and again, and their errors add up instead: for as many
+     * jobs as it takes the heartbeats to drift by one gap. Added to both is
+     * the container time that is not known.
      */
     private static function jobMarginMinutes(NodeUsageData $node): float
     {
         $gap = $node->heartbeatCount === 0 ? 0 : $node->coveredSeconds / $node->heartbeatCount;
         $sampling = self::SAMPLING_DEVIATIONS * $gap / 2 * sqrt($node->jobRuns);
+        $inStep = $gap / 2 * self::jobsInStep($gap, $node->jobRuns);
 
-        return ($sampling + $node->jobContainerDoubtSeconds) / CarbonInterface::SECONDS_PER_MINUTE;
+        return ($sampling + $inStep + $node->jobContainerDoubtSeconds) / CarbonInterface::SECONDS_PER_MINUTE;
+    }
+
+    /** How many jobs in a row, one a minute, the heartbeats meet at nearly the same point. */
+    private static function jobsInStep(int|float $gap, int $jobs): float
+    {
+        if ($gap <= 0) {
+            return 0.0;
+        }
+
+        $drift = abs(CarbonInterface::SECONDS_PER_MINUTE - round(CarbonInterface::SECONDS_PER_MINUTE / $gap) * $gap);
+
+        // Compared as a product, because a gap that divides a minute has no drift.
+        return $drift * $jobs <= $gap ? (float) $jobs : $gap / $drift;
     }
 
     /**
