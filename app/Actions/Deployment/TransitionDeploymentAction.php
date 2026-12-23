@@ -310,6 +310,14 @@ final class TransitionDeploymentAction
             $attributes['started_at'] = now();
         }
 
+        // Build time of usage metering: from the build phase to whatever comes
+        // after it. A reused image never enters the phase.
+        if ($nextStatus === DeploymentStatus::Building) {
+            $attributes['build_started_at'] = now();
+        } elseif ($currentStatus === DeploymentStatus::Building) {
+            $attributes['build_finished_at'] = now();
+        }
+
         if ($nextStatus->isTerminal()) {
             $attributes['finished_at'] = now();
         }

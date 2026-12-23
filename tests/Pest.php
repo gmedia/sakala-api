@@ -70,6 +70,7 @@ require_once __DIR__.'/Support/RollbackFixtures.php';
 require_once __DIR__.'/Support/TokenApiFixtures.php';
 require_once __DIR__.'/Support/TwoFactorFixtures.php';
 require_once __DIR__.'/Support/WorkerScheduleFixtures.php';
+require_once __DIR__.'/Support/UsageFixtures.php';
 require_once __DIR__.'/Support/ValkeyFixtures.php';
 require_once __DIR__.'/Support/WorkspaceFixtures.php';
 require_once __DIR__.'/Support/CustomDomainFixtures.php';

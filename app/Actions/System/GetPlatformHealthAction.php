@@ -14,6 +14,8 @@ use App\Enums\EdgeHealthReason;
 use App\Enums\PlatformCheckStatus;
 use App\Models\AgentNode;
 use App\Models\EdgeToken;
+use App\Services\Usage\UsageCalendar;
+use App\Services\Usage\UsagePolicy;
 use App\Support\System\SchedulerHeartbeat;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -46,6 +48,7 @@ final class GetPlatformHealthAction
         private readonly GetEdgeRouteTableAction $routeTable,
         private readonly EvaluateEdgeHealthAction $evaluateEdge,
         private readonly SchedulerHeartbeat $heartbeat,
+        private readonly UsageCalendar $usageCalendar,
     ) {}
 
     public function handle(): PlatformHealthData
@@ -58,6 +61,7 @@ final class GetPlatformHealthAction
             'queue' => $this->attempt(fn (): PlatformCheckData => $this->queue($now)),
             'scheduler' => $this->attempt(fn (): PlatformCheckData => $this->scheduler($now)),
             'custom_domains' => $this->attempt(fn (): PlatformCheckData => $this->customDomains()),
+            'usage_metering' => $this->attempt(fn (): PlatformCheckData => $this->usageMetering($now)),
         ]);
     }
 
@@ -232,6 +236,25 @@ final class GetPlatformHealthAction
 
         return new PlatformCheckData($routes === null ? PlatformCheckStatus::Skipped : PlatformCheckStatus::Ok, [
             'hostnames' => array_map(static fn (EdgeCustomRouteData $route): string => $route->host, $routes ?? []),
+        ]);
+    }
+
+    /**
+     * Hourly metric rows are kept 30 days, so metering that stands still
+     * longer than that loses days for good.
+     */
+    private function usageMetering(CarbonImmutable $now): PlatformCheckData
+    {
+        $enabled = UsagePolicy::enabled();
+        $behind = $enabled && $this->usageCalendar->isBehind($now);
+
+        return new PlatformCheckData(match (true) {
+            ! $enabled => PlatformCheckStatus::Skipped,
+            $behind => PlatformCheckStatus::Problem,
+            default => PlatformCheckStatus::Ok,
+        }, [
+            'usage_last_metered_day' => $this->usageCalendar->lastMeteredDay($now),
+            'expected_day' => $enabled ? $this->usageCalendar->expectedDay($now) : null,
         ]);
     }
 

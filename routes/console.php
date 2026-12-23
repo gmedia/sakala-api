@@ -12,17 +12,20 @@ use App\Console\Commands\DispatchSchedulesCommand;
 use App\Console\Commands\EnforceDatabaseStorageQuotaCommand;
 use App\Console\Commands\ExpireAgentCommandsCommand;
 use App\Console\Commands\MarkOfflineAgentNodesCommand;
+use App\Console\Commands\MeterUsageCommand;
 use App\Console\Commands\PlatformHeartbeatCommand;
 use App\Console\Commands\PruneClassroomInvitationsCommand;
 use App\Console\Commands\PruneDeploymentLogsCommand;
 use App\Console\Commands\PruneNotificationsCommand;
 use App\Console\Commands\PruneUptimeIncidentsCommand;
+use App\Console\Commands\PruneUsageCommand;
 use App\Console\Commands\PruneUsageSignalsCommand;
 use App\Console\Commands\PruneWorkspaceInvitationsCommand;
 use App\Console\Commands\PurgeDeletedProjectsCommand;
 use App\Console\Commands\RollUpProjectMetricsCommand;
 use App\Console\Commands\SettleInspectionHoldsCommand;
 use App\Console\Commands\SleepIdleProjectsCommand;
+use App\Console\Commands\SnapshotStorageUsageCommand;
 use App\Console\Commands\SweepClassroomsCommand;
 use App\Console\Commands\SweepInstitutionVerificationsCommand;
 use App\Console\Commands\TakeAssignmentSnapshotsCommand;
@@ -130,6 +133,30 @@ Schedule::command(TakeAssignmentSnapshotsCommand::class)
 // 7d and 30d ranges at most five minutes behind.
 Schedule::command(RollUpProjectMetricsCommand::class)
     ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// Usage metering (docs/USAGE_METERING.md). Both do nothing while
+// SAKALA_USAGE_METERING_ENABLED is off. Sizes are only kept as a latest value,
+// so each hour is sampled in that hour; five past, once nodes have reported.
+// The database already lets only one run write an hour or a day, so the mutex
+// expires early: one left behind by a killed run would cost a day of samples.
+Schedule::command(SnapshotStorageUsageCommand::class)
+    ->hourlyAt(5)
+    ->withoutOverlapping(30)
+    ->onOneServer();
+
+// Yesterday at 00.30 WIB, after late samples (10 minutes) and the metric
+// roll-up. Hourly, because a run that finds nothing to do is cheap and one
+// that was missed is then caught up within the hour.
+Schedule::command(MeterUsageCommand::class)
+    ->hourlyAt(30)
+    ->withoutOverlapping(30)
+    ->onOneServer();
+
+// Usage past SAKALA_USAGE_RETENTION_MONTHS. Runs whether or not metering is on.
+Schedule::command(PruneUsageCommand::class)
+    ->daily()
     ->withoutOverlapping()
     ->onOneServer();
 

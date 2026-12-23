@@ -80,6 +80,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class MoveProjectToWorkspaceAction
 {
+    /** Audit action of a move. Usage metering reads its `from_workspace_id` to attribute earlier days. */
+    public const AUDIT_ACTION = 'project.moved';
+
     /** Tries when an attachment changes between reading and locking it. */
     private const ATTEMPTS = 3;
 
@@ -163,7 +166,7 @@ final class MoveProjectToWorkspaceAction
             AuditEvent::query()->create([
                 'actor_type' => User::class,
                 'actor_id' => (string) $actor->id,
-                'action' => 'project.moved',
+                'action' => self::AUDIT_ACTION,
                 'subject_type' => Project::class,
                 'subject_id' => $locked->id,
                 'metadata' => [

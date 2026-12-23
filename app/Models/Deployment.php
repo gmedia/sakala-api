@@ -83,6 +83,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property DeploymentStatus|null $failure_stage
  * @property CarbonImmutable|null $started_at
  * @property CarbonImmutable|null $finished_at
+ * @property CarbonImmutable|null $build_started_at When the build phase began, for usage metering. Null when it never built, or for deployments from before it was recorded.
+ * @property CarbonImmutable|null $build_finished_at When the build phase ended, however it ended.
  * @property CarbonImmutable|null $cancelled_at
  * @property CarbonImmutable|null $cancel_requested_at
  * @property CarbonImmutable|null $awaiting_inspection_until
@@ -133,6 +135,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'failure_stage',
     'started_at',
     'finished_at',
+    'build_started_at',
+    'build_finished_at',
     'cancelled_at',
     'cancel_requested_at',
     'awaiting_inspection_until',
@@ -333,6 +337,8 @@ class Deployment extends Model
             'failure_stage' => DeploymentStatus::class,
             'started_at' => 'immutable_datetime',
             'finished_at' => 'immutable_datetime',
+            'build_started_at' => 'immutable_datetime',
+            'build_finished_at' => 'immutable_datetime',
             'cancelled_at' => 'immutable_datetime',
             'cancel_requested_at' => 'immutable_datetime',
             'awaiting_inspection_until' => 'immutable_datetime',

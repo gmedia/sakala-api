@@ -6,10 +6,13 @@ namespace App\Actions\Agent;
 
 use App\Actions\Bucket\RecordBucketSizesAction;
 use App\Actions\Database\RecordDatabaseSizesAction;
+use App\Actions\Usage\RecordNodeCapacityAction;
 use App\Actions\Valkey\RecordValkeyUsageAction;
 use App\Data\Agent\AgentHeartbeatData;
 use App\Models\AgentNode;
+use App\Services\Usage\UsagePolicy;
 use App\Support\Database\RowLock;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 final class HeartbeatAgentAction
@@ -25,6 +28,7 @@ final class HeartbeatAgentAction
         private readonly RecordWorkerCrashesAction $recordWorkerCrashes,
         private readonly RecordValkeyUsageAction $recordValkeyUsage,
         private readonly RecordWorkloadProbesAction $recordWorkloadProbes,
+        private readonly RecordNodeCapacityAction $recordNodeCapacity,
     ) {}
 
     public function handle(
@@ -41,6 +45,12 @@ final class HeartbeatAgentAction
             $agent = AgentNode::query()
                 ->lock(RowLock::NO_KEY_UPDATE)
                 ->findOrFail($agent->id);
+            $now = CarbonImmutable::now();
+
+            // Before the update: it needs the previous heartbeat's time and count.
+            if (UsagePolicy::enabled()) {
+                $this->recordNodeCapacity->handleWithinTransaction($agent, $data, $now);
+            }
 
             $agent->update([
                 'hostname' => $data->hostname,
@@ -49,7 +59,7 @@ final class HeartbeatAgentAction
                 'metadata' => $data->metadata,
                 'status' => $data->status,
                 'protocol_version' => $data->protocolVersion,
-                'last_seen_at' => now(),
+                'last_seen_at' => $now,
             ]);
 
             // Store rows before any project: every Valkey path locks the

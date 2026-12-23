@@ -3,11 +3,15 @@
 declare(strict_types=1);
 
 use App\Actions\Edge\GetEdgeRouteTableAction;
+use App\Actions\Usage\MeterUsageAction;
+use App\Actions\Usage\MeterUsageDayAction;
 use App\Enums\AgentAuthStatus;
 use App\Enums\AgentNodeStatus;
 use App\Models\AgentNode;
 use App\Models\EdgeToken;
 use App\Support\System\SchedulerHeartbeat;
+use App\Support\Usage\UsageDay;
+use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
@@ -129,6 +133,7 @@ test('a healthy platform reports ok on every check and exits 0', function (): vo
                 'queue' => ['status' => 'ok', 'oldest_waiting_seconds' => 600, 'max_waiting_seconds' => 600, 'failed_last_hour' => 0],
                 'scheduler' => ['status' => 'ok', 'last_heartbeat_at' => now()->toIso8601ZuluString(), 'age_seconds' => 0, 'stale_after_seconds' => 300],
                 'custom_domains' => ['status' => 'skipped', 'hostnames' => []],
+                'usage_metering' => ['status' => 'skipped', 'usage_last_metered_day' => null, 'expected_day' => null],
             ],
         ]);
 });
@@ -349,4 +354,48 @@ test('the scheduler heartbeat runs every minute without a mutex that could outli
         ->and($event->expression)->toBe('* * * * *')
         ->and($event->withoutOverlapping)->toBeFalse()
         ->and($event->onOneServer)->toBeFalse();
+});
+
+test('usage metering is skipped while off, and a problem once the expected day was not metered', function (): void {
+    $check = static fn (): array => platformHealth()[1]['checks']['usage_metering'];
+    expect($check())->toBe(['status' => 'skipped', 'usage_last_metered_day' => null, 'expected_day' => null]);
+
+    config(['sakala.usage_metering.enabled' => true]);
+    $this->travelTo(CarbonImmutable::parse('2026-12-22 19:59:59', 'UTC'));
+    expect($check())->toBe(['status' => 'ok', 'usage_last_metered_day' => null, 'expected_day' => '2026-12-21']);
+
+    // Collecting began on the 22nd, which has until 03.00 WIB to be metered.
+    $node = idleSleepNode();
+    usageCapacityDay($node);
+    expect($check()['status'])->toBe('ok');
+    $this->travel(1)->seconds();
+    app(SchedulerHeartbeat::class)->record();
+    expect($check())->toBe(['status' => 'problem', 'usage_last_metered_day' => null, 'expected_day' => '2026-12-22']);
+
+    app(MeterUsageAction::class)->handle();
+    expect($check())->toBe(['status' => 'ok', 'usage_last_metered_day' => '2026-12-22', 'expected_day' => '2026-12-22']);
+
+    // Looked at while it was running does not count as metered.
+    usageCapacityDay($node, '2026-12-23');
+    app(MeterUsageDayAction::class)->handle(UsageDay::fromDate('2026-12-23'), force: true);
+    $this->travel(1)->days();
+    expect($check())->toBe(['status' => 'problem', 'usage_last_metered_day' => '2026-12-22', 'expected_day' => '2026-12-23']);
+});
+
+test('an older unmetered day is a problem, a day while metering was off is not', function (): void {
+    config(['sakala.usage_metering.enabled' => true]);
+    $node = idleSleepNode();
+    usageCapacityDay($node);
+    $this->travelTo(CarbonImmutable::parse('2026-12-22 21:00:00', 'UTC'));
+    app(MeterUsageAction::class)->handle();
+
+    // Off on the 23rd and 24th, on again since the 25th.
+    usageCapacityDay($node, '2026-12-25');
+    $this->travelTo(CarbonImmutable::parse('2026-12-24 21:00:00', 'UTC'));
+    expect(platformHealth()[1]['checks']['usage_metering']['status'])->toBe('ok');
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-26 21:00:00', 'UTC'));
+    usageCapacityDay($node, '2026-12-26');
+    app(MeterUsageDayAction::class)->handle(UsageDay::fromDate('2026-12-26'));
+    expect(platformHealth()[1]['checks']['usage_metering'])->toBe(['status' => 'problem', 'usage_last_metered_day' => '2026-12-26', 'expected_day' => '2026-12-26']);
 });

@@ -202,6 +202,9 @@ final class PurgeDeletedProjectsAction
         // A DeployProject keeps a copy of the encrypted values in its payload.
         $this->commandsOf($project)
             ->whereNotIn('status', self::NON_TERMINAL_COMMANDS)
+            // Not through Eloquent, which would move `updated_at`: for a
+            // cancelled command that is the only record of when it ended.
+            ->toBase()
             ->update(['payload' => null]);
     }
 
