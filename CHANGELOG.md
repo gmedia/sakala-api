@@ -21,6 +21,11 @@ All notable changes to Sakala API will be documented in this file. The format fo
   - The admin user resource gains `two_factor_enabled` and `two_factor_enabled_at`.
   - `REAUTHENTICATION_REQUIRED` of these endpoints gains `providers`, the linked sign-in providers when `methods` is `login`.
   - Enrolling, renewing recovery codes, and turning it off have their own limit (`SAKALA_TWO_FACTOR_SETTINGS_RATE_LIMIT`, 10 per minute), so a refusal and its retry no longer use up the attempts of `auth/confirm`, which still shares its limit with the other password checks.
+- **Email and password changes of an account are in the audit trail.** `account.email_change_requested`, `account.email_changed`, `account.password_changed` (metadata `first_password`), and `account.password_reset`, with the account as actor and subject, written with the change in one transaction. Never an address, a password, an IP address, or a user agent. The two-factor reset runbook in `docs/AUTHENTICATION.md` uses them.
+
+### Changed
+
+- The worker check of every heartbeat finds the deployment's `DeployProject` command through its own partial index (migration `2026_12_23_000003`, built `CONCURRENTLY`) instead of reading every command of the deployment.
 
 ### Security
 

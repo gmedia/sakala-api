@@ -8,6 +8,7 @@ use App\Enums\NotificationCategory;
 use App\Models\User;
 use App\Notifications\Auth\EmailChangeNoticeNotification;
 use App\Services\Notification\UserNotifier;
+use App\Support\User\AccountAudit;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -48,6 +49,7 @@ final class ConfirmEmailChangeAction
                     'email_verified_at' => now(),
                     'pending_email' => null,
                 ])->save();
+                AccountAudit::record($user, AccountAudit::EMAIL_CHANGED);
 
                 Notification::route('mail', $oldEmail)->notify(new EmailChangeNoticeNotification(
                     name: $user->name,

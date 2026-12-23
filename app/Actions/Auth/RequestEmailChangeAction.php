@@ -7,6 +7,7 @@ namespace App\Actions\Auth;
 use App\Models\User;
 use App\Notifications\Auth\ConfirmEmailChangeNotification;
 use App\Notifications\Auth\EmailChangeNoticeNotification;
+use App\Support\User\AccountAudit;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
@@ -23,6 +24,7 @@ final class RequestEmailChangeAction
     {
         DB::transaction(function () use ($user, $newEmail): void {
             $user->update(['pending_email' => $newEmail]);
+            AccountAudit::record($user, AccountAudit::EMAIL_CHANGE_REQUESTED);
 
             $taken = User::query()->where('email', $newEmail)->exists();
 

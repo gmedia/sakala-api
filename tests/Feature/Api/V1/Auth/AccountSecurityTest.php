@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\AuditEvent;
 use App\Models\User;
 use App\Notifications\Auth\ConfirmEmailChangeNotification;
 use App\Notifications\Auth\EmailChangeNoticeNotification;
@@ -231,7 +232,8 @@ test('an address taken after the link was sent cannot be applied', function (): 
 
     $this->get($link)->assertRedirect(config('sakala.console_url').'/email-changed?status=error');
 
-    expect($user->fresh()->email)->not->toBe('race@example.test');
+    expect($user->fresh()->email)->not->toBe('race@example.test')
+        ->and(accountAuditActions($user))->toBe([]);
 });
 
 test('changing the email requires the current password', function (): void {
@@ -378,6 +380,85 @@ test('resetting a password ends existing sessions', function (): void {
         ->getJson(route('api.v1.auth.user'))
         ->assertUnauthorized();
 });
+
+// ─── Audit trail ─────────────────────────────────────────────────────────────
+
+test('an email change is audited when asked for and when applied, without an address', function (): void {
+    Notification::fake();
+    $user = User::factory()->create(['email' => 'old@example.test']);
+
+    $this->actingAs($user, 'web')
+        ->postJson(route('api.v1.auth.email.change'), ['email' => 'new@example.test', 'current_password' => 'password'])
+        ->assertAccepted();
+    expect(accountAuditActions($user))->toBe(['account.email_change_requested']);
+
+    $this->get(emailChangeLink($user, 'new@example.test'))->assertRedirect();
+    // A used link changes nothing, so it adds no event.
+    $this->get(emailChangeLink($user, 'new@example.test'))->assertRedirect();
+
+    expect(accountAuditActions($user))->toBe(['account.email_change_requested', 'account.email_changed'])
+        ->and(AuditEvent::query()->get()->toJson())->not->toContain('example.test');
+});
+
+test('a request for an address of another account is audited like any other', function (): void {
+    Notification::fake();
+    $other = User::factory()->create(['email' => 'taken@example.test']);
+    $user = User::factory()->create();
+
+    $this->actingAs($user, 'web')
+        ->postJson(route('api.v1.auth.email.change'), ['email' => 'taken@example.test', 'current_password' => 'password'])
+        ->assertAccepted();
+
+    expect(accountAuditActions($user))->toBe(['account.email_change_requested'])
+        ->and(accountAuditActions($other))->toBe([])
+        ->and(AuditEvent::query()->sole()->metadata)->toBe([]);
+});
+
+test('a password change, a first password, and a reset are audited without the password', function (): void {
+    $password = ['password' => 'new-secure-password', 'password_confirmation' => 'new-secure-password'];
+    $user = User::factory()->create();
+    $oauth = User::factory()->create(['password' => null]);
+    $reset = User::factory()->create();
+
+    $this->actingAs($user, 'web')->putJson(route('api.v1.auth.password.update'), ['current_password' => 'password', ...$password])->assertOk();
+    $this->actingAs($oauth, 'web')->putJson(route('api.v1.auth.password.update'), $password)->assertOk();
+    $this->postJson(route('api.v1.auth.password.reset'), [
+        'email' => $reset->email, 'token' => Password::broker()->createToken($reset), ...$password,
+    ])->assertNoContent();
+
+    $metadata = static fn (User $of): array => AuditEvent::query()->where('subject_id', (string) $of->id)->sole()->metadata;
+
+    expect(accountAuditActions($user))->toBe(['account.password_changed'])
+        ->and($metadata($user))->toBe(['first_password' => false])
+        ->and(accountAuditActions($oauth))->toBe(['account.password_changed'])
+        ->and($metadata($oauth))->toBe(['first_password' => true])
+        ->and(accountAuditActions($reset))->toBe(['account.password_reset'])
+        ->and($metadata($reset))->toBe([])
+        ->and(AuditEvent::query()->whereNotNull('ip_address')->orWhereNotNull('user_agent')->exists())->toBeFalse();
+});
+
+test('a refused password or email change is not audited', function (): void {
+    $user = User::factory()->create();
+
+    $this->actingAs($user, 'web')->putJson(route('api.v1.auth.password.update'), [
+        'current_password' => 'wrong', 'password' => 'new-secure-password', 'password_confirmation' => 'new-secure-password',
+    ])->assertUnprocessable();
+    $this->postJson(route('api.v1.auth.email.change'), ['email' => 'new@example.test', 'current_password' => 'wrong'])->assertUnprocessable();
+    $this->postJson(route('api.v1.auth.password.reset'), [
+        'email' => $user->email, 'token' => 'wrong', 'password' => 'new-secure-password', 'password_confirmation' => 'new-secure-password',
+    ])->assertUnprocessable();
+
+    expect(AuditEvent::query()->count())->toBe(0);
+});
+
+/** @return list<string> Actions of events by and about the account, oldest first. */
+function accountAuditActions(User $user): array
+{
+    return AuditEvent::query()
+        ->where('actor_type', User::class)->where('actor_id', (string) $user->id)
+        ->where('subject_type', User::class)->where('subject_id', (string) $user->id)
+        ->orderBy('id')->pluck('action')->all();
+}
 
 test('the current user exposes when the account was created', function (): void {
     $user = User::factory()->create();
