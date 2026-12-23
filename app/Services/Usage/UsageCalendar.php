@@ -13,6 +13,8 @@ use Carbon\CarbonImmutable;
 /** Which days metering has dealt with, and which it should have. */
 final class UsageCalendar
 {
+    public function __construct(private readonly UsagePolicy $policy) {}
+
     /** The first day of the journal, or before there is one the day collecting began; null when it never did. */
     public function firstDay(): ?UsageDay
     {
@@ -45,15 +47,36 @@ final class UsageCalendar
         return UsageDay::containing($now->subHours(UsagePolicy::EXPECTED_BY_HOUR))->addDays(-1)->date;
     }
 
-    /** Whether the expected day was not dealt with although collecting began by then. */
+    /**
+     * Whether a day up to the expected one has collected data that was not
+     * metered. A day without any, such as one while metering was off, waits
+     * for nothing.
+     */
     public function isBehind(CarbonImmutable $now): bool
     {
         $first = $this->firstDay();
-        $expected = $this->expectedDay($now);
 
-        return $first !== null
-            && $first->date <= $expected
-            && ! $this->isDone(MeteredDay::query()->find($expected));
+        if ($first === null) {
+            return false;
+        }
+
+        $expected = $this->expectedDay($now);
+        $oldestKept = $this->policy->oldestKeptDay($now);
+        $journal = MeteredDay::query()->get()->keyBy('day');
+
+        for ($day = $first->date < $oldestKept->date ? $oldestKept : $first; $day->date <= $expected; $day = $day->addDays(1)) {
+            if (! $this->isDone($journal->get($day->date)) && $this->wasCollected($day)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Whether a node reported on this day while metering was on. */
+    public function wasCollected(UsageDay $day): bool
+    {
+        return AgentNodeCapacityHour::query()->where('hour', '>=', $day->start)->where('hour', '<', $day->end)->exists();
     }
 
     /** `usage:meter --day` may have counted a day that was still running. */

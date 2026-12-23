@@ -55,10 +55,4 @@ final readonly class UsageDay
     {
         return self::containing($this->start->addDays($days));
     }
-
-    /** Whole seconds of `[$from, $to)` that fall in this day. */
-    public function secondsWithin(CarbonInterface $from, CarbonInterface $to): int
-    {
-        return max(0, min($to->getTimestamp(), $this->end->getTimestamp()) - max($from->getTimestamp(), $this->start->getTimestamp()));
-    }
 }

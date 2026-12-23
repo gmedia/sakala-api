@@ -446,6 +446,83 @@ test('build time is compared with the times the node gave its events', function 
     'four seconds apart' => ['10:01:36', UsageReconciliationStatus::Over],
 ]);
 
+test('a build that a release without the column ended lasts until its deployment did', function (): void {
+    [$project] = usageProject($this->node);
+    usageCapacityDay($this->node);
+    usageCapacityDay($this->node, '2026-12-23');
+    Deployment::factory()->for($project)->create([
+        'agent_node_id' => $this->node->id, 'sequence' => 2, 'status' => DeploymentStatus::Succeeded,
+        'build_started_at' => '2026-12-22 10:00:00', 'finished_at' => '2026-12-22 10:02:00',
+    ]);
+    $this->travel(1)->days();
+
+    meterUsage();
+
+    expect(usageDayOf($project)->build_seconds)->toBe(120)
+        ->and(usageDayOf($project, '2026-12-23')->build_seconds)->toBe(0);
+});
+
+test('a build still running counts up to the end of the day', function (): void {
+    [$project] = usageProject($this->node);
+    usageCapacityDay($this->node);
+    Deployment::factory()->for($project)->create([
+        'agent_node_id' => $this->node->id, 'sequence' => 2, 'status' => DeploymentStatus::Building,
+        'build_started_at' => '2026-12-22 16:59:00', 'finished_at' => null,
+    ]);
+
+    meterUsage();
+
+    expect(usageDayOf($project)->build_seconds)->toBe(60);
+});
+
+test('only hours in which metering was on are counted', function (): void {
+    [$project, $deployment] = usageProject($this->node);
+    // On since 22.00 WIB (15.00 UTC), hours 22 and 23 of the day.
+    usageCapacityDay($this->node, silentHours: range(0, 21));
+    foreach (range(0, 23) as $hour) {
+        metricHourRow($deployment, UsageDay::fromDate(USAGE_DAY)->start->addHours($hour), ['active_minutes' => $hour === 3 ? null : 60]);
+    }
+    usageJob($project, $this->node, '2026-12-22 10:00:00', '2026-12-22 10:05:00');
+    usageJob($project, $this->node, '2026-12-22 14:59:00', '2026-12-22 15:01:00');
+    Deployment::factory()->for($project)->create([
+        'agent_node_id' => $this->node->id, 'sequence' => 2, 'status' => DeploymentStatus::Failed,
+        'build_started_at' => '2026-12-22 14:58:00', 'build_finished_at' => '2026-12-22 15:00:30',
+    ]);
+
+    meterUsage();
+
+    expect(usageDayOf($project))
+        ->web_container_minutes->toBe(120)
+        ->job_seconds->toBe(60)
+        ->build_seconds->toBe(30)
+        ->coverage_ratio->toBe(0.0833);
+});
+
+test('a project deleted before the day leaves its node out of the comparison', function (): void {
+    [$project] = usageProject($this->node);
+    Project::withTrashed()->whereKey($project->id)->update(['deleted_at' => '2026-12-15 10:00:00']);
+    usageCapacityDay(idleSleepNode(['token_hash' => 'other']), active: 0);
+
+    meterUsage();
+
+    expect(UsageReconciliation::query()->where('agent_node_id', $this->node->id)->exists())->toBeFalse()
+        ->and(ProjectUsageDay::query()->count())->toBe(0);
+});
+
+test('erasing the secrets of a deleted project does not lengthen a cancelled job', function (): void {
+    [$project] = usageProject($this->node);
+    usageCapacityDay($this->node);
+    $cancelled = usageJob($project, $this->node, '2026-12-22 10:00:00', null, ['status' => AgentCommandStatus::Cancelled, 'updated_at' => '2026-12-22 10:00:30', 'lease_expires_at' => '2026-12-22 10:15:00']);
+
+    app(PurgeDeletedProjectsAction::class)->eraseSecrets($project);
+    expect($cancelled->refresh())->payload->toBeNull()->updated_at->toDateTimeString()->toBe('2026-12-22 10:00:30');
+    // Whatever else touches the row, the lease bounds it.
+    DB::table('agent_commands')->where('id', $cancelled->id)->update(['updated_at' => '2026-12-22 16:00:00']);
+
+    meterUsage();
+    expect(usageDayOf($project)->job_seconds)->toBe(900);
+});
+
 test('a build whose events are gone is not judged', function (): void {
     [$project] = usageProject($this->node);
     usageCapacityDay($this->node);

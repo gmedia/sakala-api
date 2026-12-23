@@ -296,7 +296,7 @@ Ukuran dihitung sekitar 130 byte per baris di heap ditambah sekitar 130 byte unt
 
 ## Metering Pemakaian
 
-Tabel, aturan hari, cakupan, dan rekonsiliasinya ada di [Metering Pemakaian](USAGE_METERING.md). Migrasi `2026_12_23_000001` hanya membuat tabel baru. `2026_12_23_000002` menambah `deployments.build_started_at` dan `build_finished_at` (nullable, tanpa default, `lock_timeout` 5 detik) dan index parsial `agent_commands_run_job_claimed_at_index` (`claimed_at` untuk `type = 'RunJob'`, dibangun `CONCURRENTLY`), yang dibaca metering untuk waktu job satu hari. Container rilis sebelumnya tetap jalan di skema ini; build yang ditanganinya tidak punya waktu build. Jalankan migrasi sebelum container rilis baru menerima laporan agent, karena perubahan status deployment menulis kedua kolom itu.
+Tabel, aturan hari, cakupan, dan rekonsiliasinya ada di [Metering Pemakaian](USAGE_METERING.md). Migrasi `2026_12_23_000001` hanya membuat tabel baru. `2026_12_23_000002` menambah `deployments.build_started_at` dan `build_finished_at` (nullable, tanpa default, `lock_timeout` 5 detik) dan index parsial `agent_commands_run_job_claimed_at_index` (`claimed_at` untuk `type = 'RunJob'`, dibangun `CONCURRENTLY`), yang dibaca metering untuk waktu job satu hari. Container rilis sebelumnya tetap jalan di skema ini; build yang ditanganinya tidak punya waktu build, dan build yang dimulai rilis ini tetapi diselesaikan rilis sebelumnya dihitung sampai `finished_at` deployment-nya. Jalankan migrasi sebelum container rilis baru menerima laporan agent, karena perubahan status deployment menulis kedua kolom itu.
 
 ## Admin Console
 

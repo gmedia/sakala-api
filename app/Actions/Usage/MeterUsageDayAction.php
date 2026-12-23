@@ -10,7 +10,6 @@ use App\Data\Usage\ProjectUsageData;
 use App\Enums\UsageDayStatus;
 use App\Enums\UsageReconciliationStatus;
 use App\Enums\UsageStorageKind;
-use App\Models\AgentNodeCapacityHour;
 use App\Models\AuditEvent;
 use App\Models\MeteredDay;
 use App\Models\Project;
@@ -19,6 +18,7 @@ use App\Models\UsageReconciliation;
 use App\Models\WorkspaceStorageSample;
 use App\Models\WorkspaceUsageDay;
 use App\Services\Usage\DayUsageCollector;
+use App\Services\Usage\UsageCalendar;
 use App\Services\Usage\UsagePolicy;
 use App\Services\Usage\UsageReconciler;
 use App\Support\Database\TransactionRetry;
@@ -48,6 +48,7 @@ final class MeterUsageDayAction
     public function __construct(
         private readonly DayUsageCollector $collector,
         private readonly UsageReconciler $reconciler,
+        private readonly UsageCalendar $calendar,
     ) {}
 
     /** With `$force` a day that was already metered today, and is still open, is metered again. */
@@ -79,7 +80,8 @@ final class MeterUsageDayAction
 
             $storageHours = $this->storageHours($day);
 
-            if ($isNew && $storageHours === 0 && $day->end->lessThanOrEqualTo($now) && ! $this->wasCollected($day)) {
+            // Metering was off all day: nothing was asked for, so nothing is counted afterwards.
+            if ($isNew && $storageHours === 0 && $day->end->lessThanOrEqualTo($now) && ! $this->calendar->wasCollected($day)) {
                 return $this->finish($journal, UsageDayStatus::Missed, $now);
             }
 
@@ -112,12 +114,6 @@ final class MeterUsageDayAction
         return $day->start->greaterThan($now
             ->subDays((int) config('sakala.metrics.hourly_retention_days'))
             ->addHours(self::PRUNE_MARGIN_HOURS));
-    }
-
-    /** False for a day on which metering was off: nothing was asked for, so nothing may be counted afterwards. */
-    private function wasCollected(UsageDay $day): bool
-    {
-        return AgentNodeCapacityHour::query()->where('hour', '>=', $day->start)->where('hour', '<', $day->end)->exists();
     }
 
     private function storageHours(UsageDay $day): int

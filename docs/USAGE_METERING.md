@@ -50,7 +50,7 @@ Satu hari dimulai pukul 00.00 WIB. WIB tidak punya daylight saving dan berselisi
 - **Data terlambat.** Sampel diterima sampai 10 menit setelah diambil. Yang masuk setelah hitungan pertama ikut di malam berikutnya, selama harinya belum ditutup.
 - **Hitung ulang** mengganti baris dari sumbernya. Project yang sudah di-purge tidak punya sumber lagi, jadi barisnya dibiarkan.
 - **Satu hari ditulis utuh atau tidak sama sekali**, dalam satu transaksi yang mengunci baris `usage_days`. Dua run yang bersamaan menunggu satu sama lain, dan yang kedua tidak mengubah apa-apa.
-- **Hari pertama** adalah hari ketika data pertama terkumpul. Metrik dari sebelum metering menyala tidak dihitung. Hari pertama hampir selalu tidak penuh, dan cakupannya menunjukkan itu.
+- **Hari pertama** adalah hari ketika data pertama terkumpul. Yang dihitung hanya jam ketika metering mengumpulkan data node, jadi waktu sebelum metering menyala atau selama dimatikan tidak ikut, dengan ketelitian satu jam: metering yang dinyalakan pukul 14.20 menghitung mulai pukul 14.00. Hari pertama hampir selalu tidak penuh, dan cakupannya menunjukkan itu.
 
 `php artisan usage:meter --day=2026-12-23` menghitung ulang satu hari yang masih terbuka, termasuk hari ini, lalu mencetak rekonsiliasinya. Hari yang masih berjalan dihitung lagi secara penuh malamnya.
 
@@ -63,6 +63,7 @@ Setiap hari milik workspace yang memiliki project di akhir hari itu. Project yan
 | Project dihapus | Pemakaian sampai saat itu tetap dihitung. Hari yang sudah lewat tidak berubah. |
 | Project di-purge | Hari-harinya tetap ada dengan `project_id` saja, tanpa nama. |
 | Baris metrik dihapus karena retensi | Hari yang sudah dihitung tidak berubah. |
+| Project yang sudah dihapus sebelum hari itu | Tidak punya baris, dan node-nya tidak ditunggu. |
 | Workspace dihapus, termasuk karena akunnya dihapus atau kelasnya berakhir | `project_usage_days`, `workspace_usage_days`, dan `workspace_storage_samples` miliknya ikut terhapus saat itu juga, dan tidak dibuat lagi oleh hitung ulang. |
 | Lewat 13 bulan (`SAKALA_USAGE_RETENTION_MONTHS`) | `usage:prune` menghapus semua tabel metering, juga saat metering mati. |
 
@@ -102,6 +103,8 @@ Hari dengan cakupan di bawah 0,95 dianggap tidak lengkap dan tidak boleh ditagih
 ## Privasi
 
 Yang baru disimpan: pemakaian per project dan workspace per hari (waktu container, job, dan build, memory, CPU, storage) dan ukuran storage per workspace per jam, selama 13 bulan. Workspace pribadi milik satu orang, jadi pemakaiannya adalah data pribadi orang itu. Tidak ada nama, email, alamat IP, isi, atau jumlah pengunjung.
+
+Ekspor data akun belum memuat pemakaian ini. Tambahkan bersama endpoint pemakaian, sebelum flag dinyalakan di production.
 
 Pemberitahuan privasi harus menyebutkan data ini, masa simpannya, tujuannya, bahwa anggota workspace dan admin bisa melihatnya nanti, dan bahwa pemakaian project yang dihapus tetap disimpan sebagai ID tanpa nama selama workspace-nya masih ada.
 

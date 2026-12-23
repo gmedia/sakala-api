@@ -118,7 +118,7 @@ Informasi untuk pemeriksaan sertifikat di host, tidak pernah `problem`. `hostnam
 
 ### `usage_metering`
 
-Apakah [metering pemakaian](USAGE_METERING.md) mengikuti hari. `skipped` selama `SAKALA_USAGE_METERING_ENABLED` mati. `problem` bila `expected_day` belum dihitung padahal pengumpulan data sudah berjalan saat itu. Baris metrik per jam hanya disimpan 30 hari, jadi metering yang berhenti lebih lama dari itu kehilangan data untuk selamanya. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`: pembaca yang tidak mengenalnya mengabaikannya.
+Apakah [metering pemakaian](USAGE_METERING.md) mengikuti hari. `skipped` selama `SAKALA_USAGE_METERING_ENABLED` mati. `problem` bila ada hari sampai `expected_day` yang datanya terkumpul tetapi belum dihitung. Baris metrik per jam hanya disimpan 30 hari, jadi metering yang berhenti lebih lama dari itu kehilangan data untuk selamanya. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`: pembaca yang tidak mengenalnya mengabaikannya. `platform-alerts.sh` saat ini termasuk di situ: ia hanya memberi tahu kalau pemeriksaannya `error`, dan belum mengirim alert untuk `problem` di sini.
 
 | Field | Tipe | Arti |
 | --- | --- | --- |
