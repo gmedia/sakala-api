@@ -4,29 +4,19 @@ declare(strict_types=1);
 
 namespace App\Events\Deployment;
 
+use App\Events\QueuedBroadcast;
 use App\Models\Deployment;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
-use Illuminate\Contracts\Broadcasting\ShouldRescue;
-use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
-use Illuminate\Foundation\Events\Dispatchable;
 
-/**
- * Broadcast once the transaction that wrote it commits. What it announces is
- * already stored and readable through the API, so a queue that cannot take
- * the broadcast is reported and never fails the deployment write or the
- * agent's report, nor stops the commit's other callbacks (notifications,
- * Learn checks) from running.
- */
-final class DeploymentUpdated implements ShouldBroadcast, ShouldDispatchAfterCommit, ShouldRescue
+final class DeploymentUpdated extends QueuedBroadcast
 {
-    use Dispatchable;
-
     /** @param array<string, mixed> $payload */
     public function __construct(
         private readonly array $payload,
         private readonly string $deploymentId,
-    ) {}
+    ) {
+        parent::__construct();
+    }
 
     /** @return array<string, mixed> */
     public static function payloadFor(Deployment $deployment, int $sequence): array

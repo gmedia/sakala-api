@@ -27,6 +27,8 @@ All notable changes to Sakala API will be documented in this file. The format fo
 ### Changed
 
 - The worker check of every heartbeat finds the deployment's `DeployProject` command through its own partial index (migration `2026_12_23_000003`, built `CONCURRENTLY`) instead of reading every command of the deployment.
+- **A Reverb restart no longer looks like queue trouble.** A queued broadcast that Reverb cannot take is tried again after 5, 10, 20, and 30 seconds, and dropped once it is a minute old, without a failed job: every control plane deploy left a few, and `platform:health` then reported `queue` for an hour. A live log line older than two minutes is not sent at all. A broadcast that a running Reverb refuses still becomes a failed job. The API gives up on Reverb after 2 seconds to connect and 5 in total, instead of 10 and 30.
+- `platform:health` reports `realtime`: whether Reverb answers. `schema_version` stays 1.
 
 ### Fixed
 

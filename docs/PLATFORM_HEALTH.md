@@ -1,6 +1,6 @@
 # Kesehatan Platform
 
-`php artisan platform:health` memeriksa bagian platform yang hanya diketahui API: node runtime, Sakala Edge, queue, scheduler, dan metering pemakaian. Perintah ini tidak mengubah state platform dan tidak mengirim notifikasi. Script timer di host (`platform-alerts.sh` di `sakala-deployment`) yang menjalankannya lalu memutuskan kapan mengirim alert; unit systemd, backup, disk, dan sertifikat diperiksa script itu sendiri.
+`php artisan platform:health` memeriksa bagian platform yang hanya diketahui API: node runtime, Sakala Edge, queue, scheduler, metering pemakaian, dan server realtime (Reverb). Perintah ini tidak mengubah state platform dan tidak mengirim notifikasi. Script timer di host (`platform-alerts.sh` di `sakala-deployment`) yang menjalankannya lalu memutuskan kapan mengirim alert; unit systemd, backup, disk, dan sertifikat diperiksa script itu sendiri.
 
 ```bash
 docker compose exec -T api timeout 30 php artisan platform:health --json
@@ -53,7 +53,8 @@ Dengan `--json`, stdout berisi tepat satu baris JSON. Ini kontrak stabil, dikunc
     "queue": { "status": "ok", "oldest_waiting_seconds": 2, "max_waiting_seconds": 600, "failed_last_hour": 0 },
     "scheduler": { "status": "ok", "last_heartbeat_at": "2026-12-22T09:59:30Z", "age_seconds": 30, "stale_after_seconds": 300 },
     "custom_domains": { "status": "ok", "hostnames": ["www.contoh.ac.id"] },
-    "usage_metering": { "status": "ok", "usage_last_metered_day": "2026-12-21", "expected_day": "2026-12-21" }
+    "usage_metering": { "status": "ok", "usage_last_metered_day": "2026-12-21", "expected_day": "2026-12-21" },
+    "realtime": { "status": "ok", "reachable": true }
   }
 }
 ```
@@ -96,6 +97,8 @@ Instance Edge yang tokennya tidak dicabut dan pernah terlihat, dinilai dengan at
 
 `problem` bila job tertua yang siap dikerjakan sudah menunggu lebih dari `max_waiting_seconds`, atau ada job yang gagal dalam satu jam terakhir. Job yang sedang dikerjakan atau sengaja ditunda tidak dihitung. Alert dari job gagal reda sendiri satu jam setelah kegagalan terakhir; detailnya ada di `php artisan queue:failed`.
 
+Broadcast yang tidak terkirim karena Reverb mati tidak pernah menjadi job gagal, jadi restart Reverb di setiap deploy tidak membuat pemeriksaan ini `problem`; Reverb punya pemeriksaan sendiri, [`realtime`](#realtime). Broadcast yang ditolak Reverb yang hidup (credential salah, payload terlalu besar) tetap menjadi job gagal dan dihitung di sini. Aturan lengkapnya ada di [Realtime dan Broadcasting](CONFIGURATION.md#realtime-dan-broadcasting).
+
 | Field | Tipe | Arti |
 | --- | --- | --- |
 | `oldest_waiting_seconds` | integer \| `null` | Lama menunggu job tertua; `null` bila tidak ada yang menunggu, atau driver queue bukan `database` (`status` lalu `skipped`, kecuali ada job gagal). |
@@ -118,12 +121,20 @@ Informasi untuk pemeriksaan sertifikat di host, tidak pernah `problem`. `hostnam
 
 ### `usage_metering`
 
-Apakah [metering pemakaian](USAGE_METERING.md) mengikuti hari. `skipped` selama `SAKALA_USAGE_METERING_ENABLED` mati. `problem` bila ada hari sampai `expected_day` yang datanya terkumpul tetapi belum dihitung. Baris metrik per jam hanya disimpan 30 hari, jadi metering yang berhenti lebih lama dari itu kehilangan data untuk selamanya. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`: pembaca yang tidak mengenalnya mengabaikannya. `platform-alerts.sh` saat ini termasuk di situ: ia hanya memberi tahu kalau pemeriksaannya `error`, dan belum mengirim alert untuk `problem` di sini.
+Apakah [metering pemakaian](USAGE_METERING.md) mengikuti hari. `skipped` selama `SAKALA_USAGE_METERING_ENABLED` mati. `problem` bila ada hari sampai `expected_day` yang datanya terkumpul tetapi belum dihitung. Baris metrik per jam hanya disimpan 30 hari, jadi metering yang berhenti lebih lama dari itu kehilangan data untuk selamanya. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`: pembaca yang tidak mengenalnya mengabaikannya. `platform-alerts.sh` mengirim alert untuk `problem` di sini mulai gmedia/sakala-deployment#85; versi sebelumnya hanya untuk `error`.
 
 | Field | Tipe | Arti |
 | --- | --- | --- |
 | `usage_last_metered_day` | string \| `null` | Hari WIB terakhir (`YYYY-MM-DD`) yang dihitung setelah harinya selesai; `null` bila belum ada. |
 | `expected_day` | string \| `null` | Hari yang seharusnya sudah dihitung sekarang: kemarin, atau sebelum jam 03.00 WIB dua hari lalu. `null` bila metering mati. |
+
+### `realtime`
+
+Apakah Reverb menjawab `GET /up` di `REVERB_HOST`, ditanya langsung saat pemeriksaan (paling lama 3 detik). `problem` bila tidak menjawab: Console masih jalan karena membaca ulang lewat API setiap beberapa detik, tetapi tanpa pembaruan langsung. `skipped` bila `BROADCAST_CONNECTION` bukan `reverb`. Restart Reverb saat deploy hanya beberapa detik, jadi aturan dua hasil berturut-turut di atas cukup untuk menyaringnya. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`. Karena broadcast yang dibuang tidak lagi terlihat sebagai job gagal, alert untuk Reverb yang lama mati baru ada setelah `platform-alerts.sh` di host mengenal pemeriksaan ini (gmedia/sakala-deployment#85).
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `reachable` | boolean \| `null` | Apakah Reverb menjawab; `null` bila tidak dipakai. |
 
 ## Yang tidak ada di output
 

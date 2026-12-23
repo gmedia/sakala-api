@@ -14,6 +14,7 @@ use App\Enums\EdgeHealthReason;
 use App\Enums\PlatformCheckStatus;
 use App\Models\AgentNode;
 use App\Models\EdgeToken;
+use App\Services\Realtime\ReverbAvailability;
 use App\Services\Usage\UsageCalendar;
 use App\Services\Usage\UsagePolicy;
 use App\Support\System\SchedulerHeartbeat;
@@ -49,6 +50,7 @@ final class GetPlatformHealthAction
         private readonly EvaluateEdgeHealthAction $evaluateEdge,
         private readonly SchedulerHeartbeat $heartbeat,
         private readonly UsageCalendar $usageCalendar,
+        private readonly ReverbAvailability $reverb,
     ) {}
 
     public function handle(): PlatformHealthData
@@ -62,6 +64,7 @@ final class GetPlatformHealthAction
             'scheduler' => $this->attempt(fn (): PlatformCheckData => $this->scheduler($now)),
             'custom_domains' => $this->attempt(fn (): PlatformCheckData => $this->customDomains()),
             'usage_metering' => $this->attempt(fn (): PlatformCheckData => $this->usageMetering($now)),
+            'realtime' => $this->attempt(fn (): PlatformCheckData => $this->realtime()),
         ]);
     }
 
@@ -256,6 +259,21 @@ final class GetPlatformHealthAction
             'usage_last_metered_day' => $this->usageCalendar->lastMeteredDay($now),
             'expected_day' => $enabled ? $this->usageCalendar->expectedDay($now) : null,
         ]);
+    }
+
+    /**
+     * Asked directly: a broadcast that Reverb could not take is dropped, never
+     * a failed job, so the queue check says nothing about Reverb.
+     */
+    private function realtime(): PlatformCheckData
+    {
+        if (! $this->reverb->isUsed()) {
+            return new PlatformCheckData(PlatformCheckStatus::Skipped, ['reachable' => null]);
+        }
+
+        $reachable = $this->reverb->answers();
+
+        return PlatformCheckData::found(! $reachable, ['reachable' => $reachable]);
     }
 
     private function ageInSeconds(CarbonImmutable $moment, CarbonImmutable $now): int
