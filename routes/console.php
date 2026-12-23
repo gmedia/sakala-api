@@ -139,9 +139,11 @@ Schedule::command(RollUpProjectMetricsCommand::class)
 // Usage metering (docs/USAGE_METERING.md). Both do nothing while
 // SAKALA_USAGE_METERING_ENABLED is off. Sizes are only kept as a latest value,
 // so each hour is sampled in that hour; five past, once nodes have reported.
+// The database already lets only one run write an hour or a day, so the mutex
+// expires early: one left behind by a killed run would cost a day of samples.
 Schedule::command(SnapshotStorageUsageCommand::class)
     ->hourlyAt(5)
-    ->withoutOverlapping()
+    ->withoutOverlapping(30)
     ->onOneServer();
 
 // Yesterday at 00.30 WIB, after late samples (10 minutes) and the metric
@@ -149,7 +151,7 @@ Schedule::command(SnapshotStorageUsageCommand::class)
 // that was missed is then caught up within the hour.
 Schedule::command(MeterUsageCommand::class)
     ->hourlyAt(30)
-    ->withoutOverlapping()
+    ->withoutOverlapping(30)
     ->onOneServer();
 
 // Usage past SAKALA_USAGE_RETENTION_MONTHS. Runs whether or not metering is on.
