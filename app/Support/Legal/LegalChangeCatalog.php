@@ -126,7 +126,7 @@ final class LegalChangeCatalog
                     'Sakala akan mencatat jumlah koneksi keluar setiap proyek per menit, tanpa alamat tujuannya, dan menyimpannya 14 hari. Sakala juga akan memeriksa container yang lama memakai hampir seluruh batas CPU-nya. Temuannya masuk ke antrean admin.',
                     'Penangguhan otomatis belum menyala saat versi ini mulai berlaku. Nanti kami bisa menyalakannya untuk pola yang jelas seperti pemindaian. Keputusan seperti itu bisa keliru, jadi kamu diberi tahu dan berhak meminta orang meninjaunya lewat banding.',
                     'Alert di Telegram bisa memuat nomor laporan, kategori, sumber, dan slug proyek, tetapi tidak memuat isi laporan atau identitas pelapor.',
-                    'Laporan tentang proyekmu tidak ikut di salinan datamu, karena bisa mengungkap pelapornya. Laporan, temuan, dan catatan banding tetap ada setelah proyek atau akunmu dihapus, sampai masa simpannya habis.',
+                    'Laporan tentang proyekmu tidak ikut di salinan datamu, karena bisa mengungkap pelapornya. Laporan, temuan, dan catatan banding tetap ada setelah proyek atau akunmu dihapus, sampai masa simpannya habis. Jawaban atas banding yang diterima juga tetap ada di jejak audit.',
                 ],
             ),
         ];

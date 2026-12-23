@@ -66,7 +66,7 @@ final class LegalDocumentChangedNotification extends Notification implements Sho
 
         return $message
             ->line($asksAgain
-                ? 'Mulai tanggal itu, Console meminta persetujuanmu lagi. Selama kamu belum menyetujuinya, kamu tidak bisa membuat proyek atau men-deploy, dan auto-deploy dilewati. Aplikasi yang sudah berjalan tidak dihentikan karena itu.'
+                ? 'Mulai tanggal itu, Console meminta persetujuanmu lagi. Selama kamu belum menyetujuinya, kamu tidak bisa membuat proyek atau men-deploy, dan auto-deploy dilewati. Di Console, halaman selain Pengaturan baru terbuka setelah kamu menyetujuinya. Aplikasi yang sudah berjalan tidak dihentikan karena itu.'
                 : 'Kamu tidak perlu melakukan apa pun, dan perubahan ini tidak meminta persetujuanmu.')
             ->action("Baca {$title}", $url)
             ->lineWithAddress('Kalau ada pertanyaan, kirim email ke :address.', $contact)
