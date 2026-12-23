@@ -89,7 +89,8 @@ class AppServiceProvider extends ServiceProvider
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
         Sanctum::authenticateAccessTokensUsing(static fn (mixed $token, bool $isValid): bool => app(ApiTokenAuthentication::class)($token, $isValid));
 
-        // Guards every route under /api/v1/admin (routes/api/v1/admin.php).
+        // Guards every route under /api/v1/admin (routes/api/v1/admin.php),
+        // after EnsureAdminHasTwoFactor.
         Gate::define('admin', static fn (User $user): bool => $user->isAdmin());
 
         Gate::define(
@@ -163,6 +164,17 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(app(TwoFactorPolicy::class)->enrolmentConfirmationsPerMinute())
                 ->by('two-factor-enrol:'.(string) $identifier);
+        });
+
+        // Enrolling, renewing recovery codes, and turning two-factor
+        // authentication off check no code and no password, only that one was
+        // checked recently. Apart from `account-security`, so a refusal and
+        // its retry leave that budget to `auth/confirm`.
+        RateLimiter::for('two-factor-settings', function (Request $request): Limit {
+            $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
+
+            return Limit::perMinute(app(TwoFactorPolicy::class)->settingsChangesPerMinute())
+                ->by('two-factor-settings:'.(string) $identifier);
         });
 
         RateLimiter::for('account-export', function (Request $request): Limit {

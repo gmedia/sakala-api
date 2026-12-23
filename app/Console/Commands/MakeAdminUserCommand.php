@@ -96,7 +96,7 @@ final class MakeAdminUserCommand extends Command
             $this->components->warn('--generate-password only applies to new accounts; the existing password is unchanged.');
         }
 
-        if ($user->isAdmin()) {
+        if ($user->role === UserRole::Admin) {
             if ($this->json()) {
                 return $this->succeed($user, created: false, changed: false);
             }
@@ -120,6 +120,7 @@ final class MakeAdminUserCommand extends Command
 
         $this->components->info("Promoted {$user->email} (username {$user->username}) to admin.");
         $this->line('  Their password and sign-in methods are unchanged. Admin endpoints accept their session from the next request.');
+        $this->explainRequiredTwoFactor($user->refresh());
         $this->line('  Recorded in the audit log as user.role_changed.');
 
         return self::SUCCESS;
@@ -127,7 +128,7 @@ final class MakeAdminUserCommand extends Command
 
     private function demote(ChangeUserRoleAction $changeUserRole, User $user): int
     {
-        if (! $user->isAdmin()) {
+        if ($user->role !== UserRole::Admin) {
             if ($this->json()) {
                 return $this->succeed($user, created: false, changed: false);
             }
@@ -194,9 +195,17 @@ final class MakeAdminUserCommand extends Command
         }
 
         $this->line('  The email is marked verified. Terms acceptance and onboarding are asked on the first sign-in.');
+        $this->explainRequiredTwoFactor($user);
         $this->line('  Recorded in the audit log as user.admin_created.');
 
         return self::SUCCESS;
+    }
+
+    private function explainRequiredTwoFactor(User $user): void
+    {
+        if ($user->hasAdminRoleWithoutRequiredTwoFactor()) {
+            $this->line('  Admin endpoints refuse them until they turn on two-factor authentication in the account settings.');
+        }
     }
 
     private function askPassword(): ?string

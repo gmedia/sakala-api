@@ -54,6 +54,8 @@ Alasan diambil dari `--reason` (maks. 500 karakter). Bila tidak diberikan dan pe
 
 Dengan Sail, ganti `php artisan` dengan `./vendor/bin/sail artisan`. Di server, jalankan lewat container API, misalnya `docker compose exec api php artisan user:admin ...`.
 
+Selama `SAKALA_TWO_FACTOR_ENABLED` menyala, admin yang belum mendaftar verifikasi dua langkah belum bisa memakai route admin; perintah ini mengatakannya setelah mengangkat atau membuat akun. Admin satu-satunya yang kehilangan perangkatnya dipulihkan dengan `php artisan user:reset-two-factor <email> --reason="..."` ([Menyalakan di production](AUTHENTICATION.md#menyalakan-di-production)).
+
 ### Output JSON
 
 Untuk skrip (installer self-host, otomasi), tambahkan `--json`. Perintah lalu mencetak **tepat satu baris JSON** ke stdout, diakhiri satu newline, tanpa teks lain di stdout. Dengan `--json` perintah tidak pernah bertanya: alasan diambil dari `--reason` (atau kosong, seperti run non-interaktif), dan akun baru wajib memakai `--generate-password`. Ini kontrak stabil: field dan kode error boleh bertambah, tetapi yang sudah ada tidak diganti nama, dihapus, atau diubah tipenya.

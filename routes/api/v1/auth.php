@@ -73,19 +73,24 @@ Route::prefix('auth')->group(function (): void {
 
         Route::middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::TWO_FACTOR)->group(function (): void {
             Route::post('two-factor', [TwoFactorController::class, 'store'])
-                ->middleware('throttle:account-security')
+                ->middleware('throttle:two-factor-settings')
                 ->name('api.v1.auth.two-factor.store');
             Route::post('two-factor/confirm', [TwoFactorController::class, 'confirm'])
                 ->middleware('throttle:two-factor-enrol')
                 ->name('api.v1.auth.two-factor.confirm');
         });
 
-        Route::middleware([EnsureTwoFactorManageable::class, 'throttle:account-security'])->group(function (): void {
+        Route::middleware(EnsureTwoFactorManageable::class)->group(function (): void {
+            // The only one of these that checks a password or a code, so the
+            // only one that shares the budget of the other password checks.
             Route::post('confirm', ConfirmIdentityController::class)
+                ->middleware('throttle:account-security')
                 ->name('api.v1.auth.confirm');
             Route::post('two-factor/recovery-codes', [TwoFactorController::class, 'regenerateRecoveryCodes'])
+                ->middleware('throttle:two-factor-settings')
                 ->name('api.v1.auth.two-factor.recovery-codes');
             Route::delete('two-factor', [TwoFactorController::class, 'destroy'])
+                ->middleware('throttle:two-factor-settings')
                 ->name('api.v1.auth.two-factor.destroy');
         });
 

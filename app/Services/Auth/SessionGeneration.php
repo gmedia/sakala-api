@@ -49,12 +49,22 @@ final class SessionGeneration
     {
         $locked = User::query()->lock(RowLock::NO_KEY_UPDATE)->findOrFail($authenticated->id);
 
+        self::ensureUnchanged($authenticated, $locked);
+
+        return $locked;
+    }
+
+    /**
+     * The check of lockAccount() for a caller that already holds the lock.
+     *
+     * @throws AuthenticationException
+     */
+    public static function ensureUnchanged(User $authenticated, User $locked): void
+    {
         if ($locked->session_generation !== $authenticated->session_generation
             || $locked->getAuthPassword() !== $authenticated->getAuthPassword()) {
             throw new AuthenticationException(guards: ['web']);
         }
-
-        return $locked;
     }
 
     /** Call it in a transaction, on the row that transaction locked. */

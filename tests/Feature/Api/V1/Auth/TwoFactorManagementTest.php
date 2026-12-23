@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Enums\OAuthProvider;
 use App\Models\AuditEvent;
+use App\Models\OAuthAccount;
 use App\Models\PersonalAccessToken;
 use App\Models\User;
 use App\Models\UserRecoveryCode;
@@ -59,6 +61,7 @@ test('enrolling turns two-factor authentication on with the first code', functio
     $browser = signedInBrowser($user);
     $browser->json('GET', TWO_FACTOR)->assertOk()->assertExactJson(['data' => [
         'available' => true,
+        'required' => false,
         'enabled' => false,
         'confirmed_at' => null,
         'recovery_codes_generated_at' => null,
@@ -255,6 +258,7 @@ test('changing two-factor settings needs a recent confirmation', function (): vo
         'message' => 'Demi keamanan, konfirmasi dulu bahwa ini kamu, lalu ulangi langkah ini.',
         'code' => 'REAUTHENTICATION_REQUIRED',
         'methods' => ['password'],
+        'providers' => [],
     ]);
     $browser->json('POST', '/api/v1/auth/confirm', ['password' => 'salah'])->assertUnprocessable()->assertJsonValidationErrors('password');
     $browser->json('POST', TWO_FACTOR)->assertForbidden();
@@ -303,13 +307,50 @@ test('wrong codes when confirming count toward the hourly budget of logins', fun
     $browser->json('POST', '/api/v1/auth/confirm', ['code' => totpCode($secret, 1)])->assertTooManyRequests();
 });
 
+test('refusals and retries leave the budget for confirming alone, and wrong passwords still share it', function (): void {
+    config(['sakala.rate_limits.account_security' => 3]);
+    $user = User::factory()->create();
+    $browser = signedInBrowser($user);
+    $this->travel(16)->minutes();
+
+    foreach (range(1, 5) as $attempt) {
+        $browser->json('POST', TWO_FACTOR)->assertForbidden();
+    }
+
+    // Guesses at a password count together, whichever endpoint checks them.
+    $browser->json('POST', '/api/v1/auth/confirm', ['password' => 'salah'])->assertUnprocessable();
+    $browser->json('PUT', '/api/v1/auth/password', ['current_password' => 'salah', 'password' => 'KataSandiBaru123', 'password_confirmation' => 'KataSandiBaru123'])->assertUnprocessable();
+    $browser->json('POST', '/api/v1/auth/confirm', ['password' => 'password'])->assertOk();
+    $browser->json('POST', '/api/v1/auth/confirm', ['password' => 'password'])->assertTooManyRequests();
+    $browser->json('POST', TWO_FACTOR)->assertOk();
+});
+
+test('changes to two-factor settings have a limit of their own', function (): void {
+    config(['sakala.rate_limits.two_factor_settings' => 2]);
+    $browser = signedInBrowser(User::factory()->create());
+
+    $browser->json('POST', TWO_FACTOR)->assertOk();
+    $browser->json('POST', TWO_FACTOR)->assertOk();
+    $browser->json('POST', TWO_FACTOR)->assertTooManyRequests();
+    $browser->json('POST', '/api/v1/auth/confirm', ['password' => 'password'])->assertOk();
+});
+
 test('a provider account without a second factor confirms by signing in again', function (): void {
     $user = User::factory()->create(['password' => null]);
+    foreach ([OAuthProvider::Google, OAuthProvider::Github] as $provider) {
+        OAuthAccount::factory()->for($user)->create(['provider' => $provider]);
+    }
+    $other = OAuthAccount::factory()->create();
+    expect($other->user_id)->not->toBe($user->id);
     $this->actingAs($user, 'web')->withSession([RecentAuthentication::SESSION_KEY => now()->subMinutes(16)->getTimestamp()]);
 
     $this->withHeader('Origin', 'http://app.sakala.localhost:5173');
     config(['sanctum.stateful' => ['app.sakala.localhost:5173']]);
-    $this->postJson(TWO_FACTOR)->assertForbidden()->assertJsonPath('methods', ['login']);
+    $this->postJson(TWO_FACTOR)->assertForbidden()
+        ->assertJsonPath('methods', ['login'])
+        ->assertJsonPath('providers', ['github', 'google']);
+    OAuthAccount::query()->whereBelongsTo($user)->where('provider', OAuthProvider::Github)->delete();
+    $this->postJson(TWO_FACTOR)->assertForbidden()->assertJsonPath('providers', ['google']);
     $this->postJson('/api/v1/auth/confirm', ['password' => 'apa saja'])->assertForbidden()->assertJsonPath('methods', ['login']);
 });
 
