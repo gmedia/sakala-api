@@ -10,6 +10,7 @@ use App\Enums\NotificationCategory;
 use App\Enums\OnboardingProfile;
 use App\Enums\OnboardingSource;
 use App\Enums\UserRole;
+use App\Enums\WorkspaceRole;
 use App\Notifications\Auth\ResetPasswordNotification;
 use App\Notifications\Auth\VerifyEmailNotification;
 use App\Services\Auth\TwoFactorPolicy;
@@ -130,10 +131,10 @@ class User extends Authenticatable implements MustVerifyEmail
             && ! $this->hasAdminRoleWithoutRequiredTwoFactor();
     }
 
-    /** An admin who has to enrol in two-factor authentication before the role does anything (TwoFactorPolicy::requiredFor()). */
+    /** An admin who has to enrol in two-factor authentication before the role does anything (TwoFactorPolicy::requiredByAdminRole()). */
     public function hasAdminRoleWithoutRequiredTwoFactor(): bool
     {
-        return $this->role === UserRole::Admin && TwoFactorPolicy::requiredFor($this) && ! $this->hasTwoFactorEnabled();
+        return TwoFactorPolicy::requiredByAdminRole($this) && ! $this->hasTwoFactorEnabled();
     }
 
     /**
@@ -261,6 +262,19 @@ class User extends Authenticatable implements MustVerifyEmail
             ->as('membership')
             ->withPivot(['id', 'role'])
             ->withTimestamps();
+    }
+
+    /**
+     * Teams this account owns that require two-factor authentication. Reads
+     * the setting only; SAKALA_TWO_FACTOR_ENABLED decides whether it counts.
+     *
+     * @return BelongsToMany<Workspace, $this, WorkspaceMember, 'membership'>
+     */
+    public function ownedTeamsRequiringTwoFactor(): BelongsToMany
+    {
+        return $this->workspaces()
+            ->wherePivot('role', WorkspaceRole::Owner->value)
+            ->whereNotNull('workspaces.two_factor_required_at');
     }
 
     /** @return HasMany<WorkspaceMember, $this> */

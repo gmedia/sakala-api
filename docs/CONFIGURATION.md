@@ -217,7 +217,7 @@ request dengan credentials agar cookie session dan CSRF dapat dipakai.
 
 Kode dari aplikasi autentikator saat masuk. Aturannya ada di [Authentication](AUTHENTICATION.md#verifikasi-dua-langkah).
 
-- `SAKALA_TWO_FACTOR_ENABLED` (default `false`): membuka pendaftaran, dan sejak itu mewajibkannya bagi admin: route admin menjawab `403 TWO_FACTOR_REQUIRED_FOR_ADMIN` sampai admin itu mendaftar. Ikuti [Menyalakan di production](AUTHENTICATION.md#menyalakan-di-production). Selama mati, tidak ada akun yang bisa mendaftar, tetapi akun yang sudah mendaftar tetap diminta kode saat masuk dan tetap bisa mematikannya sendiri. Nyalakan hanya bersama Console yang mengenal jawaban `202` dari `POST auth/login` dan halaman `/login/verifikasi`: Console lama akan menganggap login itu berhasil. Setelah ada akun yang mendaftar, jangan kembali ke rilis API sebelum fitur ini: rilis itu tidak mengenal langkah kedua dan menerima kata sandi saja.
+- `SAKALA_TWO_FACTOR_ENABLED` (default `false`): membuka pendaftaran, dan sejak itu mewajibkannya bagi admin: route admin menjawab `403 TWO_FACTOR_REQUIRED_FOR_ADMIN` sampai admin itu mendaftar. Kewajiban yang dipasang owner tim juga hanya ditegakkan selama menyala ([Wajib di tim](AUTHENTICATION.md#wajib-di-tim)). Ikuti [Menyalakan di production](AUTHENTICATION.md#menyalakan-di-production). Selama mati, tidak ada akun yang bisa mendaftar, tetapi akun yang sudah mendaftar tetap diminta kode saat masuk dan tetap bisa mematikannya sendiri. Nyalakan hanya bersama Console yang mengenal jawaban `202` dari `POST auth/login` dan halaman `/login/verifikasi`: Console lama akan menganggap login itu berhasil. Setelah ada akun yang mendaftar, jangan kembali ke rilis API sebelum fitur ini: rilis itu tidak mengenal langkah kedua dan menerima kata sandi saja.
 - `SAKALA_TWO_FACTOR_CHALLENGE_RATE_LIMIT` (default `5`): kode saat masuk per menit per akun.
 - `SAKALA_TWO_FACTOR_CHALLENGE_IP_RATE_LIMIT` (default `20`): kode saat masuk per menit per IP, untuk semua akun. Satu kelas di balik satu NAT kampus berbagi batas ini.
 - `SAKALA_TWO_FACTOR_FAILURE_LIMIT` (default `30`): kode salah per jam per akun, saat masuk dan saat konfirmasi ulang.
@@ -282,6 +282,24 @@ broadcast, misalnya tabel `jobs` hilang atau Redis mati, hanya dilaporkan
 notifikasi serta pemeriksaan Learn dari commit yang sama tetap jalan. Console
 kehilangan pembaruan realtime itu saja; datanya sudah tersimpan dan tetap bisa
 dibaca lewat API.
+
+Setiap deploy control plane me-restart Reverb beberapa detik. Broadcast yang
+sudah di antrean lalu gagal terkirim ditangani `DeliverBroadcast`, middleware
+semua event turunan `QueuedBroadcast`:
+
+- **Reverb tidak menjawab.** Broadcast dicoba lagi setelah 5, 10, 20, dan 30
+  detik, dan job lain jalan di sela-selanya. Setelah umurnya 60 detik broadcast
+  dibuang tanpa menjadi job gagal: browser juga terputus dari Reverb, dan
+  Console membaca ulang lewat API begitu tersambung lagi. Satu kegagalan
+  berlaku untuk semua broadcast selama 10 detik. Reverb yang menggantung, bukan
+  menolak koneksi, jadi menahan worker paling lama sekitar 8 detik per jeda itu,
+  bukan per broadcast. Gangguan yang lama terlihat di pemeriksaan `realtime`
+  milik [`platform:health`](PLATFORM_HEALTH.md#realtime).
+- **Reverb menjawab tetapi menolak**, misalnya credential salah atau payload
+  terlalu besar. Broadcast dicoba dengan jeda yang sama, lalu menjadi job gagal.
+- **Baris log yang umurnya lebih dari 120 detik** (`deployment.log.created`),
+  misalnya karena worker sempat mati, tidak dikirim. Perubahan status dan event
+  tetap dikirim walaupun terlambat.
 
 `REVERB_HOST`, `REVERB_PORT`, dan `REVERB_SCHEME` pada API menunjuk ke endpoint
 internal Reverb yang dipakai broadcaster server-side. Browser memakai public

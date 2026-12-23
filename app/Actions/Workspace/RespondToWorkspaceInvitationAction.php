@@ -24,6 +24,10 @@ use Illuminate\Support\Facades\DB;
  * invited address on their own account; see WorkspaceInvitationAccess for the
  * order of the answers. Either answer closes the invitation for good.
  *
+ * A team that requires two-factor authentication may be joined without it, in
+ * any role; it stays closed to the new member until they turn it on
+ * (Workspace::authorizedRoleOf()).
+ *
  * An owner invitation is accepted only by the invited verified address, token
  * or not, and only within the acceptor's owned-team cap: a forwarded link must
  * not hand over a team.
@@ -88,7 +92,7 @@ final class RespondToWorkspaceInvitationAction
             );
 
             /** @var Workspace */
-            return $user->workspaces()->withSummaryCounts()->whereKey($workspace->id)->firstOrFail();
+            return $user->workspaces()->withSummaryCounts()->withTwoFactorStateOf($user)->whereKey($workspace->id)->firstOrFail();
         });
     }
 

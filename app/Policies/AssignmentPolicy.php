@@ -32,7 +32,8 @@ final class AssignmentPolicy
         $classroom = $assignment->classroom;
 
         return $classroom !== null
-            && ($this->classrooms->view($user, $classroom) || $this->classrooms->participate($user, $classroom));
+            // Participants first: the host's two-factor requirement stops its staff, never a participant.
+            && ($this->classrooms->participate($user, $classroom) || $this->classrooms->view($user, $classroom));
     }
 
     public function update(User $user, Assignment $assignment): bool

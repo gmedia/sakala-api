@@ -431,6 +431,9 @@ final class CreatePushDeploymentsAction
      * before workspaces. On a team it is the creator while they can still
      * deploy there, and otherwise the longest-standing owner, so a creator who
      * left does not stop auto-deploy. Their legal acceptance is what counts.
+     * By role alone: whoever pushes proved themselves to GitHub, so a creator or
+     * owner the team shut out for want of two-factor authentication does not
+     * stop its production.
      */
     private function actorFor(Project $project): ?User
     {

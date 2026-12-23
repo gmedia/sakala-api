@@ -19,11 +19,12 @@ use Illuminate\Database\Eloquent\Model;
  * @property UsageReconciliationMetric $metric
  * @property float|null $metered
  * @property float|null $observed
+ * @property float|null $observed_margin How far `observed` may be off, in its unit; null for a metric it is not estimated for, and on days closed before it existed.
  * @property float|null $variance_ratio Difference over `observed`, at most 9999; null when a side is unknown or only `observed` is zero.
  * @property float $coverage_ratio
  * @property UsageReconciliationStatus $status
  */
-#[Fillable(['day', 'agent_node_id', 'metric', 'metered', 'observed', 'variance_ratio', 'coverage_ratio', 'status'])]
+#[Fillable(['day', 'agent_node_id', 'metric', 'metered', 'observed', 'observed_margin', 'variance_ratio', 'coverage_ratio', 'status'])]
 class UsageReconciliation extends Model
 {
     public $timestamps = false;
@@ -35,6 +36,7 @@ class UsageReconciliation extends Model
             'metric' => UsageReconciliationMetric::class,
             'metered' => 'float',
             'observed' => 'float',
+            'observed_margin' => 'float',
             'variance_ratio' => 'float',
             'coverage_ratio' => 'float',
             'status' => UsageReconciliationStatus::class,

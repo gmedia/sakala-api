@@ -39,8 +39,12 @@ final class DisableTwoFactorAction
             $locked = SessionGeneration::lockAccount($user);
 
             // The locked row, so a promotion to admin that just committed counts.
-            if (TwoFactorPolicy::requiredFor($locked) && $locked->hasTwoFactorEnabled()) {
-                throw new TwoFactorDisableRefusedException;
+            // So does a team that started to require it, unless another owner did
+            // so and has not committed yet: then turning it off came first.
+            $requirements = TwoFactorPolicy::requirementsOf($locked);
+
+            if ($requirements !== [] && $locked->hasTwoFactorEnabled()) {
+                throw new TwoFactorDisableRefusedException($requirements, $locked->ownedTeamsRequiringTwoFactor()->orderBy('workspaces.name')->get());
             }
 
             if (UserTwoFactor::query()->whereNotNull('confirmed_at')->whereKey($user->id)->delete() === 0) {

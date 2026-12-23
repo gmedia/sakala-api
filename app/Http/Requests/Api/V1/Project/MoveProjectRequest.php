@@ -24,7 +24,7 @@ final class MoveProjectRequest extends FormRequest
         return $user !== null
             && $workspace !== null
             && $workspace->isClassSeat()
-            && $workspace->roleOf($user) === WorkspaceRole::Owner;
+            && $workspace->authorizedRoleOf($user) === WorkspaceRole::Owner;
     }
 
     /** @return array<string, mixed> */

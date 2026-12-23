@@ -37,6 +37,7 @@ use App\Notifications\Messages\SakalaMailMessage;
 use App\Notifications\Project\ProjectAlertMailNotification;
 use App\Notifications\Project\ProjectSuspendedNotification;
 use App\Notifications\Workspace\QuotaNoticeMailNotification;
+use App\Notifications\Workspace\TwoFactorRequiredNotification;
 use App\Notifications\Workspace\WorkspaceInvitationNotification;
 use App\Services\Learn\ClassroomRules;
 use App\Support\Formatting\ByteSize;
@@ -345,6 +346,11 @@ final class MailPreviewCatalog
             'two-factor-failures' => [
                 'trigger' => 'Sepuluh kode salah saat masuk dalam satu jam, paling banyak sekali per jam',
                 'notification' => new TwoFactorNotification(TwoFactorNotice::ChallengeFailures),
+                'notifiable' => $user,
+            ],
+            'workspace-two-factor-required' => [
+                'trigger' => 'Pemilik tim mewajibkan verifikasi dua langkah: dikirim ke anggota yang belum mengaktifkannya',
+                'notification' => new TwoFactorRequiredNotification('019a0000-0000-7000-8000-000000000001', 'Tim Kopi', 'Budi Santoso', mustEnrol: true, byEmail: true),
                 'notifiable' => $user,
             ],
             'campus-verification-code' => [

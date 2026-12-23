@@ -9,6 +9,11 @@ use App\Actions\Workspace\CreateTeamWorkspaceAction;
 use App\Actions\Workspace\DeleteTeamWorkspaceAction;
 use App\Actions\Workspace\RemoveWorkspaceMemberAction;
 use App\Actions\Workspace\RenameWorkspaceAction;
+use App\Actions\Workspace\SetTwoFactorRequirementAction;
+use App\Exceptions\TwoFactor\RecentAuthenticationRequiredException;
+use App\Exceptions\TwoFactor\TwoFactorNeededToRequireException;
+use App\Exceptions\TwoFactor\TwoFactorUnavailableException;
+use App\Exceptions\TwoFactor\WorkspaceTwoFactorRequiredException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Workspace\StoreWorkspaceRequest;
 use App\Http\Requests\Api\V1\Workspace\UpdateWorkspaceRequest;
@@ -16,6 +21,7 @@ use App\Http\Resources\Api\V1\Workspace\WorkspaceResource;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
+use App\Services\Auth\RecentAuthentication;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -37,6 +43,7 @@ final class WorkspaceController extends Controller
         $workspaces = $user->workspaces()
             ->with('limitProfile')
             ->withSummaryCounts()
+            ->withTwoFactorStateOf($user)
             ->orderByRaw("CASE WHEN workspaces.type = 'personal' THEN 0 ELSE 1 END")
             ->orderBy('workspaces.name')
             ->orderBy('workspaces.id')
@@ -61,11 +68,13 @@ final class WorkspaceController extends Controller
     }
 
     /**
+     * One workspace as the caller's list shows it. Stays readable with `you_comply` false.
+     *
      * @scramble-return WorkspaceResource
      */
     public function show(Request $request, Workspace $workspace): WorkspaceResource
     {
-        Gate::authorize('view', $workspace);
+        Gate::authorize('viewMembership', $workspace);
 
         /** @var User $user */
         $user = $request->user();
@@ -74,15 +83,41 @@ final class WorkspaceController extends Controller
     }
 
     /**
-     * Rename a team. Owners only; the slug does not change.
+     * Rename a team, or change whether it requires two-factor authentication of its members. Owners only. The slug does
+     * not change. No longer requiring it needs a recent login or confirmation from an owner with two-factor
+     * authentication.
      *
      * @scramble-return WorkspaceResource
+     *
+     * @throws RecentAuthenticationRequiredException
+     * @throws WorkspaceTwoFactorRequiredException
+     * @throws TwoFactorUnavailableException
+     * @throws TwoFactorNeededToRequireException
      */
-    public function update(UpdateWorkspaceRequest $request, Workspace $workspace, RenameWorkspaceAction $action): WorkspaceResource
-    {
+    public function update(
+        UpdateWorkspaceRequest $request,
+        Workspace $workspace,
+        RenameWorkspaceAction $rename,
+        SetTwoFactorRequirementAction $setTwoFactorRequirement,
+        RecentAuthentication $recentAuthentication,
+    ): WorkspaceResource {
         /** @var User $user */
         $user = $request->user();
-        $action->handle($user, $workspace, $request->name());
+        $requireTwoFactor = $request->requireTwoFactor();
+        $name = $request->name();
+
+        // First, because it can refuse: nothing is renamed then.
+        if ($requireTwoFactor !== null) {
+            if (! $requireTwoFactor && $workspace->two_factor_required_at !== null) {
+                $recentAuthentication->ensureWithTwoFactor($request, $user);
+            }
+
+            $setTwoFactorRequirement->handle($user, $workspace, $requireTwoFactor);
+        }
+
+        if ($name !== null) {
+            $rename->handle($user, $workspace, $name);
+        }
 
         return new WorkspaceResource($this->asMember($user, $workspace));
     }
@@ -125,6 +160,6 @@ final class WorkspaceController extends Controller
     private function asMember(User $user, Workspace $workspace): Workspace
     {
         /** @var Workspace */
-        return $user->workspaces()->with('limitProfile')->withSummaryCounts()->whereKey($workspace->id)->firstOrFail();
+        return $user->workspaces()->with('limitProfile')->withSummaryCounts()->withTwoFactorStateOf($user)->whereKey($workspace->id)->firstOrFail();
     }
 }

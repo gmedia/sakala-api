@@ -24,7 +24,8 @@ final class ApiTokenCollectionResource extends JsonResource
         return [
             /** @var list<ApiTokenResource> */
             'data' => $list->tokens->map(static fn (PersonalAccessToken $token): ApiTokenResource => (new ApiTokenResource($token))
-                ->withRole($token->workspace_id === null ? null : ($list->roles[$token->workspace_id] ?? null)))
+                ->withRole($token->workspace_id === null ? null : ($list->roles[$token->workspace_id] ?? null))
+                ->awaitingTwoFactor(in_array($token->workspace_id, $list->workspacesAwaitingTwoFactor, true)))
                 ->values()
                 ->all(),
             'meta' => [

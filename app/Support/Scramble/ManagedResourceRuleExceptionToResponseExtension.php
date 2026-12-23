@@ -72,6 +72,11 @@ final class ManagedResourceRuleExceptionToResponseExtension extends ExceptionToR
             'nullable-string' => (new StringType)->nullable(true),
             'array' => new ArrayType,
             'string-list' => (new ArrayType)->setItems(new StringType),
+            'workspace-list' => (new ArrayType)->setItems((new OpenApiObjectType)
+                ->addProperty('id', new StringType)
+                ->addProperty('name', new StringType)
+                ->addProperty('slug', new StringType)
+                ->setRequired(['id', 'name', 'slug'])),
             'project-move-shortfalls' => (new ArrayType)->setItems((new OpenApiObjectType)
                 ->addProperty('resource', (new StringType)->enum(array_column(ProjectMoveResource::cases(), 'value'))->setDescription('Which limit of the personal workspace does not fit.'))
                 ->addProperty('limit', (new IntegerType)->setDescription('The personal workspace\'s limit.'))

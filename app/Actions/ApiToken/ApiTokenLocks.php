@@ -6,6 +6,7 @@ namespace App\Actions\ApiToken;
 
 use App\Enums\WorkspaceRole;
 use App\Exceptions\ApiToken\ApiTokenLimitExceededException;
+use App\Exceptions\TwoFactor\WorkspaceTwoFactorRequiredException;
 use App\Models\PersonalAccessToken;
 use App\Models\User;
 use App\Models\Workspace;
@@ -61,6 +62,20 @@ final class ApiTokenLocks
             ->where('user_id', $user->id)
             ->first(['id', 'role'])
             ?->role;
+    }
+
+    /**
+     * Refuses a member who may not use the workspace for want of two-factor
+     * authentication. Call it after lockedRoleIn(), so a requirement being
+     * turned on at the same moment is either seen or waits for the token,
+     * which then stops working (ApiTokenAuthentication). lockOwner() holds
+     * the factor still.
+     *
+     * @throws WorkspaceTwoFactorRequiredException
+     */
+    public static function ensureTwoFactorIn(User $user, string $workspaceId): void
+    {
+        Workspace::query()->findOrFail($workspaceId)->ensureTwoFactorOf($user);
     }
 
     /**

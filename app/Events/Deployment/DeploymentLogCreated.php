@@ -4,30 +4,24 @@ declare(strict_types=1);
 
 namespace App\Events\Deployment;
 
+use App\Events\QueuedBroadcast;
 use App\Models\DeploymentLog;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
-use Illuminate\Contracts\Broadcasting\ShouldRescue;
-use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
-use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
-/**
- * Broadcast once the transaction that wrote it commits. What it announces is
- * already stored and readable through the API, so a queue that cannot take
- * the broadcast is reported and never fails the deployment write or the
- * agent's report, nor stops the commit's other callbacks (notifications,
- * Learn checks) from running.
- */
-final class DeploymentLogCreated implements ShouldBroadcast, ShouldDispatchAfterCommit, ShouldRescue
+final class DeploymentLogCreated extends QueuedBroadcast
 {
-    use Dispatchable;
     use SerializesModels;
+
+    /** A live log line this old is read from the log, not followed. */
+    private const WORTHLESS_AFTER_SECONDS = 120;
 
     public function __construct(
         private readonly DeploymentLog $deploymentLog,
         private readonly int $realtimeSequence
-    ) {}
+    ) {
+        parent::__construct();
+    }
 
     public function broadcastOn(): array
     {
@@ -57,5 +51,10 @@ final class DeploymentLogCreated implements ShouldBroadcast, ShouldDispatchAfter
             'message' => $this->deploymentLog->message,
             'recorded_at' => $this->deploymentLog->recorded_at->toISOString(),
         ];
+    }
+
+    protected function worthlessAfterSeconds(): int
+    {
+        return self::WORTHLESS_AFTER_SECONDS;
     }
 }

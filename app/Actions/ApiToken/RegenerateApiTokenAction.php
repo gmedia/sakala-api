@@ -6,6 +6,7 @@ namespace App\Actions\ApiToken;
 
 use App\Data\ApiToken\NewApiTokenData;
 use App\Exceptions\ApiToken\ApiTokenLimitExceededException;
+use App\Exceptions\TwoFactor\WorkspaceTwoFactorRequiredException;
 use App\Models\PersonalAccessToken;
 use App\Models\User;
 use App\Services\ApiToken\ApiTokenPolicy;
@@ -36,6 +37,7 @@ final class RegenerateApiTokenAction
      * @param  User  $user  the instance the guard signed the request in with, not a re-read one
      *
      * @throws AuthenticationException
+     * @throws WorkspaceTwoFactorRequiredException
      * @throws ApiTokenLimitExceededException
      * @throws ModelNotFoundException<PersonalAccessToken>
      * @throws ValidationException
@@ -58,6 +60,8 @@ final class RegenerateApiTokenAction
             if (! is_string($workspaceId) || ApiTokenLocks::lockedRoleIn($user, $workspaceId) === null) {
                 throw (new ModelNotFoundException)->setModel(PersonalAccessToken::class, [$tokenId]);
             }
+
+            ApiTokenLocks::ensureTwoFactorIn($user, $workspaceId);
 
             /** @var PersonalAccessToken $token */
             $token = PersonalAccessToken::query()->ownedBy($user)->whereKey($tokenId)->lockForUpdate()->firstOrFail();

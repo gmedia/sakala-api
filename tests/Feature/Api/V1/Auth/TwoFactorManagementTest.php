@@ -62,6 +62,7 @@ test('enrolling turns two-factor authentication on with the first code', functio
     $browser->json('GET', TWO_FACTOR)->assertOk()->assertExactJson(['data' => [
         'available' => true,
         'required' => false,
+        'required_by' => [],
         'enabled' => false,
         'confirmed_at' => null,
         'recovery_codes_generated_at' => null,

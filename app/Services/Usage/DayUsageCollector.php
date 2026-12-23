@@ -5,17 +5,21 @@ declare(strict_types=1);
 namespace App\Services\Usage;
 
 use App\Data\Usage\DayUsageData;
+use App\Data\Usage\NodeUsageData;
+use App\Enums\AgentCommandReportKind;
 use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
 use App\Enums\DeploymentStatus;
 use App\Enums\ServingMode;
 use App\Models\AgentCommand;
+use App\Models\AgentCommandReport;
 use App\Models\AgentNodeCapacityHour;
 use App\Models\Deployment;
 use App\Models\DeploymentEvent;
 use App\Models\Project;
 use App\Models\ProjectMetricHour;
 use App\Models\ProjectProcess;
+use App\Services\Schedule\ScheduleRunOutcomeService;
 use App\Support\Usage\CollectedHours;
 use App\Support\Usage\UsageDay;
 use Carbon\CarbonImmutable;
@@ -32,6 +36,8 @@ final class DayUsageCollector
 {
     /** No job runs this long (SchedulePolicy::MAX_TIMEOUT_SECONDS plus its lease), so an older claim cannot reach into the day. */
     private const JOB_LOOKBACK_DAYS = 1;
+
+    private const JOB_CHUNK = 1000;
 
     public function collect(UsageDay $day, CarbonImmutable $now): DayUsageData
     {
@@ -132,22 +138,82 @@ final class DayUsageCollector
                 'agent_commands.failed_at',
                 'agent_commands.updated_at',
                 'agent_commands.lease_expires_at',
+                'agent_commands.result',
                 'schedule_runs.finished_at as run_finished_at',
             ])
             ->withCasts(['run_finished_at' => 'immutable_datetime'])
             ->orderBy('agent_commands.id')
-            ->each(function (AgentCommand $command) use ($usage, $collected, $now): void {
-                if ($command->project_id === null || $command->claimed_at === null) {
-                    return;
-                }
+            ->chunk(self::JOB_CHUNK, function (Collection $commands) use ($usage, $collected, $now): void {
+                $finished = $this->finishedJobs($commands);
 
-                $seconds = $collected->secondsWithin($command->claimed_at, $this->jobEnd($command, $now));
+                foreach ($commands as $command) {
+                    if ($command->project_id === null || $command->claimed_at === null) {
+                        continue;
+                    }
 
-                if ($seconds > 0) {
-                    $usage->project($command->project_id)->jobSeconds += $seconds;
-                    $usage->node((string) $command->agent_node_id)->jobSeconds += $seconds;
+                    $end = $this->jobEnd($command, $now);
+                    $seconds = $collected->secondsWithin($command->claimed_at, $end);
+
+                    if ($seconds > 0) {
+                        $usage->project($command->project_id)->jobSeconds += $seconds;
+                        $total = $end->getTimestamp() - $command->claimed_at->getTimestamp();
+                        $this->addJobContainer($usage->node((string) $command->agent_node_id), $finished[$command->id] ?? [], $total, $seconds / $total);
+                    }
                 }
             });
+    }
+
+    /**
+     * What the node said about each job's container when it ended: from the
+     * command's result after a success, else from its `job.finished` event,
+     * which a failed and a timed out job have too. Both stay as long as the
+     * command. A job without either was cancelled, lost, never got a
+     * container, or is still running.
+     *
+     * @param  Collection<int, AgentCommand>  $commands
+     * @return array<string, array<string, mixed>>
+     */
+    private function finishedJobs(Collection $commands): array
+    {
+        $finished = $commands
+            ->filter(static fn (AgentCommand $command): bool => is_int($command->result['duration_ms'] ?? null))
+            ->mapWithKeys(static fn (AgentCommand $command): array => [$command->id => $command->result])
+            ->all();
+
+        AgentCommandReport::query()
+            ->whereIn('agent_command_id', array_diff($commands->modelKeys(), array_keys($finished)))
+            ->where('kind', AgentCommandReportKind::Event)
+            ->where('type', ScheduleRunOutcomeService::JOB_FINISHED_EVENT)
+            ->get(['id', 'agent_command_id', 'metadata'])
+            ->each(static function (AgentCommandReport $report) use (&$finished): void {
+                $finished[$report->agent_command_id] ??= $report->metadata ?? [];
+            });
+
+        return $finished;
+    }
+
+    /**
+     * The node counts a job's container only while it runs, and that is
+     * shorter than the job: from the claim to the finish it also looks up the
+     * image, starts and removes the container, and reports. `duration_ms` is
+     * the container's own time. After a timeout the container goes on until
+     * the node killed it, some time before the finish; without a duration it
+     * may have run all of the job or not at all. The middle of that range
+     * counts, and half of its width is the doubt.
+     *
+     * @param  array<string, mixed>  $finished
+     * @param  float  $share  Part of the job that falls in the day.
+     */
+    private function addJobContainer(NodeUsageData $node, array $finished, int $total, float $share): void
+    {
+        $duration = $finished['duration_ms'] ?? null;
+        $known = is_int($duration) ? max(0.0, min((float) $total, $duration / CarbonInterface::MILLISECONDS_PER_SECOND)) : 0.0;
+        $ended = is_int($duration) && ($finished['timed_out'] ?? false) !== true;
+        $doubt = $ended ? 0.0 : ($total - $known) / 2;
+
+        $node->jobRuns++;
+        $node->jobContainerSeconds += ($known + $doubt) * $share;
+        $node->jobContainerDoubtSeconds += $doubt * $share;
     }
 
     /**
@@ -298,6 +364,7 @@ final class DayUsageCollector
         foreach ($hours as $hour) {
             $node = $usage->node($hour->agent_node_id);
             $node->coveredSeconds += $hour->covered_seconds;
+            $node->heartbeatCount += $hour->heartbeat_count;
             $node->activeWorkloadSeconds += $hour->active_workload_seconds;
 
             if ($hour->metrics_rolled_up_at !== null) {

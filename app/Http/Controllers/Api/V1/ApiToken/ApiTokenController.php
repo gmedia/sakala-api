@@ -13,6 +13,7 @@ use App\Data\ApiToken\NewApiTokenData;
 use App\Exceptions\ApiToken\ApiTokenLimitExceededException;
 use App\Exceptions\ApiToken\ApiTokenScopeNotAllowedException;
 use App\Exceptions\TwoFactor\RecentAuthenticationRequiredException;
+use App\Exceptions\TwoFactor\WorkspaceTwoFactorRequiredException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\ApiToken\RegenerateApiTokenRequest;
 use App\Http\Requests\Api\V1\ApiToken\StoreApiTokenRequest;
@@ -51,6 +52,7 @@ final class ApiTokenController extends Controller
      * recent login or confirmation.
      *
      * @throws RecentAuthenticationRequiredException
+     * @throws WorkspaceTwoFactorRequiredException
      * @throws ApiTokenScopeNotAllowedException
      * @throws ApiTokenLimitExceededException
      */
@@ -70,6 +72,7 @@ final class ApiTokenController extends Controller
      * needs a recent login or confirmation.
      *
      * @throws RecentAuthenticationRequiredException
+     * @throws WorkspaceTwoFactorRequiredException
      * @throws ApiTokenLimitExceededException
      */
     public function regenerate(RegenerateApiTokenRequest $request, int $apiToken, RegenerateApiTokenAction $action): NewApiTokenResource

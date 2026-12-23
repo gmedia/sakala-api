@@ -147,6 +147,19 @@ final class ProjectPolicy
         return false;
     }
 
+    /**
+     * Determine whether a deployment this user asked for earlier may start
+     * now (AttachedProjectDeployer). Like `deploy`, by role alone: it was
+     * allowed when they asked, and a second factor lost since, or required
+     * since, must not leave the team's app on a password that was already
+     * replaced. Never check it for a request someone makes now.
+     */
+    public function continueDeploy(User $user, Project $project): bool
+    {
+        return $project->status !== ProjectStatus::Suspended
+            && $project->workspace?->roleOf($user)?->managesProjects() === true;
+    }
+
     private function managesProjects(User $user, Project $project): bool
     {
         return $this->roleOf($user, $project)?->managesProjects() === true;
@@ -154,6 +167,6 @@ final class ProjectPolicy
 
     private function roleOf(User $user, Project $project): ?WorkspaceRole
     {
-        return $project->workspace_id === null ? null : $project->workspace?->roleOf($user);
+        return $project->workspace_id === null ? null : $project->workspace?->authorizedRoleOf($user);
     }
 }

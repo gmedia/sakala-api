@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Opis\JsonSchema\Errors\ErrorFormatter;
 use Opis\JsonSchema\Validator;
@@ -134,6 +135,7 @@ test('a healthy platform reports ok on every check and exits 0', function (): vo
                 'scheduler' => ['status' => 'ok', 'last_heartbeat_at' => now()->toIso8601ZuluString(), 'age_seconds' => 0, 'stale_after_seconds' => 300],
                 'custom_domains' => ['status' => 'skipped', 'hostnames' => []],
                 'usage_metering' => ['status' => 'skipped', 'usage_last_metered_day' => null, 'expected_day' => null],
+                'realtime' => ['status' => 'skipped', 'reachable' => null],
             ],
         ]);
 });
@@ -264,6 +266,31 @@ test('the queue check is skipped on a driver it cannot measure, but still sees f
 
     config(['queue.failed.driver' => 'null']);
     expect(platformHealth()[1]['checks']['queue'])->toMatchArray(['status' => 'skipped', 'failed_last_hour' => null]);
+});
+
+test('a Reverb that does not answer is a problem of its own, not of the queue', function (): void {
+    config([
+        'broadcasting.default' => 'reverb',
+        'broadcasting.connections.reverb.options.host' => 'reverb',
+        'broadcasting.connections.reverb.options.port' => 8080,
+        'broadcasting.connections.reverb.options.scheme' => 'http',
+    ]);
+    $answer = Http::response(['health' => 'OK']);
+    Http::preventStrayRequests();
+    Http::fake(['http://reverb:8080/up' => function () use (&$answer) {
+        return $answer;
+    }]);
+
+    expect(platformHealth()[1]['checks']['realtime'])->toBe(['status' => 'ok', 'reachable' => true]);
+
+    foreach ([Http::failedConnection(), Http::response('', 503)] as $answer) {
+        [$exitCode, $report] = platformHealth();
+
+        expect($exitCode)->toBe(0)
+            ->and($report['status'])->toBe('problem')
+            ->and($report['checks']['realtime'])->toBe(['status' => 'problem', 'reachable' => false])
+            ->and($report['checks']['queue']['status'])->toBe('ok');
+    }
 });
 
 test('the scheduler is a problem once its heartbeat is older than five minutes', function (): void {
