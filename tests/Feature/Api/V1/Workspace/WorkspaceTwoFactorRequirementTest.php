@@ -202,6 +202,19 @@ test('a member without it sees the workspace, is told why, and gets in the momen
     expect($this->getJson('/api/v1/app/projects')->json('data.*.id'))->toEqualCanonicalizing([$own->id, $project->id]);
 })->with(WorkspaceRole::cases());
 
+// The route sweep only reaches what the address names.
+test('naming the team or its project in the body is refused too', function (): void {
+    $member = User::factory()->create();
+    $team = requiringTeam(User::factory()->create(), [[$member, WorkspaceRole::Member]]);
+    $project = Project::factory()->inWorkspace($team)->create();
+    $this->actingAs($member, 'web');
+
+    $this->postJson('/api/v1/app/projects', ['workspace_id' => $team->id, 'name' => 'Toko'])->assertForbidden()->assertJsonPath('code', REQUIRED_CODE);
+    $this->postJson('/api/v1/app/feedback', ['category' => 'bug', 'message' => 'Tidak bisa dibuka sama sekali.', 'consent' => true, 'project_id' => $project->id])
+        ->assertForbidden()->assertJsonPath('code', REQUIRED_CODE);
+    expect(Project::query()->count())->toBe(1);
+});
+
 test('a pending enrolment is not a second factor', function (): void {
     $member = User::factory()->create();
     $team = requiringTeam(User::factory()->create(), [[$member, WorkspaceRole::Member]]);
