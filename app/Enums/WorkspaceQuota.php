@@ -68,13 +68,17 @@ enum WorkspaceQuota: string
     }
 
     /**
-     * Whether that is also said in the app. The sizes already are, by
-     * databases:enforce-storage-quota, buckets:check-usage, and
-     * valkeys:check-usage.
+     * Whether that is also said in the app. databases:enforce-storage-quota
+     * already does both levels of database storage, buckets:check-usage and
+     * valkeys:check-usage only the warning of theirs.
      */
-    public function isNoticedInApp(): bool
+    public function isNoticedInApp(QuotaLevel $level): bool
     {
-        return $this->isNoticed() && ! $this->isBytes();
+        return match ($this) {
+            self::DatabaseStorage => false,
+            self::BucketUsage, self::ValkeyUsage => $level === QuotaLevel::Reached,
+            default => $this->isNoticed(),
+        };
     }
 
     /** As it reads in a sentence. */

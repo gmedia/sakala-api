@@ -126,7 +126,11 @@ final class CheckWorkspaceQuotasAction
             ]);
             $current[$key] = ['gauge' => $gauge, 'state' => $state];
 
-            if ($this->policy->advance($state, $gauge, $now, $silent)) {
+            $this->policy->advance($state, $gauge, $silent);
+
+            // One that eased since it was marked waits: it is not news now.
+            if ($gauge->level() !== null && $this->policy->isDueInApp($state, $now)) {
+                $state->fill(['app_pending' => false, 'notified_level' => $state->level, 'notified_at' => $now]);
                 $news[] = $gauge;
             }
 
@@ -135,8 +139,12 @@ final class CheckWorkspaceQuotasAction
             }
         }
 
-        // Of a bucket or store that is gone.
-        WorkspaceQuotaState::query()->whereKey($states->diffKeys($current)->modelKeys())->delete();
+        // Of a bucket or store that is gone; one emailed about lately still holds the mail window.
+        WorkspaceQuotaState::query()
+            ->whereKey($states->diffKeys($current)
+                ->reject(fn (WorkspaceQuotaState $state): bool => $state->emailed_at?->greaterThan($this->mailWindowStart($now)) === true)
+                ->modelKeys())
+            ->delete();
 
         if ($news !== []) {
             $this->tellInApp($workspace, $news);
@@ -156,10 +164,11 @@ final class CheckWorkspaceQuotasAction
                 category: NotificationCategory::Quota,
                 title: $reached === [] ? 'Kuota workspace hampir habis' : 'Kuota workspace habis',
                 message: sprintf(
-                    'Pemakaian workspace %s: %s. %s',
+                    'Pemakaian workspace %s: %s. %s%s',
                     $workspace->name,
                     implode(', ', array_map(static fn (QuotaGaugeData $gauge): string => $gauge->describe(), $news)),
                     count($news) === 1 ? $news[0]->quota->consequence() : 'Buka halaman workspace untuk melihat semua batasnya.',
+                    $workspace->isClassSeat() ? ' Batas ruang peserta mengikuti kelasnya, jadi hubungi pengajar kalau butuh lebih.' : '',
                 ),
                 workspaceId: $workspace->id,
             );
@@ -172,22 +181,18 @@ final class CheckWorkspaceQuotasAction
      */
     private function email(Workspace $workspace, array $current, Collection $before, CarbonImmutable $now): bool
     {
-        // One that eased meanwhile, without clearing, waits: it is not news now.
-        $pending = array_filter($current, static fn (array $entry): bool => $entry['state']->email_pending && $entry['gauge']->level() !== null);
+        $pending = array_filter($current, fn (array $entry): bool => $entry['gauge']->level() !== null && $this->policy->isDueByEmail($entry['state'], $now));
 
         if ($pending === []) {
             return false;
         }
 
-        $lastSent = $before->max(static fn (WorkspaceQuotaState $state): int => $state->emailed_at?->getTimestamp() ?? 0) ?? 0;
-        $window = max(0, (int) config('sakala.notifications.email_coalesce_minutes'));
-
-        if ($lastSent > $now->subMinutes($window)->getTimestamp()) {
+        if ($before->contains(fn (WorkspaceQuotaState $state): bool => $state->emailed_at?->greaterThan($this->mailWindowStart($now)) === true)) {
             return false;
         }
 
         foreach ($pending as ['state' => $state]) {
-            $state->update(['email_pending' => false, 'emailed_at' => $now]);
+            $state->update(['email_pending' => false, 'emailed_level' => $state->level, 'emailed_at' => $now]);
         }
 
         $this->notifier->emailOwners($workspace, NotificationCategory::Quota, new QuotaNoticeMailNotification(
@@ -198,5 +203,11 @@ final class CheckWorkspaceQuotasAction
         ));
 
         return true;
+    }
+
+    /** An email sent after this holds back the next one of the same workspace. */
+    private function mailWindowStart(CarbonImmutable $now): CarbonImmutable
+    {
+        return $now->subMinutes(max(0, (int) config('sakala.notifications.email_coalesce_minutes')));
     }
 }

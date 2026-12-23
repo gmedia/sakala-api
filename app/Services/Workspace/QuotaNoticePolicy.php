@@ -31,16 +31,14 @@ final class QuotaNoticePolicy
     }
 
     /**
-     * Moves the state to what is used now and marks what has to be told.
-     * `$silent` records without telling: the first look at a workspace that
-     * was there before. A use nobody knows changes nothing.
-     *
-     * @return bool Whether to tell in the app; an email is marked on the state.
+     * Moves the state to what is used now and marks a crossing as still to be
+     * told, per channel. `$silent` records without marking: the first look at
+     * a workspace that was there before. A use nobody knows changes nothing.
      */
-    public function advance(WorkspaceQuotaState $state, QuotaGaugeData $gauge, CarbonImmutable $now, bool $silent): bool
+    public function advance(WorkspaceQuotaState $state, QuotaGaugeData $gauge, bool $silent): void
     {
         if ($gauge->used === null) {
-            return false;
+            return;
         }
 
         $before = $state->level;
@@ -48,34 +46,41 @@ final class QuotaNoticePolicy
         // Someone changed the limit under a use that was already this high.
         $byLimit = $limitChanged && QuotaLevel::rank(QuotaLevel::of($state->used, $gauge->limit)) >= QuotaLevel::rank($gauge->level());
         $level = $this->levelAfter($before, $gauge, $limitChanged);
-        $crossed = QuotaLevel::rank($level) > QuotaLevel::rank($before);
 
         $state->fill(['used' => $gauge->used, 'quota_limit' => $gauge->limit, 'level' => $level]);
 
         if ($limitChanged) {
-            $state->fill(['notified_level' => null, 'notified_at' => null]);
+            // What was told was about another limit.
+            $state->fill(['notified_level' => null, 'emailed_level' => null]);
         }
 
         if (QuotaLevel::rank($level) < QuotaLevel::rank($before)) {
-            $state->email_pending = false;
+            $state->fill(['app_pending' => false, 'email_pending' => false]);
         }
 
-        if (! $crossed || $silent || ! $this->isNews($gauge) || $this->toldRecently($state, $level, $now)) {
-            return false;
+        if ($level === null || QuotaLevel::rank($level) <= QuotaLevel::rank($before) || $silent || ! $this->isNews($gauge)) {
+            return;
         }
 
-        $inApp = $gauge->quota->isNoticedInApp();
-        $email = ! $byLimit && $this->isEmailed($gauge);
-
-        if ($inApp || $email) {
-            $state->fill(['notified_level' => $level, 'notified_at' => $now]);
+        if ($gauge->quota->isNoticedInApp($level)) {
+            $state->app_pending = true;
         }
 
-        if ($email) {
+        if (! $byLimit && $this->isEmailed($gauge)) {
             $state->email_pending = true;
         }
+    }
 
-        return $inApp;
+    /** Whether to tell the pending crossing in the app now. One told lately waits, and is told if it is still there then. */
+    public function isDueInApp(WorkspaceQuotaState $state, CarbonImmutable $now): bool
+    {
+        return $state->app_pending && ! $this->isRecent($state->notified_level, $state->notified_at, $state->level, $now);
+    }
+
+    /** The same for email. */
+    public function isDueByEmail(WorkspaceQuotaState $state, CarbonImmutable $now): bool
+    {
+        return $state->email_pending && ! $this->isRecent($state->emailed_level, $state->emailed_at, $state->level, $now);
     }
 
     /**
@@ -114,10 +119,11 @@ final class QuotaNoticePolicy
         return $gauge->quota->isBytes() || $gauge->limit >= self::MIN_EMAILED_COUNT_LIMIT;
     }
 
-    private function toldRecently(WorkspaceQuotaState $state, ?QuotaLevel $level, CarbonImmutable $now): bool
+    /** Whether this level, or a worse one, was told less than REPEAT_AFTER_DAYS ago. */
+    private function isRecent(?QuotaLevel $told, ?CarbonImmutable $at, ?QuotaLevel $level, CarbonImmutable $now): bool
     {
-        return $state->notified_at !== null
-            && $state->notified_at->greaterThan($now->subDays(self::REPEAT_AFTER_DAYS))
-            && QuotaLevel::rank($state->notified_level) >= QuotaLevel::rank($level);
+        return $at !== null
+            && $at->greaterThan($now->subDays(self::REPEAT_AFTER_DAYS))
+            && QuotaLevel::rank($told) >= QuotaLevel::rank($level);
     }
 }

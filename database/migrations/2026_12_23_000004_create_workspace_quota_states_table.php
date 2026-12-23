@@ -26,10 +26,12 @@ return new class extends Migration
             $table->unsignedBigInteger('quota_limit')->nullable();
             // How close this crossing came; kept until use falls below the clearing share.
             $table->string('level', 16)->nullable();
+            // Per channel: whether this crossing is still to be told, and what was told last and when.
+            $table->boolean('app_pending')->default(false);
             $table->string('notified_level', 16)->nullable();
             $table->timestampTz('notified_at')->nullable();
-            // Still to be emailed: a crossing inside the mail window waits for its end.
             $table->boolean('email_pending')->default(false);
+            $table->string('emailed_level', 16)->nullable();
             $table->timestampTz('emailed_at')->nullable();
             $table->timestampsTz();
 

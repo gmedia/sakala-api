@@ -1897,13 +1897,14 @@ Email dikirim lewat queue setelah transaksi commit. Isinya nama proyek, nomor de
 | Kuota | Lonceng | Email |
 | --- | --- | --- |
 | `projects`, `active_containers`, `worker_containers`, `schedules`, `custom_domains`, `databases`, `buckets`, `valkeys` | Batas 2 ke atas | Batas 5 ke atas |
-| `database_storage`, `bucket_usage`, `valkey_usage` (mode persisten) | Sudah dikirim pemeriksaan ukurannya sendiri, kategori `workspace` | Ya |
+| `database_storage` | Sudah dikirim pemeriksaan ukurannya sendiri, kategori `workspace` | Ya |
+| `bucket_usage`, `valkey_usage` (mode persisten) | Hanya `reached`; yang 80% sudah dikirim pemeriksaan ukurannya sendiri, kategori `workspace` | Ya |
 | `builds_per_hour`, `active_deployments`, `bucket_allocation`, `valkey_allocation`, `valkey_usage` (mode cache) | Tidak | Tidak |
 
 Batas kecil tidak diemail karena memakai semuanya adalah pemakaian biasa, dan batas 1 tidak diberitahukan sama sekali karena satu-satunya cara memakainya adalah menghabiskannya. Build dan deployment berjalan sudah berubah sebelum pesannya dibaca, alokasi yang penuh adalah pemakaian biasa, dan Valkey mode cache memang berjalan penuh.
 
 - **Dua tingkat:** `warning` mulai 80% dan `reached` di 100%.
-- **Sekali per lintasan.** Tingkat yang sudah diberitahukan tidak dikirim lagi sampai pemakaiannya turun di bawah 70% lalu naik lagi, dan paling cepat 7 hari setelah pemberitahuan yang sama. Naik dari `warning` ke `reached` tetap dikirim.
+- **Sekali per lintasan.** Tingkat yang sudah diberitahukan tidak dikirim lagi sampai pemakaiannya turun di bawah 70% lalu naik lagi. Lintasan baru yang datang kurang dari 7 hari setelah pemberitahuan yang sama ditunda sampai 7 hari itu lewat, dan hanya dikirim bila pemakaiannya masih setinggi itu. Lonceng dan email dihitung sendiri-sendiri, dan naik dari `warning` ke `reached` tidak ditunda.
 - **Perubahan batas.** Kuota yang menjadi hampir habis karena batasnya diturunkan, misalnya admin mengubah profil yang dipakai banyak workspace, hanya muncul di lonceng, tanpa email. Batas yang berubah juga memulai hitungan baru.
 - **Digabung.** Semua yang melintas di satu pemeriksaan menjadi satu notifikasi dan satu email per workspace. Setelah sebuah email, workspace itu tidak dikirimi email kuota lagi selama `SAKALA_NOTIFICATION_EMAIL_COALESCE_MINUTES`; yang melintas sementara itu ikut email berikutnya, kecuali sudah turun lagi.
 - **Awal yang diam.** Pemeriksaan pertama sebuah workspace yang umurnya lebih dari 24 jam hanya mencatat. Jadi menyalakan fitur ini, atau menyalakannya lagi, tidak mengirim apa pun tentang keadaan yang sudah ada.

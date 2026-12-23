@@ -24,10 +24,14 @@ function quotaNews(WorkspaceQuota $quota, array $steps, bool $fillsByDesign = fa
 
     foreach ($steps as $step) {
         $now = isset($step[2]) ? $now->addDays($step[2]) : $now->addHour();
-        $inApp = (new QuotaNoticePolicy)->advance($state, new QuotaGaugeData($quota, $step[0], $step[1], fillsByDesign: $fillsByDesign), $now, silent: false);
+        $policy = new QuotaNoticePolicy;
+        $policy->advance($state, new QuotaGaugeData($quota, $step[0], $step[1], fillsByDesign: $fillsByDesign), silent: false);
         $state->exists = true;
-        $news[] = implode('+', array_filter([$inApp ? 'app' : null, $state->email_pending ? 'email' : null])) ?: '-';
-        $state->email_pending = false;
+        [$inApp, $email] = [$policy->isDueInApp($state, $now), $policy->isDueByEmail($state, $now)];
+        $news[] = implode('+', array_filter([$inApp ? 'app' : null, $email ? 'email' : null])) ?: '-';
+        // As the sweep records what it told.
+        $state->fill($inApp ? ['app_pending' => false, 'notified_level' => $state->level, 'notified_at' => $now] : []);
+        $state->fill($email ? ['email_pending' => false, 'emailed_level' => $state->level, 'emailed_at' => $now] : []);
     }
 
     return $news;
@@ -48,15 +52,28 @@ test('a new crossing within a week is not told again, a worse one is', function 
         ->toBe(['app+email', '-', '-', '-', 'app+email', '-', '-', '-', 'app+email']);
 });
 
+test('a repeat within a week is told late, when it is still there, and not at all when it is not', function (): void {
+    expect(quotaNews(WorkspaceQuota::Projects, [[10, 10], [5, 10, 1], [10, 10, 2], [10, 10, 3], [10, 10, 2], [10, 10, 30]]))
+        ->toBe(['app+email', '-', '-', '-', 'app+email', '-'])
+        ->and(quotaNews(WorkspaceQuota::BucketUsage, [[100, 100], [10, 100, 1], [100, 100, 2], [100, 100, 5]]))
+        ->toBe(['app+email', '-', '-', 'app+email'])
+        ->and(quotaNews(WorkspaceQuota::Projects, [[10, 10], [5, 10, 1], [10, 10, 2], [5, 10, 2], [5, 10, 10]]))
+        ->toBe(['app+email', '-', '-', '-', '-']);
+});
+
+test('a notice in the app about a lowered limit does not hold back the first email', function (): void {
+    expect(quotaNews(WorkspaceQuota::Projects, [[10, 20], [10, 10], [5, 10, 1], [10, 10, 1]]))->toBe(['-', 'app', '-', 'email']);
+});
+
 test('a small limit is told in the app only, and filling a limit of one is no news', function (): void {
     expect(quotaNews(WorkspaceQuota::Projects, [[2, 3], [3, 3]]))->toBe(['-', 'app'])
         ->and(quotaNews(WorkspaceQuota::CustomDomains, [[1, 1]]))->toBe(['-'])
         ->and(quotaNews(WorkspaceQuota::Projects, [[4, 5]]))->toBe(['app+email']);
 });
 
-test('sizes are only emailed: their own sweeps already tell the app', function (WorkspaceQuota $quota): void {
-    expect(quotaNews($quota, [[80, 100], [100, 100]]))->toBe(['email', 'email']);
-})->with([WorkspaceQuota::DatabaseStorage, WorkspaceQuota::BucketUsage, WorkspaceQuota::ValkeyUsage]);
+test('the app hears of a size only what its own sweep does not say', function (WorkspaceQuota $quota, string $reached): void {
+    expect(quotaNews($quota, [[80, 100], [100, 100]]))->toBe(['email', $reached]);
+})->with([[WorkspaceQuota::DatabaseStorage, 'email'], [WorkspaceQuota::BucketUsage, 'app+email'], [WorkspaceQuota::ValkeyUsage, 'app+email']]);
 
 test('deployments, builds, allocations, and a cache store that fills by design are never told', function (): void {
     foreach ([WorkspaceQuota::ActiveDeployments, WorkspaceQuota::BuildsPerHour, WorkspaceQuota::BucketAllocation, WorkspaceQuota::ValkeyAllocation] as $quota) {
@@ -85,8 +102,9 @@ test('an unknown size changes nothing', function (): void {
 test('a silent look records without telling', function (): void {
     $state = new WorkspaceQuotaState(['workspace_id' => 'w', 'quota' => WorkspaceQuota::Projects]);
 
-    expect((new QuotaNoticePolicy)->advance($state, new QuotaGaugeData(WorkspaceQuota::Projects, 10, 10), CarbonImmutable::now(), silent: true))->toBeFalse()
-        ->and($state->level)->toBe(QuotaLevel::Reached)
-        ->and($state->email_pending)->toBeFalse()
-        ->and($state->notified_at)->toBeNull();
+    (new QuotaNoticePolicy)->advance($state, new QuotaGaugeData(WorkspaceQuota::Projects, 10, 10), silent: true);
+
+    expect($state->level)->toBe(QuotaLevel::Reached)
+        ->and($state->app_pending)->toBeFalse()
+        ->and($state->email_pending)->toBeFalse();
 });

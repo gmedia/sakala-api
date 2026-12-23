@@ -133,6 +133,51 @@ test('a crossing inside the mail window waits for its end and is dropped when it
     Notification::assertSentToTimes($this->owner, QuotaNoticeMailNotification::class, 2);
 });
 
+test('a crossing told less than a week ago is told late, when it is still there', function (): void {
+    checkQuotas($this);
+    addQuotaProjects($this, 5);
+    checkQuotas($this);
+    Project::query()->where('workspace_id', $this->workspace->id)->limit(5)->get()->each->delete();
+    checkQuotas($this);
+    addQuotaProjects($this, 5);
+    checkQuotas($this);
+    Notification::assertSentToTimes($this->owner, QuotaNoticeMailNotification::class, 1);
+
+    $this->travel(7)->days();
+    checkQuotas($this);
+    checkQuotas($this);
+    Notification::assertSentToTimes($this->owner, QuotaNoticeMailNotification::class, 2);
+    Notification::assertSentToTimes($this->owner, UserAlertNotification::class, 2);
+});
+
+test('deleting the bucket that was emailed about does not open the mail window', function (): void {
+    checkQuotas($this);
+    $bucket = bucketIn($this->workspace, storageNode(), ['quota_mb' => 100, 'reserved_quota_mb' => 100, 'size_bytes' => 90 * 1024 * 1024]);
+    checkQuotas($this);
+    $bucket->delete();
+    addQuotaProjects($this, 4);
+    checkQuotas($this);
+    Notification::assertSentToTimes($this->owner, QuotaNoticeMailNotification::class, 1);
+
+    checkQuotas($this);
+    Notification::assertSentToTimes($this->owner, QuotaNoticeMailNotification::class, 2);
+    expect(WorkspaceQuotaState::query()->where('resource_id', $bucket->id)->exists())->toBeFalse();
+});
+
+test('a full class seat points its participant to the teacher', function (): void {
+    config(['sakala.learn.enabled' => true]);
+    $participant = User::factory()->create();
+    $seat = learnJoin($participant, learnJoinToken($this->owner, learnClassroom($this->owner, learnHost($this->owner))));
+    checkQuotas($this);
+    Project::factory()->count(2)->inWorkspace($seat, $participant)->create();
+    checkQuotas($this);
+
+    Notification::assertSentTo($participant, UserAlertNotification::class, fn (UserAlertNotification $notice): bool => $notice->category->value === 'quota'
+        && str_contains($notice->message, 'proyek 2 dari 2') && str_contains($notice->message, 'hubungi pengajar'));
+    // The class staff only reads the seat.
+    Notification::assertNotSentTo($this->owner, UserAlertNotification::class, fn (UserAlertNotification $notice): bool => $notice->workspaceId === $seat->id && $notice->category->value === 'quota');
+});
+
 test('lowering a profile that many workspaces use sends no email', function (): void {
     $workspaces = collect(range(1, 5))->map(function (): Workspace {
         $workspace = teamWorkspace($this->owner, attributes: ['limit_profile_id' => $this->profile->id]);
