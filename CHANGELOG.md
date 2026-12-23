@@ -22,6 +22,13 @@ All notable changes to Sakala API will be documented in this file. The format fo
   - The admin user resource gains `two_factor_enabled` and `two_factor_enabled_at`.
   - `REAUTHENTICATION_REQUIRED` of these endpoints gains `providers`, the linked sign-in providers when `methods` is `login`.
   - Enrolling, renewing recovery codes, and turning it off have their own limit (`SAKALA_TWO_FACTOR_SETTINGS_RATE_LIMIT`, 10 per minute), so a refusal and its retry no longer use up the attempts of `auth/confirm`, which still shares its limit with the other password checks.
+- **A team can require two-factor authentication of its members.** Last of three API parts, behind the same `SAKALA_TWO_FACTOR_ENABLED` (off): while it is off the setting is kept and does nothing. Contract and the rule for each case in `docs/AUTHENTICATION.md#wajib-di-tim`.
+  - `PATCH app/workspaces/{workspace}` takes `require_two_factor`, alone or with `name`. Owners only, who need it on themselves (`422 TWO_FACTOR_NEEDED_TO_REQUIRE`); turning it off asks for a recent login or confirmation. It counts at once. Members are told in the app, and by email if they have to enrol. Audit events `workspace.two_factor_requirement_enabled` and `_disabled`.
+  - A member without it stays a member, but everything in the workspace answers `403 WORKSPACE_TWO_FACTOR_REQUIRED` until they enrol, except the workspace itself and `leave`. Class staff lose the class and its seats the same way; participants are never asked. Their API tokens for it answer `401` meanwhile and then work again, and creating or regenerating one is refused.
+  - Work asked for earlier goes on: deployments after a credential rotation or once a database is ready, and auto-deploy from GitHub.
+  - Owners of such a team cannot turn two-factor authentication off. `TWO_FACTOR_DISABLE_REFUSED` gains `required_by` and `workspaces`, and `GET auth/two-factor` gains `required_by`.
+  - Workspace resources gain `requires_two_factor` and `you_comply`, invitation details `workspace.requires_two_factor`, API tokens `awaiting_two_factor`, and the member list `user.two_factor_enabled` for owners while the flag is on.
+  - Migration `2026_12_23_000005` adds a nullable column to `workspaces`. Run it before the new containers start.
 - **Email and password changes of an account are in the audit trail.** `account.email_change_requested`, `account.email_changed`, `account.password_changed` (metadata `first_password`), and `account.password_reset`, with the account as actor and subject, written with the change in one transaction. Never an address, a password, an IP address, or a user agent. The two-factor reset runbook in `docs/AUTHENTICATION.md` uses them.
 
 ### Changed

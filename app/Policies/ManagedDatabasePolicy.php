@@ -36,12 +36,12 @@ final class ManagedDatabasePolicy
 
     public function viewAny(User $user, Workspace $workspace): bool
     {
-        return $workspace->roleOf($user) !== null;
+        return $workspace->authorizedRoleOf($user) !== null;
     }
 
     public function create(User $user, Workspace $workspace): bool
     {
-        return $workspace->roleOf($user)?->managesProjects() === true;
+        return $workspace->authorizedRoleOf($user)?->managesProjects() === true;
     }
 
     public function view(User $user, ManagedDatabase $database): bool
@@ -67,6 +67,6 @@ final class ManagedDatabasePolicy
 
     private function roleOf(User $user, ManagedDatabase $database): ?WorkspaceRole
     {
-        return $database->workspace?->roleOf($user);
+        return $database->workspace?->authorizedRoleOf($user);
     }
 }

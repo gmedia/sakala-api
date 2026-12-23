@@ -29,6 +29,16 @@ final class ApiTokenResource extends JsonResource
         return $this;
     }
 
+    /** False for a token just made: that is refused while the workspace waits for the owner's second factor. */
+    private bool $awaitingTwoFactor = false;
+
+    public function awaitingTwoFactor(bool $awaitingTwoFactor): static
+    {
+        $this->awaitingTwoFactor = $awaitingTwoFactor;
+
+        return $this;
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -63,6 +73,11 @@ final class ApiTokenResource extends JsonResource
              * @var list<ApiTokenScope>
              */
             'inactive_scopes' => $this->role === null ? $scopes : ApiTokenScope::notAllowedFor($scopes, $this->role),
+            /**
+             * Whether the token is refused for now because its workspace requires two-factor authentication and the
+             * account has not turned it on. The same token works again once it has.
+             */
+            'awaiting_two_factor' => $this->awaitingTwoFactor,
             /** When the token stops working; never null for a token issued by Sakala. */
             'expires_at' => $token->expires_at?->toAtomString(),
             /** Whether the token has expired; it is listed until 30 days after `expires_at`, then pruned. */

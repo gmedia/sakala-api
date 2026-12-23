@@ -22,6 +22,10 @@ use App\Services\ApiToken\TokenWorkspaceBinding;
  * the teachers or invite anyone, and the teachers cannot leave it. Only the
  * class changes its members.
  *
+ * A member without two-factor authentication in a team that requires it gets
+ * WORKSPACE_TWO_FACTOR_REQUIRED for everything but `viewMembership` and
+ * `leave` (Workspace::authorizedRoleOf()).
+ *
  * No admin bypass: admin management of workspaces belongs to the admin API.
  */
 final class WorkspacePolicy
@@ -36,19 +40,30 @@ final class WorkspacePolicy
         return $user->actsThroughAccessToken() ? TokenWorkspaceBinding::verdictFor($user, $arguments) : null;
     }
 
-    public function view(User $user, Workspace $workspace): bool
+    /**
+     * The workspace itself, as the caller's own list shows it. The one read
+     * left to a member the team shut out for want of two-factor
+     * authentication, so the Console can explain. What is in the workspace is
+     * `view`.
+     */
+    public function viewMembership(User $user, Workspace $workspace): bool
     {
         return $workspace->roleOf($user) !== null;
     }
 
+    public function view(User $user, Workspace $workspace): bool
+    {
+        return $workspace->authorizedRoleOf($user) !== null;
+    }
+
     public function createProject(User $user, Workspace $workspace): bool
     {
-        return $workspace->roleOf($user)?->managesProjects() === true;
+        return $workspace->authorizedRoleOf($user)?->managesProjects() === true;
     }
 
     public function update(User $user, Workspace $workspace): bool
     {
-        return ! $workspace->isClassSeat() && $workspace->roleOf($user) === WorkspaceRole::Owner;
+        return ! $workspace->isClassSeat() && $workspace->authorizedRoleOf($user) === WorkspaceRole::Owner;
     }
 
     public function delete(User $user, Workspace $workspace): bool
@@ -61,8 +76,9 @@ final class WorkspacePolicy
         return $this->update($user, $workspace);
     }
 
+    /** Also open to a member the team shut out for want of two-factor authentication. */
     public function leave(User $user, Workspace $workspace): bool
     {
-        return ! $workspace->isClassSeat() && $this->view($user, $workspace);
+        return ! $workspace->isClassSeat() && $this->viewMembership($user, $workspace);
     }
 }

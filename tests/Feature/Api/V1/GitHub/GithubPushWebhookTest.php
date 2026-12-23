@@ -344,6 +344,22 @@ test('a push to a team project whose creator left deploys as the longest-standin
     Http::assertNotSent(fn ($request): bool => str_contains($request->url(), 'api.github.com/repositories/'));
 });
 
+test('a push still deploys as a creator or owner the team shut out for want of two-factor authentication', function (bool $creatorLeft): void {
+    enableTwoFactor();
+    $project = pushProject();
+    $owner = User::factory()->create();
+    OAuthAccount::factory()->for($owner)->create(['provider' => 'github', 'access_token' => 'first-owner-token']);
+    $project->githubInstallation->users()->attach([$project->user_id, $owner->id], ['last_verified_at' => now()]);
+    $team = teamWorkspace($owner, $creatorLeft ? [] : [[$project->user, WorkspaceRole::Member]]);
+    $project->update(['workspace_id' => $team->id]);
+    requireTwoFactorOf($team);
+
+    sendPush($this, pushPayload())->assertOk();
+
+    expect(Deployment::query()->where('project_id', $project->id)->sole()->requested_by)->toBe($creatorLeft ? $owner->id : $project->user_id)
+        ->and(AuditEvent::query()->where('action', 'project.auto_deploy_skipped')->exists())->toBeFalse();
+})->with(['creator' => false, 'owner' => true]);
+
 test('a skipped push on a team project tells its owners and members, not its viewers', function (): void {
     $project = pushProject(['status' => ProjectStatus::Suspended]);
     $owner = User::factory()->create();

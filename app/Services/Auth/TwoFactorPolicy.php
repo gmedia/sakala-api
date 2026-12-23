@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Enums\TwoFactorRequirement;
 use App\Enums\UserRole;
 use App\Models\User;
 
@@ -37,13 +38,36 @@ final class TwoFactorPolicy
         return config('sakala.two_factor.enabled') === true;
     }
 
-    /**
-     * Whether this account must have a second factor: it cannot turn it off,
-     * and without one it has no admin powers (User::isAdmin()).
-     */
-    public static function requiredFor(User $user): bool
+    /** Whether the account's admin role needs a second factor: without one it has no admin powers (User::isAdmin()). */
+    public static function requiredByAdminRole(User $user): bool
     {
         return self::enabled() && $user->role === UserRole::Admin;
+    }
+
+    /**
+     * Why this account must keep its second factor; empty when it may turn it
+     * off. A plain member of a requiring team may: only that team then closes
+     * to them (Workspace::authorizedRoleOf()).
+     *
+     * @return list<TwoFactorRequirement>
+     */
+    public static function requirementsOf(User $user): array
+    {
+        if (! self::enabled()) {
+            return [];
+        }
+
+        $requirements = [];
+
+        if (self::requiredByAdminRole($user)) {
+            $requirements[] = TwoFactorRequirement::AdminRole;
+        }
+
+        if ($user->ownedTeamsRequiringTwoFactor()->exists()) {
+            $requirements[] = TwoFactorRequirement::TeamOwner;
+        }
+
+        return $requirements;
     }
 
     public function challengesPerMinute(): int

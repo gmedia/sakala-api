@@ -19,7 +19,9 @@ use App\Models\WorkspaceMember;
  * - it is bound to a workspace (a legacy row without one never passes);
  * - it has an expiry that has not passed (Sanctum alone accepts a token
  *   without one);
- * - its user is still a member of that workspace, read fresh.
+ * - its user is still a member of that workspace and, where it requires
+ *   two-factor authentication, has it on, read fresh: turning it on makes the
+ *   same token work again.
  */
 final class ApiTokenAuthentication
 {
@@ -39,6 +41,7 @@ final class ApiTokenAuthentication
         return WorkspaceMember::query()
             ->where('workspace_id', $token->workspace_id)
             ->where('user_id', $token->tokenable_id)
+            ->usable()
             ->exists();
     }
 }

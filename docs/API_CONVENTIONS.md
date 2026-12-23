@@ -120,7 +120,10 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `TWO_FACTOR_ALREADY_ENABLED` | `409` | Mendaftar saat verifikasi dua langkah sudah aktif. | - |
 | `TWO_FACTOR_NOT_ENABLED` | `409` | Mematikan, membuat ulang kode cadangan, atau mereset akun lain saat verifikasi dua langkah tidak aktif. | - |
 | `TWO_FACTOR_REQUIRED_FOR_ADMIN` | `403` | Akun admin harus mendaftar verifikasi dua langkah sebelum memakai route admin. Lihat [Wajib untuk admin](AUTHENTICATION.md#wajib-untuk-admin). | - |
-| `TWO_FACTOR_DISABLE_REFUSED` | `409` | Mematikan verifikasi dua langkah di akun yang wajib memakainya. | - |
+| `TWO_FACTOR_DISABLE_REFUSED` | `409` | Mematikan verifikasi dua langkah di akun yang wajib memakainya. | `required_by`, `workspaces` |
+| `WORKSPACE_TWO_FACTOR_REQUIRED` | `403` | Workspace mewajibkan verifikasi dua langkah dan anggota ini belum mengaktifkannya. Bisa muncul di semua endpoint workspace dan isinya. Lihat [Wajib di tim](AUTHENTICATION.md#wajib-di-tim), juga untuk dua kode berikut. | `workspace_id`, `workspace_name` |
+| `TWO_FACTOR_NEEDED_TO_REQUIRE` | `422` | Owner harus mengaktifkannya di akunnya sendiri sebelum mewajibkannya untuk tim. | - |
+| `TWO_FACTOR_UNAVAILABLE` | `409` | Tim tidak bisa mulai mewajibkannya selama fiturnya mati di instalasi ini. | - |
 | `TWO_FACTOR_SELF_RESET` | `409` | Admin mereset verifikasi dua langkah akunnya sendiri. | - |
 | `TWO_FACTOR_RESET_TARGET_IS_ADMIN` | `409` | Akun yang direset masih admin; cabut perannya dulu. | - |
 | `ADMIN_ACCOUNT_CANNOT_BE_DELETED` | `409` | Admin menghapus akunnya sendiri. | - |
@@ -1120,6 +1123,8 @@ Admin tetap punya semua kuasanya atas project. Pengguna di luar workspace meneri
 
 Langganan realtime berbeda: channel privat `deployment.{id}` diotorisasi sekali, saat berlangganan lewat `/broadcasting/auth`, dan server realtime tidak memeriksa ulang di setiap event. Anggota yang dikeluarkan tetap menerima event dari langganan yang sudah terbuka sampai koneksinya tersambung ulang, lalu ditolak. Isinya sama dengan yang sudah bisa ia baca sebelum dikeluarkan, dan log sudah diredaksi.
 
+Tim bisa mewajibkan verifikasi dua langkah. Anggota yang belum mengaktifkannya tetap anggota, tetapi isi workspace menjawab `403 WORKSPACE_TWO_FACTOR_REQUIRED` sampai ia mendaftar; hanya daftar dan detail workspace serta `leave` yang terbuka. Aturan lengkapnya di [Wajib di tim](AUTHENTICATION.md#wajib-di-tim).
+
 Tim selalu punya setidaknya satu owner: pemilik terakhir tidak bisa keluar, dikeluarkan, atau diturunkan (`409 LAST_WORKSPACE_OWNER`). Keputusan itu diambil di bawah row lock workspace, juga saat menghapus akun, yang mengunci semua tim tempat akun itu menjadi owner sebelum menghitung ulang siapa pemilik lainnya, sehingga dua owner yang keluar bersamaan tidak bisa meninggalkan tim tanpa owner. Owner yang keluar, dikeluarkan, diturunkan, atau menghapus akunnya ikut mencabut undangan tertunda yang ia kirim (`workspace.invitation_revoked` dengan `reason`). Workspace pribadi tidak bisa diganti namanya, dihapus, ditinggalkan, atau diberi anggota (`409 WORKSPACE_IS_PERSONAL`).
 
 Ruang peserta (`type = class_seat`, ADR-026) dibuat saat seseorang bergabung ke kelas: peserta menjadi `owner`, staf kelas menjadi `viewer`. Anggotanya hanya berubah lewat kelas: staf yang ditambah pengajar langsung menjadi `viewer` di semua ruang peserta kelas itu, dan staf yang dicabut, keluar dari host, dikeluarkan, atau (untuk pengajar) diturunkan menjadi `viewer` di host langsung kehilangan peran `viewer`-nya. Pengajar terakhir kelas ditolak `409 CLASSROOM_LAST_TEACHER`. Menghapus akun peserta ikut menghapus ruang pesertanya seperti workspace pribadi. `WorkspacePolicy` menolak ganti nama, hapus, kelola anggota, undangan, dan keluar untuk siapa pun (`403` generik), dan action-nya menolak lagi dengan `409 WORKSPACE_MANAGED_BY_CLASSROOM`. Ruang peserta tidak menghitung jatah tim. Lihat [Sakala Learn](LEARN.md).
@@ -1129,10 +1134,10 @@ Ruang peserta (`type = class_seat`, ADR-026) dibuat saat seseorang bergabung ke 
 | `GET /api/v1/app/workspaces` | Pengguna | Workspace pemanggil, yang pribadi lebih dulu, masing-masing dengan `role` pemanggil, `projects_count`, dan `active_deployments_count`. |
 | `POST /api/v1/app/workspaces` | Email terverifikasi | `201`. Body `name` (maks. 100) dan `slug` opsional (format username, maks. 50, unik; dibuat dari nama bila kosong). Pemanggil menjadi owner. |
 | `GET /api/v1/app/workspaces/{workspace}` | Anggota | Workspace dengan `role` pemanggil. |
-| `PATCH /api/v1/app/workspaces/{workspace}` | Owner tim | Body `name`. `slug` tidak berubah. |
+| `PATCH /api/v1/app/workspaces/{workspace}` | Owner tim | Body `name` (wajib bila `require_two_factor` tidak dikirim) dan `require_two_factor` (boolean). `slug` tidak berubah. |
 | `DELETE /api/v1/app/workspaces/{workspace}` | Owner tim | `204`, hanya bila tidak ada project dan database (database yang sedang dihapus tidak dihitung); selain itu `409 WORKSPACE_NOT_EMPTY`. Project yang sudah dihapus menunggu purge tanpa workspace, dan environment variable-nya langsung dihapus. |
 | `POST /api/v1/app/workspaces/{workspace}/leave` | Anggota tim | `204`. |
-| `GET /api/v1/app/workspaces/{workspace}/members` | Anggota | `id` (ID keanggotaan), `role`, `joined_at`, `user` (`id`, `name`, `username`, `avatar_url`). `user.email` hanya untuk owner, dan tidak pernah di ruang peserta (`class_seat`). |
+| `GET /api/v1/app/workspaces/{workspace}/members` | Anggota | `id` (ID keanggotaan), `role`, `joined_at`, `user` (`id`, `name`, `username`, `avatar_url`). `user.email` hanya untuk owner, begitu juga `user.two_factor_enabled` (boolean, tidak ada saat `SAKALA_TWO_FACTOR_ENABLED` mati); keduanya tidak pernah ada di ruang peserta (`class_seat`). |
 | `PATCH /api/v1/app/workspaces/{workspace}/members/{member}` | Owner tim | Body `role`. |
 | `DELETE /api/v1/app/workspaces/{workspace}/members/{member}` | Owner tim | `204`. Keanggotaan dari workspace lain dijawab `404`. |
 | `GET /api/v1/app/workspaces/{workspace}/invitations` | Owner tim | Undangan yang masih tertunda, termasuk yang kedaluwarsa sampai dibersihkan. Yang sudah diterima, ditolak, atau dicabut tidak ikut. |
@@ -1143,7 +1148,7 @@ Ruang peserta (`type = class_seat`, ADR-026) dibuat saat seseorang bergabung ke 
 | `POST /api/v1/app/workspace-invitations/{invitation}/accept` | Penerima | `WorkspaceResource` dengan peran barunya. Body `token` opsional. |
 | `POST /api/v1/app/workspace-invitations/{invitation}/decline` | Penerima | `204`. Body `token` opsional. |
 
-`WorkspaceResource` berisi `id`, `name`, `slug`, `type`, `role` (peran pemanggil), `limit_profile` (`id`, `name`, atau `null` untuk default tipenya), `default_region` (region yang dipakai proyek dan database workspace ini bila tidak memilih sendiri, dari profil batas; `null` berarti region mana pun, termasuk untuk workspace tanpa profil), `projects_count`, `active_deployments_count`, `classroom` (selalu ada: untuk ruang peserta `class_seat` kelasnya, `id`, `name`, `status`, `ends_at`; `null` untuk tipe lain, lihat [Menemukan kelas dari ruang peserta](LEARN.md#menemukan-kelas-dari-ruang-peserta)), dan `created_at`. Semua anggota, termasuk viewer, menerimanya.
+`WorkspaceResource` berisi `id`, `name`, `slug`, `type`, `role` (peran pemanggil), `limit_profile` (`id`, `name`, atau `null` untuk default tipenya), `default_region` (region yang dipakai proyek dan database workspace ini bila tidak memilih sendiri, dari profil batas; `null` berarti region mana pun, termasuk untuk workspace tanpa profil), `requires_two_factor` (boolean, setelan tim; `false` untuk tipe lain), `you_comply` (boolean; `false` berarti isi workspace tertutup bagi pemanggil sampai ia mengaktifkan verifikasi dua langkah), `projects_count`, `active_deployments_count`, `classroom` (selalu ada: untuk ruang peserta `class_seat` kelasnya, `id`, `name`, `status`, `ends_at`; `null` untuk tipe lain, lihat [Menemukan kelas dari ruang peserta](LEARN.md#menemukan-kelas-dari-ruang-peserta)), dan `created_at`. Semua anggota, termasuk viewer, menerimanya.
 
 ### Membuat Tim
 
@@ -1181,7 +1186,7 @@ Setelah itu, menerima masih bisa dijawab `403 INVITATION_EMAIL_MISMATCH` (undang
 | `role` | `owner`, `member`, atau `viewer` | Peran yang ditawarkan. |
 | `expires_at` | string (ISO 8601) | Batas waktu menerima. |
 | `created_at` | string (ISO 8601) atau `null` | Waktu undangan dibuat. |
-| `workspace` | object | `id`, `name`, `slug` tim. |
+| `workspace` | object | `id`, `name`, `slug` tim, dan `requires_two_factor`: tim mewajibkan verifikasi dua langkah, jadi baru terbuka setelah penerimanya mengaktifkannya. |
 | `invited_by` | object atau `null` | `id`, `name`, `username` pengundang; `null` bila akunnya sudah dihapus. |
 | `restricted_to_invited_email` | boolean | `true` untuk undangan `owner`: hanya akun dengan alamat undangan yang terverifikasi yang bisa menerimanya. Alamatnya tidak pernah disertakan. |
 | `can_accept` | boolean | Apakah akun ini bisa menerimanya sekarang. |
@@ -1281,7 +1286,7 @@ Menghapus akun menghapus workspace pribadi dan project-nya seperti sebelumnya, j
 
 ### Audit
 
-Perubahan dicatat di `audit_events` dengan subject workspace, hanya berisi ID dan peran, tanpa email atau nama: `workspace.created`, `workspace.renamed`, `workspace.deleted`, `workspace.member_joined`, `workspace.member_left`, `workspace.member_removed`, `workspace.member_role_changed`, `workspace.invitation_created`, `workspace.invitation_revoked`, `workspace.invitation_declined`, dan `workspace.limit_profile_changed`.
+Perubahan dicatat di `audit_events` dengan subject workspace, hanya berisi ID dan peran, tanpa email atau nama: `workspace.created`, `workspace.renamed`, `workspace.deleted`, `workspace.member_joined`, `workspace.member_left`, `workspace.member_removed`, `workspace.member_role_changed`, `workspace.invitation_created`, `workspace.invitation_revoked`, `workspace.invitation_declined`, `workspace.two_factor_requirement_enabled`, `workspace.two_factor_requirement_disabled`, dan `workspace.limit_profile_changed`.
 
 ## Database
 

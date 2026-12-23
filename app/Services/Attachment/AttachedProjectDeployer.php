@@ -59,7 +59,7 @@ final class AttachedProjectDeployer
             return AttachedProjectDeployOutcomeData::skipped(AttachedRedeploySkipReason::ProjectSuspended);
         }
 
-        if ($requester === null || ! $requester->can('deploy', $project)) {
+        if ($requester === null || ! $requester->can('continueDeploy', $project)) {
             return AttachedProjectDeployOutcomeData::skipped(AttachedRedeploySkipReason::RequesterCannotDeploy);
         }
 

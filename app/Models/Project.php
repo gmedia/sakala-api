@@ -787,6 +787,7 @@ class Project extends Model
         }
 
         return $query->whereIn('workspace_id', WorkspaceMember::query()
+            ->usable()
             ->select('workspace_id')
             ->where('user_id', $user->id));
     }

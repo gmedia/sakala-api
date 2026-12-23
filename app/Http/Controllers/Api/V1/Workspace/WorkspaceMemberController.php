@@ -20,7 +20,8 @@ use Illuminate\Support\Facades\Gate;
 final class WorkspaceMemberController extends Controller
 {
     /**
-     * Members of the workspace. Any member may list them; only owners see email addresses, and nobody on a class seat.
+     * Members of the workspace. Any member may list them; only owners see email addresses
+     * and, while two-factor authentication is available, who has it on (`two_factor_enabled`); nobody does on a class seat.
      */
     public function index(Request $request, Workspace $workspace): AnonymousResourceCollection
     {
@@ -28,15 +29,15 @@ final class WorkspaceMemberController extends Controller
 
         /** @var User $user */
         $user = $request->user();
-        // A class seat's owner invites nobody (ADR-026), so the staff's addresses stay hidden there.
-        $showEmail = ! $workspace->isClassSeat() && WorkspaceMemberResource::canSeeEmails($workspace->roleOf($user));
+        // A class seat's owner invites nobody (ADR-026), so the staff's details stay hidden there.
+        $forOwner = ! $workspace->isClassSeat() && WorkspaceMemberResource::isOwner($workspace->authorizedRoleOf($user));
 
         $members = $workspace->members()
-            ->with('user')
+            ->with($forOwner ? WorkspaceMemberResource::OWNER_RELATIONS : ['user'])
             ->orderBy('created_at')
             ->orderBy('id')
             ->get()
-            ->map(fn (WorkspaceMember $member): WorkspaceMemberResource => (new WorkspaceMemberResource($member))->withEmail($showEmail));
+            ->map(fn (WorkspaceMember $member): WorkspaceMemberResource => (new WorkspaceMemberResource($member))->forOwner($forOwner));
 
         return WorkspaceMemberResource::collection($members);
     }
@@ -56,7 +57,7 @@ final class WorkspaceMemberController extends Controller
         $user = $request->user();
         $updated = $action->handle($user, $workspace, $member, $request->role());
 
-        return (new WorkspaceMemberResource($updated->load('user')))->withEmail(true);
+        return (new WorkspaceMemberResource($updated->load(WorkspaceMemberResource::OWNER_RELATIONS)))->forOwner(true);
     }
 
     /**
