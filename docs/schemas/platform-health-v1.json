@@ -103,6 +103,16 @@
               "expected_day": { "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] }
             }
           }
+        },
+        "realtime": {
+          "$ref": "#/$defs/check",
+          "if": { "$ref": "#/$defs/ran" },
+          "then": {
+            "required": ["reachable"],
+            "properties": {
+              "reachable": { "type": ["boolean", "null"] }
+            }
+          }
         }
       }
     }

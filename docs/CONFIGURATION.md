@@ -281,6 +281,23 @@ notifikasi serta pemeriksaan Learn dari commit yang sama tetap jalan. Console
 kehilangan pembaruan realtime itu saja; datanya sudah tersimpan dan tetap bisa
 dibaca lewat API.
 
+Setiap deploy control plane me-restart Reverb beberapa detik. Broadcast yang
+sudah di antrean lalu gagal terkirim ditangani `DeliverBroadcast`, middleware
+semua event turunan `QueuedBroadcast`:
+
+- **Reverb tidak menjawab.** Broadcast dicoba lagi setelah 5, 10, 20, dan 30
+  detik, dan job lain jalan di sela-selanya. Setelah umurnya 60 detik broadcast
+  dibuang tanpa menjadi job gagal: browser juga terputus dari Reverb, dan
+  Console membaca ulang lewat API begitu tersambung lagi. Satu kegagalan
+  berlaku untuk semua broadcast selama 10 detik, jadi Reverb yang lama mati
+  tidak menahan worker. Gangguan yang lama terlihat di pemeriksaan `realtime`
+  milik [`platform:health`](PLATFORM_HEALTH.md#realtime).
+- **Reverb menjawab tetapi menolak**, misalnya credential salah atau payload
+  terlalu besar. Broadcast dicoba dengan jeda yang sama, lalu menjadi job gagal.
+- **Baris log yang umurnya lebih dari 120 detik** (`deployment.log.created`),
+  misalnya karena worker sempat mati, tidak dikirim. Perubahan status dan event
+  tetap dikirim walaupun terlambat.
+
 `REVERB_HOST`, `REVERB_PORT`, dan `REVERB_SCHEME` pada API menunjuk ke endpoint
 internal Reverb yang dipakai broadcaster server-side. Browser memakai public
 host, port, scheme, dan `REVERB_APP_KEY` melalui konfigurasi publik Console;
