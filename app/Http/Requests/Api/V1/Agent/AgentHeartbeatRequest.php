@@ -8,6 +8,7 @@ use App\Data\Agent\AgentHeartbeatData;
 use App\Data\Agent\BucketSizesData;
 use App\Data\Agent\CrashedWorkloadsData;
 use App\Data\Agent\DatabaseSizesData;
+use App\Data\Agent\WorkloadEgressData;
 use App\Data\Agent\WorkloadMetricsData;
 use App\Data\Agent\WorkloadProbesData;
 use App\Data\Agent\WorkloadReplicasData;
@@ -27,6 +28,7 @@ use App\Rules\EdgeAddress;
 use App\Rules\NetworkHost;
 use App\Rules\ObjectStorageEndpoint;
 use App\Rules\RegionSlug;
+use App\Services\Abuse\DetectorRules;
 use App\Services\Uptime\UptimePolicy;
 use App\Support\Runtime\RuntimeFeatures;
 use Carbon\CarbonImmutable;
@@ -57,6 +59,9 @@ final class AgentHeartbeatRequest extends FormRequest
 
     /** Key of the uptime checks under `metadata.workloads`. */
     public const PROBES_KEY = 'probes';
+
+    /** Key of the outbound connection counts under `metadata.workloads`. Read by WorkloadEgressData, not by rules(). */
+    public const EGRESS_KEY = 'egress';
 
     /** The fields of one uptime check, and no others. */
     public const PROBE_ITEM_KEYS = ['project_id', 'deployment_id', 'checked_at', 'outcome', 'status_code', 'failure', 'duration_ms'];
@@ -343,6 +348,7 @@ final class AgentHeartbeatRequest extends FormRequest
             bucketSizes: $this->bucketSizes(),
             valkeyUsage: $this->valkeyUsage(),
             workloadProbes: $this->workloadProbes(),
+            workloadEgress: $this->workloadEgress(),
         );
     }
 
@@ -355,7 +361,9 @@ final class AgentHeartbeatRequest extends FormRequest
      * every heartbeat for no reader. The database sizes go to `databases`,
      * the bucket usage to `buckets`, and the Valkey readings to `valkeys` the
      * same way. The uptime checks go to project_uptime_states, whether or not
-     * uptime alerts are on.
+     * uptime alerts are on. The outbound connection counts go to
+     * workload_egress_minutes, or nowhere while their detector is off: in
+     * the metadata the last ones would outlive their retention.
      *
      * @return array<string, mixed>
      */
@@ -364,7 +372,11 @@ final class AgentHeartbeatRequest extends FormRequest
         $metadata = (array) $this->input('metadata', []);
 
         if (is_array($metadata['workloads'] ?? null)) {
-            unset($metadata['workloads'][self::METRICS_KEY], $metadata['workloads'][self::PROBES_KEY]);
+            unset($metadata['workloads'][self::METRICS_KEY], $metadata['workloads'][self::PROBES_KEY], $metadata['workloads'][self::EGRESS_KEY]);
+        }
+
+        if (is_array($metadata['detail_counts'] ?? null)) {
+            unset($metadata['detail_counts'][self::EGRESS_KEY]);
         }
 
         unset($metadata[self::DATABASES_KEY], $metadata[self::BUCKETS_KEY], $metadata[self::VALKEYS_KEY]);
@@ -470,6 +482,34 @@ final class AgentHeartbeatRequest extends FormRequest
         $items = $this->validated('metadata.workloads.'.self::PROBES_KEY);
 
         return $items === null ? null : WorkloadProbesData::fromReport($items);
+    }
+
+    /**
+     * The outbound connection counts, only while their detector is on. They
+     * have no validation rule on purpose: whatever is wrong with them is left
+     * out and logged, and the heartbeat goes on.
+     */
+    private function workloadEgress(): ?WorkloadEgressData
+    {
+        $report = $this->input('metadata.workloads.'.self::EGRESS_KEY);
+
+        if ($report === null || ! DetectorRules::egressEnabled()) {
+            return null;
+        }
+
+        $egress = WorkloadEgressData::fromReport($report);
+
+        if ($egress === null || $egress->dropped > 0) {
+            $agent = $this->input('agent');
+
+            Log::warning('abuse.egress_dropped', [
+                'agent_node_id' => $agent instanceof AgentNode ? $agent->id : null,
+                'whole_report' => $egress === null,
+                'items' => $egress?->dropped,
+            ]);
+        }
+
+        return $egress;
     }
 
     private function databaseSizes(): ?DatabaseSizesData

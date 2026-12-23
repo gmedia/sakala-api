@@ -79,6 +79,12 @@ final class AbuseReportJournal
         $locked->assigned_to ??= $admin->id;
     }
 
+    /** Back to `new`, with its assignee, so that `platform:health` tells maintainers again. */
+    public function announceAgain(AbuseReport $locked): void
+    {
+        $locked->status = AbuseReportStatus::New;
+    }
+
     /**
      * Refuses a text for the project's people that names a reporter:
      * the report's own, or for an appeal the one behind the suspension. A

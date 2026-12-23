@@ -80,7 +80,7 @@ Admin memutuskan dari antrean, di `admin/abuse-reports/{report}`:
 
 `message` dibaca pengelola proyek apa adanya, lewat notifikasi dan email yang selalu dikirim. Pesan yang memuat nama atau email pelapor di balik penangguhan itu ditolak. `resolve`, `dismiss`, dan `duplicate` tidak berlaku untuk banding (`409 ABUSE_REPORT_IS_APPEAL`), dan dua endpoint di atas hanya untuk banding (`409 ABUSE_REPORT_NOT_APPEAL`).
 
-Detail banding membawa `appeal`: `appellant`, `decision`, `suspension` (alasan, waktu, dan admin yang menangguhkan), dan `suspended_by_you`. Bila yang terakhir `true`, Console memperingatkan bahwa sebaiknya maintainer lain yang memutuskan. Admin yang sama tetap boleh, karena bisa jadi tidak ada yang lain; audit event-nya mencatat `decider_suspended`, dan `decider_is_appellant` bila admin itu sendiri yang mengajukan banding.
+Detail banding membawa `appeal`: `appellant`, `decision`, `suspension` (alasan, waktu, admin yang menangguhkan, dan `automatic`), dan `suspended_by_you`. Bila yang terakhir `true`, Console memperingatkan bahwa sebaiknya maintainer lain yang memutuskan. Admin yang sama tetap boleh, karena bisa jadi tidak ada yang lain; audit event-nya mencatat `decider_suspended`, dan `decider_is_appellant` bila admin itu sendiri yang mengajukan banding.
 
 Membuka penangguhan dari halaman proyek menutup bandingnya sebagai `lifted` tanpa pesan, dan menghapus proyek menutupnya sebagai `withdrawn`. Selama fitur ini menyala, pemberitahuan penangguhan dan pesan `PROJECT_SUSPENDED` menunjuk ke halaman proyek di Console untuk banding, dengan email sebagai cadangan.
 
@@ -116,7 +116,81 @@ Tindakan pada laporan `new` otomatis menjadikannya `triaging`. Menangguhkan proy
 
 ## Memberi tahu maintainer
 
-Laporan `new` berkategori phishing atau malware, dan banding yang baru masuk, membuat pemeriksaan `abuse_reports` di [`platform:health`](PLATFORM_HEALTH.md#abuse_reports) menjadi `problem` sampai admin mengambilnya. Skrip alert di host membacanya tiap dua menit dan mengirim ke Telegram setelah dua hasil berturut-turut, jadi pesannya datang sekitar empat menit setelah laporan masuk. Yang keluar dari server hanya nomor, ID, kategori, sumber, dan slug proyek.
+Laporan `new` berkategori phishing atau malware, temuan detektor, dan banding yang baru masuk, membuat pemeriksaan `abuse_reports` di [`platform:health`](PLATFORM_HEALTH.md#abuse_reports) menjadi `problem` sampai admin mengambilnya. Skrip alert di host membacanya tiap dua menit dan mengirim ke Telegram setelah dua hasil berturut-turut, jadi pesannya datang sekitar empat menit setelah laporan masuk. Yang keluar dari server hanya nomor, ID, kategori, sumber, dan slug proyek.
+
+## Detektor
+
+Dua detektor membuat laporan sendiri di antrean yang sama. Keduanya mati secara default dan hanya bekerja selama `SAKALA_ABUSE_REPORTS_ENABLED` menyala.
+
+| Aturan (`evidence.rule`) | Kapan | Kategori | Tingkat |
+| --- | --- | --- | --- |
+| `scan_severe` | Minimal 300 pasangan alamat dan port di luar port web dalam satu menit, selama 3 menit berturut-turut. Satu menit boleh hilang atau tidak lengkap. | `scanning` | `high` |
+| `scan_suspect` | Minimal 200 pasangan atau 100 alamat dalam satu menit, pada 2 dari 5 menit terakhir. Satu menit yang mencapai batas `scan_severe` juga cukup. | `scanning` | `medium` |
+| `fanout_sustained` | Minimal 50 alamat per menit pada 27 dari 30 menit terakhir. Tidak dilaporkan terpisah bila proyeknya sudah dicurigai memindai. | `proxy` | `low` |
+| `cpu_sustained` | Satu container memakai minimal 85 persen batas CPU-nya pada 55 dari 60 menit terakhir. | `mining` | `medium` bila tidak ada pengunjung selama jam itu, `low` bila ada |
+
+Satu masalah yang masih berlangsung adalah satu laporan. Temuan berikutnya menambah `occurrences`, `last_seen_at`, dan buktinya, dan menaikkan `severity` hanya bila temuannya memburuk. Setelah laporannya ditutup:
+
+- `dismiss` atau `duplicate`: temuan yang sama tidak dilaporkan lagi selama 7 hari.
+- `resolve`: dilaporkan lagi bila polanya muncul dari menit-menit yang seluruhnya baru.
+- Temuan yang lebih berat selalu dilaporkan.
+
+### Koneksi keluar
+
+Agent dengan capability `egress-watch` mengirim jumlah koneksi keluar baru per container tiap menit ([AGENT_API.md](AGENT_API.md)). API menjumlahkannya per proyek ke `workload_egress_minutes` dan menilainya setelah heartbeat tersimpan, jadi penilaian yang gagal tidak menggagalkan heartbeat. Alamat tujuan tidak pernah dikirim agent.
+
+Agent tidak melihat koneksi yang ditolak firewall. Dengan batas laju `enforce` (10 per detik, burst 100, per container) yang terlihat paling banyak sekitar 600 koneksi per menit ditambah burst, jadi batas 1.000 pasangan per menit di rancangan awal tidak akan pernah tercapai. Karena itu `scan_severe` tidak melihat banyaknya koneksi, melainkan pasangan **di luar port 80, 443, dan 53** (`off_web_pairs`). Angka itu dihitung sebagai batas bawah: jumlah pasangan dikurangi semua koneksi yang mungkin menuju port tersebut. Perkiraan per menit:
+
+| Aplikasi | Koneksi | Pasangan | `off_web_pairs` | Hasil |
+| --- | --- | --- | --- | --- |
+| `nmap` ke satu host, `enforce` | 600 | 300 sampai 600 | 300 sampai 600 | `scan_severe` setelah 3 menit; `scan_suspect` bila host-nya diam dan `nmap` mengulang tiap port |
+| `nmap` ke satu host, `audit` | 6.120 | 2.048 (batas hitung) | lebih dari 2.000 | `scan_severe` setelah 3 menit |
+| Mencari SSH terbuka di satu jaringan, `enforce` | 600 | 600 | 600 | `scan_severe` setelah 3 menit |
+| `nmap` 1.000 port, `enforce` | 600, selesai dalam 2 menit | 600 | sekitar 600 | `scan_suspect` |
+| Crawler 600 halaman di 25 situs | 660 | 30 | 0 | tidak ada |
+| Pemeriksa tautan, 550 host | 600 | 551 | 0 | `scan_suspect`, admin yang menilai |
+| Pengirim webhook ke 200 penerima, belasan di port khusus | 600 | 201 | di bawah 20 | `scan_suspect`, admin yang menilai |
+| API dan database, koneksi baru tiap permintaan | 3.000 | 10 | 0 | tidak ada |
+
+`off_web_pairs` sebuah proyek adalah angka tertinggi dari satu container, bukan jumlahnya, karena beberapa replika bisa menuju alamat yang sama. Jadi aplikasi yang tidak satu pun container-nya menghubungi 300 tujuan berbeda di luar port web dalam satu menit tidak bisa mencapai `scan_severe`, secepat apa pun koneksinya dan berapa pun replikanya.
+
+Batasnya yang perlu diketahui admin:
+
+- Pemindaian yang hanya menyasar port 80 atau 443 terlihat seperti crawler, jadi berhenti di `scan_suspect`. Pemindai yang sengaja mencampur koneksi web juga bisa menekan `off_web_pairs`.
+- Agent hanya menyebut 5 port teratas, dan API menganggap port web yang mungkin tidak tersebut seramai port kelima. Akibatnya pemindaian 9 sampai 15 port yang dibagi rata di bawah `enforce` bisa terhitung 230 sampai 300 dan berhenti di `scan_suspect`.
+- Pemindaian yang berhenti sejenak tiap dua menit, atau dibagi ke beberapa container, juga berhenti di `scan_suspect`.
+- Aplikasi peer-to-peer (BitTorrent, WebRTC) dan FTP pasif dengan ratusan port acak bisa mencapai `scan_severe` walau tidak memindai.
+- Semua angka adalah batas bawah. Event yang hilang atau menit yang tidak penuh tidak menggugurkan angka tinggi, tetapi menit seperti itu (diamati di bawah 45 detik, atau `lost_events` bukan 0) juga tidak dianggap bukti bahwa proyeknya tenang. Heartbeat tanpa data ini berarti tidak diketahui, bukan nol.
+- Agent hanya melaporkan container dengan minimal 60 koneksi baru atau 20 alamat per menit, jadi batas yang disetel di bawah itu tidak berpengaruh. Batas `scan_severe` harus tetap jauh di bawah 600 selama batas lajunya 10 per detik.
+- Selain `off_web_pairs`, angka beberapa container dijumlahkan, jadi tujuan yang sama dari dua replika dihitung dua kali dan bisa memicu `scan_suspect`.
+
+### Penangguhan otomatis
+
+Dengan `SAKALA_ABUSE_AUTO_SUSPEND_EGRESS` menyala, `scan_severe` langsung menangguhkan proyeknya. Hanya aturan itu; detektor CPU tidak pernah menangguhkan. Jalurnya sama dengan penangguhan oleh admin: pemilik mendapat notifikasi dan email dengan alasan tetap yang menyebut banding, dan proyeknya bisa dibanding seperti biasa. Audit event-nya memakai aktor `system` dengan ID `abuse:egress`, tanpa alamat IP. Laporannya menjadi `new` lagi walau sudah diambil admin, tanpa mengganti penanggung jawabnya, jadi maintainer selalu diberi tahu. Hal yang sama terjadi saat temuannya memburuk (`escalated`).
+
+Setelah admin membuka penangguhan sebuah proyek, siapa pun yang menangguhkannya, penangguhan otomatis tidak berlaku untuk proyek itu selama 7 hari. Pemindaian yang berlanjut tetap masuk antrean sebagai laporan `high`.
+
+### CPU
+
+`abuse:detect-cpu` berjalan tiap 10 menit di atas `project_metric_minutes`, per container, dengan batas CPU deployment atau batas worker-nya sendiri. Deployment yang tidak mencatat batas tidak dinilai.
+
+- **Build** berjalan di BuildKit, bukan di container proyek, jadi tidak terlihat. Begitu juga **release command dan job terjadwal**, yang tidak dikirim sebagai metrik.
+- **Worker yang memang sibuk**, misalnya render video selama satu jam, terlihat sama dengan penambang. Karena itu detektor ini hanya melapor. Admin menilainya dan `dismiss` membuatnya diam 7 hari; container-nya tetap dibatasi kuotanya.
+
+### Bukti di detail laporan
+
+`GET admin/abuse-reports/{report}` membawa `evidence`, `null` untuk laporan dari orang:
+
+| Field | Isi |
+| --- | --- |
+| `rule`, `severity` | Aturan terberat yang tercapai dan tingkat menurut detektor. `severity` laporannya bisa sudah diubah admin. |
+| `thresholds` | Batas yang berlaku saat itu, termasuk `minutes`. |
+| `peak` | Angka tertinggi per ukuran selama laporan terbuka. |
+| `top_dst_ports` | Paling banyak 5 port tujuan di menit terakhir: `protocol`, `port`, `new_conns`. Hanya koneksi keluar. |
+| `container`, `had_requests` | Container yang dinilai (`deployment_id`, `process`, `replica`, `cpu_limit_millis`) dan apakah ada pengunjung selama jam itu. Hanya CPU. |
+| `minutes` | Paling banyak 60 menit terbaru, terlama dulu. Koneksi keluar: `ended_at`, `observed_seconds`, `lost_events`, `containers`, `new_conns`, `distinct_dst_ips`, `distinct_dst_pairs`, `distinct_dst_ports`, `off_web_pairs`, `distinct_capped`. CPU: `ended_at`, `cpu_percent_of_limit`. |
+
+Riwayatnya punya jenis `detected` dan `escalated` (`metadata.rule`, `metadata.severity`), dan `project_suspended` dengan `metadata.automatic` untuk penangguhan otomatis. Di detail banding, `appeal.suspension.automatic` bernilai `true` dan `suspended_by` `null`.
 
 ## Data dan retensi
 
@@ -124,7 +198,7 @@ Laporan `new` berkategori phishing atau malware, dan banding yang baru masuk, me
 
 `abuse:prune` berjalan tiap hari, juga saat fiturnya mati, dan menghapus laporan 12 bulan setelah ditutup beserta riwayatnya, begitu juga banding 12 bulan setelah diputuskan. Yang masih terbuka tidak pernah dihapus, jadi setiap laporan perlu ditutup. Laporan di balik penangguhan yang bandingnya masih terbuka juga tetap ada.
 
-Sumber `detector_egress` dan `detector_cpu` sudah disediakan untuk temuan otomatis, dengan indeks unik parsial yang menjaga satu laporan terbuka per proyek dan kategori. Belum ada yang menulisnya.
+`workload_egress_minutes` menyimpan jumlah koneksi keluar per proyek, node, dan menit selama 14 hari, tanpa alamat tujuan; `abuse:prune` menghapusnya juga saat fiturnya mati. Selama detektornya mati, data itu dibuang dari heartbeat dan tidak disimpan di mana pun, termasuk di `agent_nodes.metadata`. Angka yang masuk ke `evidence` sebuah laporan ikut masa simpan laporannya. Indeks unik parsial menjaga satu laporan detektor terbuka per proyek, sumber, dan kategori.
 
 ## Penghapusan akun dan ekspor data
 

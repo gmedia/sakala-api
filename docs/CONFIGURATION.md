@@ -152,6 +152,13 @@ SELECT p.slug FROM projects p JOIN deployments d ON d.id = p.active_deployment_i
 - `TURNSTILE_SECRET_KEY`: secret Cloudflare Turnstile untuk formulir itu, pasangan site key di landing. Tanpa nilai yang benar, setiap laporan publik ditolak dengan `error=unavailable`.
 - `SAKALA_ABUSE_REPORT_RATE_LIMIT`: laporan publik per jam per alamat IP (default 5).
 - `SAKALA_SUSPENSION_APPEAL_RATE_LIMIT`: banding per jam per akun (default 10).
+- `SAKALA_ABUSE_EGRESS_DETECTION_ENABLED`: menyimpan jumlah koneksi keluar per proyek dan menit dari node ber-capability `egress-watch` selama 14 hari, dan melaporkan pola pemindaian atau proxy ([ABUSE.md](ABUSE.md#detektor), default `false`). Butuh `SAKALA_ABUSE_REPORTS_ENABLED`. Selama mati, datanya dibuang. Di production baru boleh menyala setelah `privasi-v7` dan `penggunaan-wajar-v2` berlaku.
+- `SAKALA_ABUSE_AUTO_SUSPEND_EGRESS`: menangguhkan otomatis proyek yang memindai (`scan_severe`, default `false`). Butuh flag di atas. Nyalakan setelah laporannya terbukti tepat.
+- `SAKALA_ABUSE_EGRESS_SUSPECT_PAIRS` (default `200`) dan `SAKALA_ABUSE_EGRESS_SUSPECT_IPS` (default `100`): pasangan alamat dan port, atau alamat, per menit untuk `scan_suspect`.
+- `SAKALA_ABUSE_EGRESS_SEVERE_PAIRS`: pasangan di luar port 80, 443, dan 53 per menit untuk `scan_severe` (default `300`). Harus di bawah batas laju koneksi node per menit (600 secara default), atau tidak pernah tercapai.
+- `SAKALA_ABUSE_EGRESS_FANOUT_IPS`: alamat per menit untuk `fanout_sustained` (default `50`).
+- `SAKALA_ABUSE_CPU_DETECTION_ENABLED`: melaporkan container yang selama satu jam berada di batas CPU-nya (default `false`). Butuh `SAKALA_ABUSE_REPORTS_ENABLED`.
+- `SAKALA_ABUSE_CPU_PERCENT` (default `85`, paling tinggi 100) dan `SAKALA_ABUSE_CPU_MINUTES` (default `55`, paling tinggi 60): persen dari batas CPU, dan berapa dari 60 menit terakhir. Nilai kosong atau tidak masuk akal di semua batas detektor berarti default.
 
 ## Database dan Infrastruktur
 
