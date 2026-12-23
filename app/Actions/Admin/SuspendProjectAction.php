@@ -23,6 +23,7 @@ use App\Models\User;
 use App\Notifications\Project\ProjectSuspendedNotification;
 use App\Services\Notification\UserNotifier;
 use App\Services\Schedule\ScheduleRunCanceller;
+use App\Support\Abuse\SuspensionContact;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -278,13 +279,13 @@ final class SuspendProjectAction
      */
     private function notifyOwner(Project $project, string $reason): void
     {
-        $contact = (string) config('sakala.contact.abuse_email');
+        $contact = SuspensionContact::inApp();
 
         $this->notifier->sendToProject(
             $project,
             NotificationCategory::ProjectIssue,
             'Proyek ditangguhkan',
-            "{$project->name} ditangguhkan oleh admin Sakala, jadi trafiknya diputus dan belum bisa di-deploy. Alasannya: {$reason} Kalau menurutmu keputusan ini keliru, kirim email ke {$contact}.",
+            "{$project->name} ditangguhkan oleh admin Sakala, jadi trafiknya diputus dan belum bisa di-deploy. Alasannya: {$reason} Kalau menurutmu keputusan ini keliru, {$contact}.",
             mandatory: true,
         );
 

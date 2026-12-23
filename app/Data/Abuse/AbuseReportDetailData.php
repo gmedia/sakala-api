@@ -16,5 +16,7 @@ final readonly class AbuseReportDetailData
     public function __construct(
         public AbuseReport $report,
         public array $owners,
+        /** Who made the suspension an appeal is against; null for a report, or once that account is gone. */
+        public ?User $suspender,
     ) {}
 }

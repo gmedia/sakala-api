@@ -139,7 +139,7 @@ Apakah Reverb menjawab `GET /up` di `REVERB_HOST`, ditanya langsung saat pemerik
 
 ### `abuse_reports`
 
-[Laporan penyalahgunaan](ABUSE.md) yang perlu dilihat segera. `problem` selama ada laporan phishing atau malware, atau temuan detektor, yang masih `new`; reda setelah admin melakukan triage atau menutupnya. `skipped` selama `SAKALA_ABUSE_REPORTS_ENABLED` mati. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`. `platform-alerts.sh` yang belum mengenalnya mengirim alert umum untuk `problem`, tanpa isi `urgent_reports`.
+[Laporan penyalahgunaan](ABUSE.md) yang perlu dilihat segera. `problem` selama ada laporan phishing atau malware, temuan detektor, atau banding (`source` `appeal`) yang masih `new`; reda setelah admin melakukan triage atau memutuskannya. `skipped` selama `SAKALA_ABUSE_REPORTS_ENABLED` mati. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`. `platform-alerts.sh` yang belum mengenalnya mengirim alert umum untuk `problem`, tanpa isi `urgent_reports`.
 
 | Field | Tipe | Arti |
 | --- | --- | --- |

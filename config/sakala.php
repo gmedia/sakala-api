@@ -69,6 +69,8 @@ return [
         'notification_unsubscribe' => (int) env('SAKALA_NOTIFICATION_UNSUBSCRIBE_RATE_LIMIT', 10),
         // Per hour per IP: the public abuse report form.
         'abuse_report' => (int) env('SAKALA_ABUSE_REPORT_RATE_LIMIT', AbuseReportRules::DEFAULT_REPORTS_PER_HOUR),
+        // Per hour per user: appeals against a suspension.
+        'suspension_appeal' => (int) env('SAKALA_SUSPENSION_APPEAL_RATE_LIMIT', AbuseReportRules::DEFAULT_APPEALS_PER_HOUR),
         // Per minute per custom domain and, separately, per user: "check now"
         // asks the domain's name servers several questions each time (ADR-024).
         'custom_domain_check' => (int) env('SAKALA_CUSTOM_DOMAIN_CHECK_RATE_LIMIT', 6),
@@ -252,7 +254,8 @@ return [
         'enabled' => (bool) env('SAKALA_QUOTA_NOTICES_ENABLED', false),
     ],
 
-    // Abuse reports (docs/ABUSE.md): the public form and the admin queue. The
+    // Abuse reports (docs/ABUSE.md): the public form, the admin queue, and
+    // appeals against a suspension. The
     // form also needs services.turnstile.secret. Production stays off until the
     // privacy notice and acceptable use policy that cover it (privasi-v7,
     // penggunaan-wajar-v2) are in force.

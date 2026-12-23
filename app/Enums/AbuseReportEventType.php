@@ -31,6 +31,13 @@ enum AbuseReportEventType: string
 
     case MarkedDuplicate = 'marked_duplicate';
 
+    case AppealLifted = 'appeal_lifted';
+
+    case AppealUpheld = 'appeal_upheld';
+
+    /** The project was deleted while its appeal was open. */
+    case AppealWithdrawn = 'appeal_withdrawn';
+
     /** The `action` of the audit event written with it. */
     public function auditAction(): string
     {

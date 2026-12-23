@@ -22,6 +22,9 @@ enum AbuseReportSource: string
     /** Reserved: CPU use that looks like mining. Nothing writes it yet. */
     case DetectorCpu = 'detector_cpu';
 
+    /** An owner or member objects to a suspension (`POST app/projects/{project}/appeals`). */
+    case Appeal = 'appeal';
+
     /**
      * Sources written by a machine. They have at most one open report per
      * project and category (a partial unique index), which a repeated

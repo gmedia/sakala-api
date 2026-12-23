@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Actions\Abuse;
 
 use App\Data\Abuse\AbuseReportDetailData;
+use App\Enums\AbuseReportSource;
 use App\Models\AbuseReport;
+use App\Models\User;
 use App\Services\Abuse\OwnedProjects;
 
 /** One report with its timeline, the project it is about, and everything the actions on it can reach. */
@@ -26,6 +28,8 @@ final class GetAbuseReportDetailAction
             'original:id,reference',
             'events' => fn ($events) => $events->orderBy('id'),
             'events.actor:id,name',
+            'appellant:id,name',
+            'suspension',
         ]);
 
         $owners = [];
@@ -34,6 +38,12 @@ final class GetAbuseReportDetailAction
             $owners[] = ['user' => $owner, 'projects' => $this->ownedProjects->of($owner)];
         }
 
-        return new AbuseReportDetailData($report, $owners);
+        $suspension = $report->source === AbuseReportSource::Appeal ? $report->suspension : null;
+
+        return new AbuseReportDetailData(
+            $report,
+            $owners,
+            $suspension?->actor_type === User::class ? User::query()->find($suspension->actor_id, ['id', 'name']) : null,
+        );
     }
 }

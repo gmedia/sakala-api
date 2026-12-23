@@ -9,6 +9,7 @@ use App\Actions\Database\DetachDatabaseAction;
 use App\Actions\Deployment\CancelDeploymentAction;
 use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
+use App\Enums\AppealDecision;
 use App\Models\AgentCommand;
 use App\Models\AuditEvent;
 use App\Models\BucketAttachment;
@@ -18,6 +19,7 @@ use App\Models\Project;
 use App\Models\ProjectSchedule;
 use App\Models\User;
 use App\Models\ValkeyAttachment;
+use App\Services\Abuse\SuspensionAppeals;
 use App\Services\Runtime\ProjectWorkloadService;
 use App\Services\Schedule\ScheduleRunCanceller;
 use App\Support\Bucket\BucketAudit;
@@ -48,6 +50,7 @@ final class DeleteProjectAction
         private readonly CancelDeploymentAction $cancelDeployment,
         private readonly ProjectWorkloadService $workloads,
         private readonly ScheduleRunCanceller $scheduleRuns,
+        private readonly SuspensionAppeals $appeals,
     ) {}
 
     /**
@@ -112,6 +115,7 @@ final class DeleteProjectAction
             $this->deleteDomains($locked, $user);
 
             $locked->delete();
+            $this->appeals->closeOpenOf($locked->id, AppealDecision::Withdrawn);
 
             AuditEvent::create([
                 'actor_type' => $user !== null ? User::class : 'system',

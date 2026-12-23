@@ -2,7 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Actions\Abuse\SuspendReportedProjectAction;
+use App\Actions\Admin\SuspendProjectAction;
+use App\Data\Admin\ProjectControlData;
 use App\Models\AbuseReport;
+use App\Models\Project;
+use App\Models\User;
 use Illuminate\Support\Facades\Http;
 
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
@@ -37,4 +42,23 @@ function fakeTurnstile(bool $passes = true, array $errors = [], int $status = 20
 function abuseReportUrl(AbuseReport $report, string $suffix = ''): string
 {
     return "/api/v1/admin/abuse-reports/{$report->id}{$suffix}";
+}
+
+/**
+ * A project suspended by $admin, from a report when one is given.
+ */
+function suspendedProject(User $admin, Project $project, ?AbuseReport $report = null, string $reason = 'Halaman phishing.'): Project
+{
+    $data = new ProjectControlData($reason, null);
+
+    $report === null
+        ? app(SuspendProjectAction::class)->handle($project, $admin, $data)
+        : app(SuspendReportedProjectAction::class)->handle($admin, $report, $project->id, $data);
+
+    return $project->refresh();
+}
+
+function appealsUrl(Project $project): string
+{
+    return "/api/v1/app/projects/{$project->id}/appeals";
 }

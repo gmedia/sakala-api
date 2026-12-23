@@ -155,6 +155,8 @@ Route::prefix('admin')->middleware(['auth:web', EnsureAdminHasTwoFactor::class, 
                 ->middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::CUSTOM_DOMAINS);
             Route::post('{report}/lock-bucket', [AbuseReportActionController::class, 'lockBucket']);
             Route::post('{report}/lock-valkey', [AbuseReportActionController::class, 'lockValkey']);
+            Route::post('{report}/lift-suspension', [AbuseReportActionController::class, 'liftSuspension']);
+            Route::post('{report}/uphold-suspension', [AbuseReportActionController::class, 'upholdSuspension']);
         });
 
     // Usage & Abuse Signals Routes

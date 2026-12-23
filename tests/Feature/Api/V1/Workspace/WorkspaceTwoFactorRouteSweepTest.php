@@ -56,7 +56,7 @@ function workspaceRoutes(): array
 test('every route into a requiring team refuses an owner without two-factor authentication, except the listed ones', function (): void {
     Http::preventStrayRequests();
     config([
-        ...array_fill_keys(['sakala.workers.enabled', 'sakala.schedules.enabled', 'sakala.valkey.enabled', 'sakala.learn.enabled', 'sakala.uptime.enabled', 'sakala.runtime_log_search.enabled', 'sakala.custom_domains.enabled', 'sakala.usage_metering.enabled', 'sakala.email_delivery_enabled'], true),
+        ...array_fill_keys(['sakala.workers.enabled', 'sakala.schedules.enabled', 'sakala.valkey.enabled', 'sakala.learn.enabled', 'sakala.uptime.enabled', 'sakala.runtime_log_search.enabled', 'sakala.custom_domains.enabled', 'sakala.usage_metering.enabled', 'sakala.abuse_reports.enabled', 'sakala.email_delivery_enabled'], true),
         'sakala.rate_limits.api' => 10_000,
     ]);
     // An owner and a teacher: whoever may do the most.

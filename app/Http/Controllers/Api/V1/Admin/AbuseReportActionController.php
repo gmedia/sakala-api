@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Actions\Abuse\DecideSuspensionAppealAction;
 use App\Actions\Abuse\DisableReportedDomainAction;
 use App\Actions\Abuse\GetAbuseReportDetailAction;
 use App\Actions\Abuse\LockReportedResourceAction;
@@ -12,9 +13,11 @@ use App\Actions\Abuse\SuspendReportedProjectAction;
 use App\Exceptions\Abuse\AbuseReasonNamesReporterException;
 use App\Exceptions\Abuse\AbuseReportClosedException;
 use App\Exceptions\Abuse\AbuseReportMatchChangedException;
+use App\Exceptions\Abuse\AbuseReportNotAppealException;
 use App\Exceptions\Abuse\AbuseReportNotMatchedException;
 use App\Exceptions\Abuse\AbuseTargetStateException;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\Abuse\DecideSuspensionAppealRequest;
 use App\Http\Requests\Api\V1\Abuse\DisableReportedDomainRequest;
 use App\Http\Requests\Api\V1\Abuse\LockReportedBucketRequest;
 use App\Http\Requests\Api\V1\Abuse\LockReportedValkeyRequest;
@@ -129,6 +132,40 @@ final class AbuseReportActionController extends Controller
         $admin = $request->user();
 
         return $this->present($action->valkey($admin, $report, $request->valkeyId(), $request->reason()));
+    }
+
+    /**
+     * Decide an appeal by lifting the suspension, as `POST admin/projects/{project}/unsuspend` does. The project's
+     * people read `message` as it is. Also `409` with only `message`, as there: the suspension is still being
+     * carried out on the node, or a reused `Idempotency-Key`.
+     *
+     * @throws AbuseReportClosedException
+     * @throws AbuseReportNotAppealException
+     * @throws AbuseReportNotMatchedException
+     * @throws AbuseReasonNamesReporterException
+     */
+    #[HeaderParameter('Idempotency-Key', description: 'Unique key used to safely retry the request.', type: 'string', example: '550e8400-e29b-41d4-a716-446655440000')]
+    public function liftSuspension(DecideSuspensionAppealRequest $request, AbuseReport $report, DecideSuspensionAppealAction $action): AbuseReportDetailResource
+    {
+        /** @var User $admin */
+        $admin = $request->user();
+
+        return $this->present($action->lift($admin, $report, $request->toData()));
+    }
+
+    /**
+     * Decide an appeal by keeping the suspension. The project's people read `message` as it is, and may appeal again.
+     *
+     * @throws AbuseReportClosedException
+     * @throws AbuseReportNotAppealException
+     * @throws AbuseReasonNamesReporterException
+     */
+    public function upholdSuspension(DecideSuspensionAppealRequest $request, AbuseReport $report, DecideSuspensionAppealAction $action): AbuseReportDetailResource
+    {
+        /** @var User $admin */
+        $admin = $request->user();
+
+        return $this->present($action->uphold($admin, $report, $request->decisionMessage()));
     }
 
     private function present(AbuseReport $report): AbuseReportDetailResource

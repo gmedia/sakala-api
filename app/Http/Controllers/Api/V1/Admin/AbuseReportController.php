@@ -11,6 +11,7 @@ use App\Actions\Abuse\GetAbuseReportDetailAction;
 use App\Actions\Abuse\RecordAbuseReportAction;
 use App\Actions\Abuse\TriageAbuseReportAction;
 use App\Exceptions\Abuse\AbuseReportClosedException;
+use App\Exceptions\Abuse\AbuseReportIsAppealException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Abuse\AbuseReportNoteRequest;
 use App\Http\Requests\Api\V1\Abuse\DuplicateAbuseReportRequest;
@@ -65,7 +66,7 @@ final class AbuseReportController extends Controller
 
     /**
      * Take an open report, or take it over, and correct its category, severity, or project. Whoever triages last is
-     * the assignee. `422` for the category or project of a detector's report.
+     * the assignee. `422` for the category or project of a detector's report or an appeal.
      *
      * @throws AbuseReportClosedException
      */
@@ -90,6 +91,7 @@ final class AbuseReportController extends Controller
      * Close a report that was acted on (`actioned`). Changes no project.
      *
      * @throws AbuseReportClosedException
+     * @throws AbuseReportIsAppealException
      */
     public function resolve(AbuseReportNoteRequest $request, AbuseReport $report, CloseAbuseReportAction $action): AbuseReportDetailResource
     {
@@ -103,6 +105,7 @@ final class AbuseReportController extends Controller
      * Close a report that needs nothing done (`dismissed`).
      *
      * @throws AbuseReportClosedException
+     * @throws AbuseReportIsAppealException
      */
     public function dismiss(AbuseReportNoteRequest $request, AbuseReport $report, CloseAbuseReportAction $action): AbuseReportDetailResource
     {
@@ -114,9 +117,10 @@ final class AbuseReportController extends Controller
 
     /**
      * Close a report another one covers (`duplicate`). `422` when `duplicate_of` is this report, a duplicate itself,
-     * or gone.
+     * an appeal, or gone.
      *
      * @throws AbuseReportClosedException
+     * @throws AbuseReportIsAppealException
      */
     public function duplicate(DuplicateAbuseReportRequest $request, AbuseReport $report, CloseAbuseReportAction $action): AbuseReportDetailResource
     {

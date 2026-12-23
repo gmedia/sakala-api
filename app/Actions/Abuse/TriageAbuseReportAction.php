@@ -6,6 +6,7 @@ namespace App\Actions\Abuse;
 
 use App\Data\Abuse\TriageAbuseReportData;
 use App\Enums\AbuseReportEventType;
+use App\Enums\AbuseReportSource;
 use App\Exceptions\Abuse\AbuseReportClosedException;
 use App\Models\AbuseReport;
 use App\Models\Project;
@@ -31,10 +32,10 @@ final class TriageAbuseReportAction
      */
     public function handle(User $admin, AbuseReport $report, TriageAbuseReportData $data): AbuseReport
     {
-        // What a detector found is about the project it measured, and its dedupe key.
-        if ($report->source->isDetector() && ($data->projectId !== null || $data->category !== null)) {
+        // A detector's finding is about the project it measured, and both are its dedupe key; an appeal is about its suspension.
+        if (($report->source->isDetector() || $report->source === AbuseReportSource::Appeal) && ($data->projectId !== null || $data->category !== null)) {
             throw ValidationException::withMessages([
-                $data->projectId !== null ? 'project_id' : 'category' => ['Kategori dan proyek dari temuan otomatis tidak bisa diubah.'],
+                $data->projectId !== null ? 'project_id' : 'category' => ['Kategori dan proyek dari temuan otomatis atau banding tidak bisa diubah.'],
             ]);
         }
 

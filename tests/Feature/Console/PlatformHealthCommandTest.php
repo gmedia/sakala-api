@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\Abuse\SubmitSuspensionAppealAction;
 use App\Actions\Edge\GetEdgeRouteTableAction;
 use App\Actions\Usage\MeterUsageAction;
 use App\Actions\Usage\MeterUsageDayAction;
@@ -323,6 +324,18 @@ test('a new phishing or malware report, or a detector finding, is a problem unti
 
     AbuseReport::query()->update(['status' => AbuseReportStatus::Triaging]);
     expect(platformHealth()[1]['checks']['abuse_reports'])->toMatchArray(['status' => 'ok', 'open' => 4, 'urgent' => 0, 'urgent_reports' => []]);
+});
+
+test('an appeal nobody has opened is a problem, as an urgent report is', function (): void {
+    enableAbuseReports();
+    $project = suspendedProject(adminApiAdmin(), Project::factory()->create());
+    app(SubmitSuspensionAppealAction::class)->handle($project->user, $project, 'Tolong ditinjau.');
+
+    $check = platformHealth()[1]['checks']['abuse_reports'];
+
+    expect($check)->toMatchArray(['status' => 'problem', 'urgent' => 1])
+        ->and($check['urgent_reports'][0])->toMatchArray(['source' => 'appeal', 'project_slug' => $project->slug])
+        ->and(json_encode($check))->not->toContain('ditinjau');
 });
 
 test('the scheduler is a problem once its heartbeat is older than five minutes', function (): void {

@@ -35,6 +35,7 @@ use App\Http\Controllers\Api\V1\Project\ProjectMoveController;
 use App\Http\Controllers\Api\V1\Project\ProjectProcessController;
 use App\Http\Controllers\Api\V1\Project\ProjectRuntimeLogController;
 use App\Http\Controllers\Api\V1\Project\SkippedPushController;
+use App\Http\Controllers\Api\V1\Project\SuspensionAppealController;
 use App\Http\Controllers\Api\V1\Runtime\PilotLimitsController;
 use App\Http\Controllers\Api\V1\Runtime\RegionController;
 use App\Http\Controllers\Api\V1\Schedule\ProjectScheduleController;
@@ -93,6 +94,14 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
         ->name('api.v1.app.projects.metrics');
     Route::get('projects/{project}/skipped-pushes', SkippedPushController::class)
         ->name('api.v1.app.projects.skipped-pushes.index');
+    // Appeals against a suspension (docs/ABUSE.md); 404 while SAKALA_ABUSE_REPORTS_ENABLED is off.
+    Route::middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::ABUSE_REPORTS)->group(function (): void {
+        Route::get('projects/{project}/appeals', [SuspensionAppealController::class, 'index'])
+            ->name('api.v1.app.projects.appeals.index');
+        Route::post('projects/{project}/appeals', [SuspensionAppealController::class, 'store'])
+            ->middleware('throttle:suspension-appeal')
+            ->name('api.v1.app.projects.appeals.store');
+    });
     // Out of a class seat into the participant's personal workspace (ADR-026).
     // Not behind SAKALA_LEARN_ENABLED: classrooms:sweep deletes seats whether
     // or not the feature is on, so the way out must stay open too.

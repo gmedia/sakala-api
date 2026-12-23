@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Runtime;
 
+use App\Services\Abuse\AbuseReportRules;
 use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,7 +17,11 @@ final class ProjectSuspendedException extends RuntimeException implements Should
     {
         $contact = (string) config('sakala.contact.abuse_email');
 
-        parent::__construct("Proyek ini sedang ditangguhkan oleh admin, jadi belum bisa di-deploy. Kirim email ke {$contact} kalau kamu ingin mengajukan banding.");
+        $appeal = AbuseReportRules::enabled()
+            ? "Kamu bisa mengajukan banding dari halaman proyeknya, atau lewat email ke {$contact}."
+            : "Kirim email ke {$contact} kalau kamu ingin mengajukan banding.";
+
+        parent::__construct("Proyek ini sedang ditangguhkan oleh admin, jadi belum bisa di-deploy. {$appeal}");
     }
 
     public function render(Request $request): JsonResponse

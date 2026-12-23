@@ -316,6 +316,11 @@ class AppServiceProvider extends ServiceProvider
                 ->response(static fn (Request $request): RedirectResponse => AbuseReportFormRedirect::refused($request, AbuseReportFormError::RateLimited));
         });
 
+        RateLimiter::for('suspension-appeal', function (Request $request): Limit {
+            return Limit::perHour((int) config('sakala.rate_limits.suspension_appeal', AbuseReportRules::DEFAULT_APPEALS_PER_HOUR))
+                ->by('suspension-appeal:'.(string) ($request->user()?->getAuthIdentifier() ?? $request->ip()));
+        });
+
         RateLimiter::for('feedback', function (Request $request): Limit {
             $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip();
 

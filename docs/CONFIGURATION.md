@@ -148,9 +148,10 @@ SELECT p.slug FROM projects p JOIN deployments d ON d.id = p.active_deployment_i
 - `SAKALA_USAGE_RETENTION_MONTHS`: berapa bulan pemakaian harian dan sampel di baliknya disimpan sebelum `usage:prune` (harian, juga saat metering mati) menghapusnya (default `13`, paling kecil `1`).
 
 - `SAKALA_QUOTA_NOTICES_ENABLED`: memberi tahu pemilik dan anggota workspace saat sebuah kuota hampir atau sudah habis (default `false`), lewat `quotas:check` tiap 15 menit. Tidak membaca data metering, jadi tidak bergantung pada `SAKALA_USAGE_METERING_ENABLED`. Production tetap mati sampai pemberitahuan privasi yang memuatnya (`privasi-v6`) berlaku. Pemeriksaan pertama setelah dinyalakan tidak mengirim apa pun. Lihat [Pemberitahuan kuota](API_CONVENTIONS.md#pemberitahuan-kuota).
-- `SAKALA_ABUSE_REPORTS_ENABLED`: menyalakan formulir laporan penyalahgunaan publik dan antrean admin (default `false`). Selama mati, semua route-nya `404` dan tidak ada yang disimpan. Production menyalakannya hanya setelah `privasi-v7` dan `penggunaan-wajar-v2` berlaku. Lihat [ABUSE.md](ABUSE.md).
+- `SAKALA_ABUSE_REPORTS_ENABLED`: menyalakan formulir laporan penyalahgunaan publik, antrean admin, dan banding atas penangguhan (default `false`). Selama mati, semua route-nya `404` dan tidak ada yang disimpan. Production menyalakannya hanya setelah `privasi-v7` dan `penggunaan-wajar-v2` berlaku. Lihat [ABUSE.md](ABUSE.md).
 - `TURNSTILE_SECRET_KEY`: secret Cloudflare Turnstile untuk formulir itu, pasangan site key di landing. Tanpa nilai yang benar, setiap laporan publik ditolak dengan `error=unavailable`.
 - `SAKALA_ABUSE_REPORT_RATE_LIMIT`: laporan publik per jam per alamat IP (default 5).
+- `SAKALA_SUSPENSION_APPEAL_RATE_LIMIT`: banding per jam per akun (default 10).
 
 ## Database dan Infrastruktur
 

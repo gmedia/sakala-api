@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Http\Resources\Api\V1\Abuse;
 
 use App\Data\Abuse\AbuseReportDetailData;
+use App\Enums\AbuseReportSource;
+use App\Enums\AppealDecision;
 use App\Models\AbuseReportEvent;
 use App\Models\ManagedBucket;
 use App\Models\ManagedValkey;
 use App\Models\Project;
 use App\Models\ProjectDomain;
+use App\Services\Abuse\SuspensionAppeals;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -52,10 +55,27 @@ final class AbuseReportDetailResource extends JsonResource
              * @var string
              */
             'reason_template' => $report->category->reasonTemplate(),
-            /** The admins' note when it was closed. */
+            /**
+             * Only for `source` `appeal`: `description` is what the appellant wrote, and `resolution` what they were
+             * answered. `suspended_by_you` is true when you made the suspension; another maintainer should decide then,
+             * if there is one.
+             *
+             * @var array{appellant: array{id: int, name: string}|null, decision: AppealDecision|null, suspension: array{reason: string, suspended_at: string|null, suspended_by: array{id: int, name: string}|null}|null, suspended_by_you: bool}|null
+             */
+            'appeal' => $report->source === AbuseReportSource::Appeal ? [
+                'appellant' => AbuseReportResource::person($report->appellant),
+                'decision' => $report->appeal_decision,
+                'suspension' => $report->suspension === null ? null : [
+                    'reason' => $report->suspension->reason,
+                    'suspended_at' => $report->suspension->created_at?->toAtomString(),
+                    'suspended_by' => AbuseReportResource::person($this->resource->suspender),
+                ],
+                'suspended_by_you' => $request->user() !== null && SuspensionAppeals::suspendedBy($report->suspension, $request->user()),
+            ] : null,
+            /** The admins' note when it was closed; for an appeal, the answer the project's people read. */
             'resolution' => $report->resolution,
             /** @var array{id: int, name: string}|null */
-            'resolved_by' => AbuseReportResource::admin($report->resolver),
+            'resolved_by' => AbuseReportResource::person($report->resolver),
             'duplicate_of' => $report->original === null ? null : ['id' => $report->original->id, 'reference' => $report->original->reference],
             'workspace' => $workspace === null ? null : ['id' => $workspace->id, 'name' => $workspace->name, 'type' => $workspace->type->value],
             /**
@@ -117,7 +137,7 @@ final class AbuseReportDetailResource extends JsonResource
             'events' => $report->events->map(static fn (AbuseReportEvent $event): array => [
                 'id' => $event->id,
                 'type' => $event->type,
-                'actor' => AbuseReportResource::admin($event->actor),
+                'actor' => AbuseReportResource::person($event->actor),
                 'note' => $event->note,
                 'metadata' => $event->metadata,
                 'created_at' => $event->created_at->toAtomString(),
