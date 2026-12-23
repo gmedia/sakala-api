@@ -8,6 +8,8 @@ use App\Enums\DeploymentStatus;
 use App\Enums\LimitProfileSource;
 use App\Enums\WorkspaceRole;
 use App\Enums\WorkspaceType;
+use App\Exceptions\TwoFactor\WorkspaceTwoFactorRequiredException;
+use App\Services\Auth\TwoFactorPolicy;
 use Carbon\CarbonImmutable;
 use Database\Factories\WorkspaceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -36,6 +38,7 @@ use Illuminate\Database\Eloquent\Relations\HasOneThrough;
  * @property string|null $limit_profile_id
  * @property LimitProfileSource|null $limit_profile_source Who attached the profile; null without one (ADR-025).
  * @property CarbonImmutable|null $database_storage_warned_at When owners and members were told the workspace's databases passed 80 % of the storage quota; cleared below it.
+ * @property CarbonImmutable|null $two_factor_required_at Since when a team requires two-factor authentication of its members; null when it does not, and on every other type.
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property WorkspaceMember|null $membership Present when loaded through User::workspaces().
@@ -55,6 +58,9 @@ class Workspace extends Model
     /** On seatClassroom(): when a teacher removed the participant, or null. */
     public const SEAT_REMOVED_AT_ATTRIBUTE = 'seat_removed_at';
 
+    /** Set by withTwoFactorStateOf(). */
+    public const string AWAITS_TWO_FACTOR_ATTRIBUTE = 'awaits_two_factor';
+
     public function isPersonal(): bool
     {
         return $this->type === WorkspaceType::Personal;
@@ -67,8 +73,56 @@ class Workspace extends Model
     }
 
     /**
+     * The role that lets this user use the workspace, read fresh like
+     * roleOf(). What every policy asks: a member whose second factor is
+     * missing where the workspace requires one is told so instead of getting
+     * a role. Null for someone who is not a member, who learns nothing.
+     *
+     * @throws WorkspaceTwoFactorRequiredException
+     */
+    public function authorizedRoleOf(User $user): ?WorkspaceRole
+    {
+        $member = WorkspaceMember::query()
+            ->where('workspace_id', $this->id)
+            ->where('user_id', $user->id)
+            ->usable()
+            ->first(['id', 'role']);
+
+        if ($member === null) {
+            $this->ensureTwoFactorOf($user);
+        }
+
+        return $member?->role;
+    }
+
+    /**
+     * Refuses a member whose access waits for a second factor.
+     *
+     * @throws WorkspaceTwoFactorRequiredException
+     */
+    public function ensureTwoFactorOf(User $user): void
+    {
+        if ($this->awaitsTwoFactorOf($user)) {
+            throw new WorkspaceTwoFactorRequiredException($this);
+        }
+    }
+
+    /** Whether this user is a member, and shut out until they turn on two-factor authentication. */
+    public function awaitsTwoFactorOf(User $user): bool
+    {
+        return TwoFactorPolicy::enabled() && WorkspaceMember::query()
+            ->where('workspace_id', $this->id)
+            ->where('user_id', $user->id)
+            ->awaitingTwoFactor()
+            ->exists();
+    }
+
+    /**
      * The user's role here, read fresh: access is lost the moment a membership
-     * changes, so this is never cached across requests.
+     * changes, so this is never cached across requests. Says who someone is
+     * in the workspace, not that they may use it now: to authorize, call
+     * authorizedRoleOf(). tests/Unit/WorkspaceRoleUsageTest.php lists who may
+     * call this one, and why.
      */
     public function roleOf(User $user): ?WorkspaceRole
     {
@@ -153,6 +207,20 @@ class Workspace extends Model
     public function scopeWithSummaryCounts(Builder $query): Builder
     {
         return $query->withCount(self::summaryCounts());
+    }
+
+    /**
+     * Adds AWAITS_TWO_FACTOR_ATTRIBUTE, awaitsTwoFactorOf() for `$user`, as a
+     * subquery, so a list of workspaces costs no query per workspace.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeWithTwoFactorStateOf(Builder $query, User $user): Builder
+    {
+        return $query->withExists(['members as '.self::AWAITS_TWO_FACTOR_ATTRIBUTE => static fn (Builder $members) => $members
+            ->where('user_id', $user->id)
+            ->scopes('awaitingTwoFactor')]);
     }
 
     /** For one workspace loaded without withSummaryCounts(). */
@@ -270,6 +338,7 @@ class Workspace extends Model
             'type' => WorkspaceType::class,
             'limit_profile_source' => LimitProfileSource::class,
             'database_storage_warned_at' => 'immutable_datetime',
+            'two_factor_required_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

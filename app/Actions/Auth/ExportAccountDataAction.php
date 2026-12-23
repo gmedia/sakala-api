@@ -64,8 +64,11 @@ final class ExportAccountDataAction
         // its usage, but it is its participant's data, so only the owner's
         // export has it. A team's projects belong to the team, as above.
         $isOwnSeat = static fn (Workspace $workspace): bool => $workspace->isClassSeat() && $workspace->membership?->role === WorkspaceRole::Owner;
+        // Nor from the export while a team waits for this account's second factor.
+        $closedIds = $user->workspaceMemberships()->awaitingTwoFactor()->pluck('workspace_id');
         $workspaceUsageDays = WorkspaceUsageDay::query()
             ->whereIn('workspace_id', $user->workspaces->filter(static fn (Workspace $workspace): bool => ! $workspace->isClassSeat() || $isOwnSeat($workspace))->modelKeys())
+            ->whereNotIn('workspace_id', $closedIds)
             ->orderByDesc('day')->orderBy('workspace_id')->limit($max + 1)->get();
         $projectUsageDays = ProjectUsageDay::query()
             ->whereIn('workspace_id', $user->workspaces->filter(static fn (Workspace $workspace): bool => $workspace->id === $personalId || $isOwnSeat($workspace))->modelKeys())

@@ -21,12 +21,23 @@ final class UpdateWorkspaceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:100'],
+            /** The new name; required unless `require_two_factor` is sent. */
+            'name' => ['required_without:require_two_factor', 'string', 'max:100'],
+            /**
+             * Whether the team requires two-factor authentication of its members, from now on. Members without it keep
+             * their membership and get `403 WORKSPACE_TWO_FACTOR_REQUIRED` until they turn it on.
+             */
+            'require_two_factor' => ['sometimes', 'boolean'],
         ];
     }
 
-    public function name(): string
+    public function name(): ?string
     {
-        return trim((string) $this->validated('name'));
+        return $this->has('name') ? trim((string) $this->validated('name')) : null;
+    }
+
+    public function requireTwoFactor(): ?bool
+    {
+        return $this->has('require_two_factor') ? $this->boolean('require_two_factor') : null;
     }
 }

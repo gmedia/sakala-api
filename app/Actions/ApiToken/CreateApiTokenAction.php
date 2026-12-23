@@ -9,6 +9,7 @@ use App\Data\ApiToken\NewApiTokenData;
 use App\Enums\ApiTokenScope;
 use App\Exceptions\ApiToken\ApiTokenLimitExceededException;
 use App\Exceptions\ApiToken\ApiTokenScopeNotAllowedException;
+use App\Exceptions\TwoFactor\WorkspaceTwoFactorRequiredException;
 use App\Models\PersonalAccessToken;
 use App\Models\User;
 use App\Notifications\Account\ApiTokenCreatedNotification;
@@ -27,7 +28,8 @@ use Illuminate\Validation\ValidationException;
  *
  * Refused, under the locks of ApiTokenLocks: a workspace the user is not a
  * member of (422 on `workspace_id`), a scope above their current role there
- * (API_TOKEN_SCOPE_NOT_ALLOWED), and an 11th unexpired token
+ * (API_TOKEN_SCOPE_NOT_ALLOWED), a workspace that requires two-factor
+ * authentication the user has not turned on, and an 11th unexpired token
  * (API_TOKEN_LIMIT_EXCEEDED).
  */
 final class CreateApiTokenAction
@@ -40,6 +42,7 @@ final class CreateApiTokenAction
      * @param  User  $user  the instance the guard signed the request in with, not a re-read one
      *
      * @throws AuthenticationException
+     * @throws WorkspaceTwoFactorRequiredException
      * @throws ApiTokenScopeNotAllowedException
      * @throws ApiTokenLimitExceededException
      * @throws ValidationException
@@ -58,6 +61,8 @@ final class CreateApiTokenAction
             if ($role === null) {
                 throw ValidationException::withMessages(['workspace_id' => 'Workspace tidak ditemukan.']);
             }
+
+            ApiTokenLocks::ensureTwoFactorIn($user, $data->workspaceId);
 
             $refused = ApiTokenScope::notAllowedFor($data->scopes, $role);
 

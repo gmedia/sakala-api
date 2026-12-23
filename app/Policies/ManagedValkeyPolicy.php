@@ -35,12 +35,12 @@ final class ManagedValkeyPolicy
 
     public function viewAny(User $user, Workspace $workspace): bool
     {
-        return $workspace->roleOf($user) !== null;
+        return $workspace->authorizedRoleOf($user) !== null;
     }
 
     public function create(User $user, Workspace $workspace): bool
     {
-        return $workspace->roleOf($user)?->managesProjects() === true;
+        return $workspace->authorizedRoleOf($user)?->managesProjects() === true;
     }
 
     public function view(User $user, ManagedValkey $valkey): bool
@@ -66,6 +66,6 @@ final class ManagedValkeyPolicy
 
     private function roleOf(User $user, ManagedValkey $valkey): ?WorkspaceRole
     {
-        return $valkey->workspace?->roleOf($user);
+        return $valkey->workspace?->authorizedRoleOf($user);
     }
 }

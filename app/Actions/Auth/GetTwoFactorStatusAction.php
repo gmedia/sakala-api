@@ -22,7 +22,7 @@ final class GetTwoFactorStatusAction
 
         return new TwoFactorStatusData(
             available: TwoFactorPolicy::enabled(),
-            required: TwoFactorPolicy::requiredFor($user),
+            requirements: TwoFactorPolicy::requirementsOf($user),
             confirmedAt: $twoFactor?->confirmed_at,
             recoveryCodesGeneratedAt: $twoFactor?->recovery_codes_generated_at,
             recoveryCodesRemaining: $twoFactor === null ? 0 : $this->recoveryCodes->remaining($user),

@@ -7,6 +7,7 @@ namespace App\Http\Resources\Api\V1\Workspace;
 use App\Enums\ClassroomEnrollmentStatus;
 use App\Enums\ClassroomStatus;
 use App\Models\ClassroomEnrollment;
+use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use Illuminate\Http\Request;
@@ -55,6 +56,15 @@ final class WorkspaceResource extends JsonResource
              * @var string|null
              */
             'default_region' => app(PilotRuntimeLimitService::class)->defaultRegionOf($this->resource),
+            /** Whether this team requires two-factor authentication of its members; an owner sets it. Always false for other types. */
+            'requires_two_factor' => $this->resource->two_factor_required_at !== null,
+            /**
+             * False while the workspace is closed to the caller because they have not turned on two-factor
+             * authentication: everything in it answers `403 WORKSPACE_TWO_FACTOR_REQUIRED`, except this resource and
+             * `POST leave`. On a class seat it can be false for the class staff, when the team hosting the class
+             * requires it. Always true while the installation has two-factor authentication turned off.
+             */
+            'you_comply' => ! $this->awaitsTwoFactor($request),
             /** Projects in the workspace, not counting deleted ones waiting for purge. */
             'projects_count' => (int) $this->resource->projects_count,
             /**
@@ -76,6 +86,20 @@ final class WorkspaceResource extends JsonResource
             'classroom' => $this->classroom(),
             'created_at' => $this->resource->created_at?->toAtomString(),
         ];
+    }
+
+    private function awaitsTwoFactor(Request $request): bool
+    {
+        $attributes = $this->resource->getAttributes();
+
+        // Callers load it with withTwoFactorStateOf(); a single workspace without it is asked here.
+        if (array_key_exists(Workspace::AWAITS_TWO_FACTOR_ATTRIBUTE, $attributes)) {
+            return (bool) $attributes[Workspace::AWAITS_TWO_FACTOR_ATTRIBUTE];
+        }
+
+        $user = $request->user();
+
+        return $user instanceof User && $this->resource->awaitsTwoFactorOf($user);
     }
 
     /** @return array{id: string, name: string, status: ClassroomStatus, ends_at: string, purge_at: string|null, seat_status: ClassroomEnrollmentStatus, seat_deletes_at: string|null}|null */

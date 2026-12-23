@@ -10,6 +10,7 @@ use App\Models\PersonalAccessToken;
 use App\Models\User;
 use App\Models\WorkspaceMember;
 use App\Services\ApiToken\ApiTokenPolicy;
+use App\Services\Auth\TwoFactorPolicy;
 
 /**
  * The user's tokens, newest first, expired ones included until
@@ -44,9 +45,18 @@ final class GetApiTokenCollectionAction
             ->mapWithKeys(static fn (WorkspaceMember $member): array => [$member->workspace_id => $member->role])
             ->all();
 
+        /** @var list<string> $awaitingTwoFactor */
+        $awaitingTwoFactor = $workspaceIds === [] || ! TwoFactorPolicy::enabled() ? [] : WorkspaceMember::query()
+            ->where('user_id', $user->id)
+            ->whereIn('workspace_id', $workspaceIds)
+            ->awaitingTwoFactor()
+            ->pluck('workspace_id')
+            ->all();
+
         return new ApiTokenListData(
             tokens: $tokens,
             roles: $roles,
+            workspacesAwaitingTwoFactor: $awaitingTwoFactor,
             limit: $this->policy->maxPerUser(),
             unexpiredCount: $tokens->filter(static fn (PersonalAccessToken $token): bool => ! $token->isExpired())->count(),
         );

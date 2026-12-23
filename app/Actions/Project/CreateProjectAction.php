@@ -61,7 +61,7 @@ final class CreateProjectAction
                 $scope = $workspace->isPersonal() ? 'user' : 'workspace';
 
                 // The request checked this too; under the lock it cannot be stale.
-                if ($workspace->roleOf($user)?->managesProjects() !== true) {
+                if ($workspace->authorizedRoleOf($user)?->managesProjects() !== true) {
                     throw new AuthorizationException;
                 }
 

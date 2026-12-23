@@ -22,7 +22,8 @@ final class GetProjectCollectionAction
     ): LengthAwarePaginator {
         // Projects of the workspaces the user belongs to, or of the one asked
         // for. A solo user belongs only to the personal workspace, so the list
-        // is what it was before workspaces.
+        // is what it was before workspaces. A team that waits for the user's
+        // two-factor authentication is left out; naming it answers 403.
         $query = Project::query()
             ->with([
                 'latestDeployment',
@@ -35,7 +36,7 @@ final class GetProjectCollectionAction
             ->when(RuntimeFeatures::valkeyEnabled(), fn ($query) => $query->with([
                 'valkeys' => fn ($valkeys) => $valkeys->select(['valkeys.id', 'valkeys.name', 'valkeys.status']),
             ]))
-            ->whereIn('workspace_id', WorkspaceMember::query()->select('workspace_id')->where('user_id', $user->id))
+            ->whereIn('workspace_id', WorkspaceMember::query()->usable()->select('workspace_id')->where('user_id', $user->id))
             ->when($data->workspaceId !== null, fn ($query) => $query->where('workspace_id', $data->workspaceId))
             ->when($data->slug !== null, fn ($query) => $query->where('slug', $data->slug))
             ->when(

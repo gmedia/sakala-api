@@ -30,25 +30,25 @@ final class ClassroomPolicy
 
     public function viewAny(User $user, Workspace $host): bool
     {
-        return $host->roleOf($user) !== null;
+        return $host->authorizedRoleOf($user) !== null;
     }
 
     public function create(User $user, Workspace $host): bool
     {
-        return $host->roleOf($user)?->managesProjects() === true;
+        return $host->authorizedRoleOf($user)?->managesProjects() === true;
     }
 
     public function view(User $user, Classroom $classroom): bool
     {
         return $classroom->staffRoleOf($user) !== null
-            && $classroom->host?->roleOf($user) !== null;
+            && $classroom->host?->authorizedRoleOf($user) !== null;
     }
 
     /** Settings and the class link. */
     public function update(User $user, Classroom $classroom): bool
     {
         return $classroom->staffRoleOf($user)?->managesClassroom() === true
-            && $classroom->host?->roleOf($user)?->managesProjects() === true;
+            && $classroom->host?->authorizedRoleOf($user)?->managesProjects() === true;
     }
 
     /**
