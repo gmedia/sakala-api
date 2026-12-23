@@ -232,7 +232,8 @@ test('an address taken after the link was sent cannot be applied', function (): 
 
     $this->get($link)->assertRedirect(config('sakala.console_url').'/email-changed?status=error');
 
-    expect($user->fresh()->email)->not->toBe('race@example.test');
+    expect($user->fresh()->email)->not->toBe('race@example.test')
+        ->and(accountAuditActions($user))->toBe([]);
 });
 
 test('changing the email requires the current password', function (): void {
