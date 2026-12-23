@@ -99,6 +99,9 @@ final class LegalChangeCatalog
                 changes: [
                     'Banding atas penangguhan proyek bisa diajukan dari halaman proyeknya di Console. Email tetap bisa dipakai.',
                     'Kami bisa menangguhkan sekaligus semua proyek di workspace yang kamu miliki, termasuk workspace tim yang juga punya pemilik lain. Sebelumnya tertulis satu per satu.',
+                    'Kalau penangguhan dibuka, Sakala menyalakan lagi aplikasimu kalau bisa. Sebelumnya tertulis bahwa kamu selalu perlu men-deploy ulang.',
+                    'Pembaruan fakta: custom domain, worker, dan jadwal sudah tersedia dalam batas kuota workspace. Database, bucket, dan Valkey terkelola masih pilot terbatas untuk workspace yang mendapat kuota.',
+                    'Pembaruan fakta: lalu lintas keluar dari container sudah dibatasi. Aplikasi bisa menjangkau internet publik, tetapi tidak jaringan privat server atau port SMTP 25, kecuali layanan terkelola yang kamu pasang.',
                 ],
             ),
             'penggunaan-wajar-v2' => new LegalChangeData(
