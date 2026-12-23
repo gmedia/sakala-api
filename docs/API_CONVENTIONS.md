@@ -118,7 +118,11 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `TWO_FACTOR_CHALLENGE_EXPIRED` | `409` | Session ini tidak punya proses masuk yang menunggu kode. Masuk lagi dari awal. | - |
 | `TWO_FACTOR_ENROLMENT_EXPIRED` | `409` | Tidak ada secret yang menunggu kode pertama. | - |
 | `TWO_FACTOR_ALREADY_ENABLED` | `409` | Mendaftar saat verifikasi dua langkah sudah aktif. | - |
-| `TWO_FACTOR_NOT_ENABLED` | `409` | Mematikan atau membuat ulang kode cadangan saat verifikasi dua langkah tidak aktif. | - |
+| `TWO_FACTOR_NOT_ENABLED` | `409` | Mematikan, membuat ulang kode cadangan, atau mereset akun lain saat verifikasi dua langkah tidak aktif. | - |
+| `TWO_FACTOR_REQUIRED_FOR_ADMIN` | `403` | Akun admin harus mendaftar verifikasi dua langkah sebelum memakai route admin. Lihat [Wajib untuk admin](AUTHENTICATION.md#wajib-untuk-admin). | - |
+| `TWO_FACTOR_DISABLE_REFUSED` | `409` | Mematikan verifikasi dua langkah di akun yang wajib memakainya. | - |
+| `TWO_FACTOR_SELF_RESET` | `409` | Admin mereset verifikasi dua langkah akunnya sendiri. | - |
+| `TWO_FACTOR_RESET_TARGET_IS_ADMIN` | `409` | Akun yang direset masih admin; cabut perannya dulu. | - |
 | `ADMIN_ACCOUNT_CANNOT_BE_DELETED` | `409` | Admin menghapus akunnya sendiri. | - |
 | `ACCOUNT_DELETION_CONFLICT` | `409` | Proyek baru terus muncul selama akun dihapus. Aman diulang. | - |
 | `WORKSPACE_IS_PERSONAL` | `409` | Mengganti nama, menghapus, meninggalkan, atau mengundang ke workspace pribadi. | - |
@@ -1966,10 +1970,11 @@ Endpoint dengan rentang waktu menerima `range`: `7d`, `30d`, `90d`, `custom` (de
 | Endpoint | Hasil |
 | --- | --- |
 | `GET overview` | Dashboard. `range` (default `30d`, tanpa `all`). Lihat "Overview". |
-| `GET users` | `search` (nama, username, email), `role`, `verified`. |
+| `GET users` | `search` (nama, username, email), `role`, `verified`. Setiap akun membawa `two_factor_enabled` (boolean) dan `two_factor_enabled_at` (ISO 8601, `null` bila tidak aktif). |
 | `GET users/{user}` | Akun, `workspaces` dengan peran dan jumlah project, `personal_workspace_quota` (batas efektif dan pemakaian), `owned_teams_count`, `effective_max_owned_teams`, 20 audit event terbaru tempat akun ini pelaku atau subjek. |
 | `PATCH users/{user}/role` | Body `role` (`user`, `admin`), `reason`. `409 ADMIN_SELF_DEMOTION` atau `LAST_ADMIN`. |
 | `PATCH users/{user}/team-limit` | Body `max_owned_teams` (0 sampai 1000, atau `null` untuk default konfigurasi), `reason`. Batas di bawah jumlah tim yang sudah dimiliki hanya menahan tim baru. |
+| `POST users/{user}/two-factor/reset` | Body `reason`. Menghapus verifikasi dua langkah akun yang kehilangan perangkatnya. Butuh konfirmasi baru dari admin (`403 REAUTHENTICATION_REQUIRED`). `409 TWO_FACTOR_SELF_RESET`, `TWO_FACTOR_RESET_TARGET_IS_ADMIN`, atau `TWO_FACTOR_NOT_ENABLED`. Audit `user.two_factor_reset`. Ikuti [cara memastikan orangnya](AUTHENTICATION.md#reset-oleh-admin). |
 | `PUT users/{user}/limit-profile` | Body `limit_profile_id` (atau `null`), `reason`. Dipasang ke workspace pribadi user. |
 | `GET workspaces` | `search` (nama, slug), `type`, `limit_profile_id`. |
 | `GET workspaces/{workspace}` | Workspace, `members` (dengan email), `projects`, `quota`. |
