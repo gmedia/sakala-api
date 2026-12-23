@@ -92,6 +92,43 @@ final class LegalChangeCatalog
                     'Pelengkap: tabel data kini menyebut metrik CPU, memory, dan restart proyek, yang disimpan 24 jam untuk data per menit dan 30 hari untuk data per jam. Daftar catatan yang disimpan Console di browser juga dilengkapi.',
                 ],
             ),
+            'syarat-v2' => new LegalChangeData(
+                document: LegalDocument::Terms,
+                version: 'syarat-v2',
+                previousVersion: 'syarat-v1',
+                changes: [
+                    'Banding atas penangguhan proyek bisa diajukan dari halaman proyeknya di Console. Email tetap bisa dipakai.',
+                    'Kami bisa menangguhkan sekaligus semua proyek di workspace yang kamu miliki, termasuk workspace tim yang juga punya pemilik lain. Sebelumnya tertulis satu per satu.',
+                ],
+            ),
+            'penggunaan-wajar-v2' => new LegalChangeData(
+                document: LegalDocument::AcceptableUse,
+                version: 'penggunaan-wajar-v2',
+                previousVersion: 'penggunaan-wajar-v1',
+                changes: [
+                    'Kamu tidak boleh menjalankan proxy, VPN, relay Tor, atau tunnel publik yang meneruskan lalu lintas orang lain. Reverse proxy di depan aplikasimu sendiri tetap boleh.',
+                    'Kamu tidak boleh memindai port atau alamat dari Sakala, juga kalau targetnya sistem milikmu. Lakukan dari komputermu sendiri.',
+                    'Koneksi keluar yang melewati batas dicatat. Saat versi ini mulai berlaku, kami belum menolaknya dan belum menangguhkan proyek secara otomatis. Nanti keduanya bisa dinyalakan, penangguhan otomatis hanya untuk pemindaian atau serangan yang jelas.',
+                    'Kalau proyekmu ditangguhkan, kamu bisa mengajukan banding dari halaman proyeknya di Console. Email tetap bisa dipakai.',
+                    'Kalau pelanggarannya berulang atau disengaja, kami bisa menangguhkan sekaligus semua proyek di workspace yang kamu miliki.',
+                    'Siapa pun bisa melaporkan penyalahgunaan lewat formulir di sakala.dev/lapor, tanpa akun.',
+                ],
+            ),
+            'privasi-v7' => new LegalChangeData(
+                document: LegalDocument::PrivacyNotice,
+                version: 'privasi-v7',
+                previousVersion: 'privasi-v6',
+                changes: [
+                    'Ada bagian baru tentang laporan penyalahgunaan. Formulir di sakala.dev/lapor menyimpan alamat yang dilaporkan, isi laporan, serta nama dan email pelapor kalau diisi. Laporan hanya bisa dibuka admin Sakala dan dihapus 12 bulan setelah ditutup. Alamat IP pelapor tidak disimpan bersama laporannya.',
+                    'Kalau pelapor mengisi email, ia mendapat tanda terima berisi nomor dan kategori laporan. Identitas pelapor tidak diberikan ke pengelola proyek yang dilaporkan, kecuali hukum mewajibkannya.',
+                    'Formulir itu memakai Cloudflare Turnstile untuk memeriksa bahwa pengirimnya bukan bot, jadi Cloudflare memproses alamat IP dan data teknis browser pengunjungnya. Isian formulir juga disimpan sementara di tab browser saat dikirim.',
+                    'Kalau proyekmu ditangguhkan dan kamu mengajukan banding, Sakala menyimpan isi banding, siapa pengajunya, dan jawabannya sampai 12 bulan setelah diputuskan. Pemilik dan anggota workspace bisa melihatnya, dan banding yang kamu kirim ikut di salinan data yang kamu unduh.',
+                    'Sakala akan mencatat jumlah koneksi keluar setiap proyek per menit, tanpa alamat tujuannya, dan menyimpannya 14 hari. Sakala juga akan memeriksa container yang lama memakai hampir seluruh batas CPU-nya. Temuannya masuk ke antrean admin.',
+                    'Penangguhan otomatis belum menyala saat versi ini mulai berlaku. Nanti kami bisa menyalakannya untuk pola yang jelas seperti pemindaian. Keputusan seperti itu bisa keliru, jadi kamu diberi tahu dan berhak meminta orang meninjaunya lewat banding.',
+                    'Alert di Telegram bisa memuat nomor laporan, kategori, sumber, dan slug proyek, tetapi tidak memuat isi laporan atau identitas pelapor.',
+                    'Laporan tentang proyekmu tidak ikut di salinan datamu, karena bisa mengungkap pelapornya. Laporan, temuan, dan catatan banding tetap ada setelah proyek atau akunmu dihapus, sampai masa simpannya habis.',
+                ],
+            ),
         ];
     }
 }

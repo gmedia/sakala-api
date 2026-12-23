@@ -353,3 +353,46 @@ test('privasi-v6 is announced before 5 January 2027 WIB, and refused from then',
     Notification::assertNothingSent();
     expect(LegalChangeAnnouncement::query()->count())->toBe(0);
 });
+
+// ─── syarat-v2, penggunaan-wajar-v2, privasi-v7 ──────────────────────────────
+
+test('the three documents that change together have a summary that follows the version before', function (string $version, LegalDocument $document, string $previous, int $changes): void {
+    $change = app(LegalChangeCatalog::class)->find($version);
+
+    expect($change)->not->toBeNull()
+        ->and($change->document)->toBe($document)
+        ->and($change->version)->toBe($version)
+        ->and($change->previousVersion)->toBe($previous)
+        ->and($change->changes)->toHaveCount($changes)
+        ->and(collect($change->changes)->every(fn (string $line): bool => trim($line) !== ''))->toBeTrue();
+})->with([
+    ['syarat-v2', LegalDocument::Terms, 'syarat-v1', 2],
+    ['penggunaan-wajar-v2', LegalDocument::AcceptableUse, 'penggunaan-wajar-v1', 6],
+    ['privasi-v7', LegalDocument::PrivacyNotice, 'privasi-v6', 8],
+]);
+
+test('each of them is announced before its date, and refused from then', function (string $version, string $key, string $previous): void {
+    config()->set("sakala.legal.versions.{$key}", $version);
+    config()->set("sakala.legal.effective_at.{$key}", '2027-03-01T00:00:00+07:00');
+    config()->set("sakala.legal.previous_versions.{$key}", $previous);
+    User::factory()->create();
+
+    $this->travelTo(CarbonImmutable::parse('2027-02-28 23:59:59', 'Asia/Jakarta'));
+
+    $this->artisan('legal:announce-change', ['version' => $version, '--dry-run' => true])
+        ->expectsTable(
+            ['Version', 'Effective', 'Already announced', 'Waiting', 'Would queue'],
+            [[$version, '1 Maret 2027 pukul 00.00 WIB', '0', '1', '1']],
+        )
+        ->assertSuccessful();
+
+    $this->travelTo(CarbonImmutable::parse('2027-03-01 00:00:00', 'Asia/Jakarta'));
+
+    $this->artisan('legal:announce-change', ['version' => $version, '--dry-run' => true])
+        ->expectsOutputToContain('Changes are announced before they take effect.')
+        ->assertFailed();
+})->with([
+    ['syarat-v2', 'terms', 'syarat-v1'],
+    ['penggunaan-wajar-v2', 'acceptable_use', 'penggunaan-wajar-v1'],
+    ['privasi-v7', 'privacy_notice', 'privasi-v6'],
+]);
