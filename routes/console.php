@@ -7,6 +7,7 @@ use App\Console\Commands\CheckBucketUsageCommand;
 use App\Console\Commands\CheckCustomDomainsCommand;
 use App\Console\Commands\CheckEdgeHealthCommand;
 use App\Console\Commands\CheckValkeyUsageCommand;
+use App\Console\Commands\CheckWorkspaceQuotasCommand;
 use App\Console\Commands\CollectUsageSignalsCommand;
 use App\Console\Commands\DispatchSchedulesCommand;
 use App\Console\Commands\EnforceDatabaseStorageQuotaCommand;
@@ -99,6 +100,13 @@ Schedule::command(CheckBucketUsageCommand::class)
 Schedule::command(CheckValkeyUsageCommand::class)
     ->everyMinute()
     ->withoutOverlapping()
+    ->onOneServer();
+
+// Counts of a workspace change when people act, so a quarter of an hour is
+// soon enough. Only forgets while SAKALA_QUOTA_NOTICES_ENABLED is off.
+Schedule::command(CheckWorkspaceQuotasCommand::class)
+    ->everyFifteenMinutes()
+    ->withoutOverlapping(30)
     ->onOneServer();
 
 // Custom domains (ADR-024): each claim carries its own next_check_at (a

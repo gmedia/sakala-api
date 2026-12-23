@@ -15,7 +15,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 final class NotificationPreferenceResource extends JsonResource
 {
     /**
-     * @return array{deployment_success: bool, deployment_failure: bool, project_issue: bool, account_security: bool, workspace: bool, project_uptime: bool, email: array{deployment_success: bool, deployment_failure: bool, project_issue: bool, project_uptime: bool}}
+     * @return array{deployment_success: bool, deployment_failure: bool, project_issue: bool, account_security: bool, workspace: bool, project_uptime: bool, quota: bool, email: array{deployment_success: bool, deployment_failure: bool, project_issue: bool, project_uptime: bool, quota: bool}}
      */
     public function toArray(Request $request): array
     {
@@ -43,6 +43,12 @@ final class NotificationPreferenceResource extends JsonResource
              */
             'project_uptime' => $preferences[NotificationCategory::ProjectUptime->value],
             /**
+             * A workspace the account manages has nearly or fully used a quota. Default true.
+             *
+             * @var bool
+             */
+            'quota' => $preferences[NotificationCategory::Quota->value],
+            /**
              * Email, independent of the in-app switch above. Only categories that can be emailed are listed:
              * `account_security` and `workspace` have no email preference.
              */
@@ -59,6 +65,12 @@ final class NotificationPreferenceResource extends JsonResource
                  * @var bool
                  */
                 'project_uptime' => $email[NotificationCategory::ProjectUptime->value],
+                /**
+                 * Default true. A quota of a workspace the account owns.
+                 *
+                 * @var bool
+                 */
+                'quota' => $email[NotificationCategory::Quota->value],
             ],
         ];
     }

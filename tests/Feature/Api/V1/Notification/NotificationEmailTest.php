@@ -112,11 +112,13 @@ test('email preferences default to on for failures and problems, off for success
             'account_security' => true,
             'workspace' => true,
             'project_uptime' => true,
+            'quota' => true,
             'email' => [
                 'deployment_success' => false,
                 'deployment_failure' => true,
                 'project_issue' => true,
                 'project_uptime' => true,
+                'quota' => true,
             ],
         ]]);
 
@@ -143,6 +145,7 @@ test('email preferences default to on for failures and problems, off for success
         'deployment_failure' => true,
         'project_issue' => false,
         'project_uptime' => true,
+        'quota' => true,
     ]);
 });
 
@@ -470,7 +473,7 @@ test('the signed unsubscribe link turns that category email off without a sessio
         ->assertExactJson(['data' => ['category' => 'deployment_failure', 'email' => false]]);
 
     $preferences = $user->fresh()->notificationPreferences();
-    expect($preferences->email)->toBe(['deployment_success' => false, 'deployment_failure' => false, 'project_issue' => true, 'project_uptime' => true])
+    expect($preferences->email)->toBe(['deployment_success' => false, 'deployment_failure' => false, 'project_issue' => true, 'project_uptime' => true, 'quota' => true])
         ->and($preferences->preferences['deployment_failure'])->toBeTrue();
 
     // Again: still off, still fine.
