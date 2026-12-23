@@ -4,6 +4,12 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+### Changed
+
+- The privacy notice default is `privasi-v6`, announced on 29 December 2026 and in force from 5 January 2027 00:00 WIB; until then the API keeps reporting and recording `privasi-v5`. `LegalChangeCatalog` gains the `privasi-v6` summary (API tokens, two-factor authentication, daily usage kept 13 months, quota notices, operational alerts through Telegram, the status page on GitHub, three additions for data already processed: the log of blocked or over-limit outgoing connections, project metrics, and the copy of container logs on the runtime node, and a correction of when the audit trail keeps an IP address), so `legal:announce-change privasi-v6` can announce it, and `mail:preview legal-document-changed` shows it. **Do not release before 29 December 2026 00:00 WIB**: until then `privasi-v4` is in force, and this release would record `privasi-v5` too early.
+
+## [0.17.0] - 2026-12-23
+
 ### Added
 
 - **`source=build` on the deployment log endpoint.** `GET .../deployments/{deployment}/logs` (Console and token API) with `source=build` returns the build, the release command, and the deployment's own notices, without the running app's `[runtime]` lines and the output of scheduled runs. Without it nothing changes. Migration `2026_12_23_000001` adds the partial index `deployment_logs_build_idx`, built `CONCURRENTLY`, so the build log of a chatty app does not read past every runtime line.
@@ -34,7 +40,6 @@ All notable changes to Sakala API will be documented in this file. The format fo
 ### Changed
 
 - The worker check of every heartbeat finds the deployment's `DeployProject` command through its own partial index (migration `2026_12_23_000003`, built `CONCURRENTLY`) instead of reading every command of the deployment.
-- The privacy notice default is `privasi-v6`, announced on 29 December 2026 and in force from 5 January 2027 00:00 WIB; until then the API keeps reporting and recording `privasi-v5`. `LegalChangeCatalog` gains the `privasi-v6` summary (API tokens, two-factor authentication, daily usage kept 13 months, quota notices, operational alerts through Telegram, the status page on GitHub, three additions for data already processed: the log of blocked or over-limit outgoing connections, project metrics, and the copy of container logs on the runtime node, and a correction of when the audit trail keeps an IP address), so `legal:announce-change privasi-v6` can announce it, and `mail:preview legal-document-changed` shows it. **Do not release before 29 December 2026 00:00 WIB**: until then `privasi-v4` is in force, and this release would record `privasi-v5` too early.
 - **A Reverb restart no longer looks like queue trouble.** A queued broadcast that Reverb cannot take is tried again after 5, 10, 20, and 30 seconds, and dropped once it is a minute old, without a failed job: every control plane deploy left a few, and `platform:health` then reported `queue` for an hour. A live log line older than two minutes is not sent at all. A broadcast that a running Reverb refuses still becomes a failed job. The API gives up on Reverb after 2 seconds to connect and 5 in total, instead of 10 and 30.
 - `platform:health` reports `realtime`: whether Reverb answers. `schema_version` stays 1.
 
@@ -597,7 +602,8 @@ All notable changes to Sakala API will be documented in this file. The format fo
 - A correctly signed GitHub webhook whose `X-GitHub-Delivery` is not a UUID gets `422` instead of a 500 from PostgreSQL.
 - A manual deployment of a commit whose first line is longer than 500 characters no longer gets a 500 from PostgreSQL. `commit_message` is now the first line without control characters, cut to 500 characters, for manual and push deployments alike; a push used to keep the whole multi-line message.
 
-[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.16.1...HEAD
+[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/gmedia/sakala-api/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/gmedia/sakala-api/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/gmedia/sakala-api/compare/v0.15.2...v0.16.0
 [0.15.2]: https://github.com/gmedia/sakala-api/compare/v0.15.1...v0.15.2
