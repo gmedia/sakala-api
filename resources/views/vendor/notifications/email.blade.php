@@ -6,6 +6,8 @@
 @foreach ($introLines as $line)
 @if ($line instanceof \App\Notifications\Messages\AddressLine)
 {{ $line->before }}<x-mail::mailto :address="$line->address" />{{ $line->after }}
+@elseif ($line instanceof \App\Notifications\Messages\LinkLine)
+{{ $line->before }}<x-mail::link :url="$line->url" />
 @else
 {{ $line }}
 @endif
@@ -20,6 +22,8 @@
 @foreach ($outroLines as $line)
 @if ($line instanceof \App\Notifications\Messages\AddressLine)
 {{ $line->before }}<x-mail::mailto :address="$line->address" />{{ $line->after }}
+@elseif ($line instanceof \App\Notifications\Messages\LinkLine)
+{{ $line->before }}<x-mail::link :url="$line->url" />
 @else
 {{ $line }}
 @endif

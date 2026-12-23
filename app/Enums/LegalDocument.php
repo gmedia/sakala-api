@@ -69,4 +69,18 @@ enum LegalDocument: string
             self::PrivacyNotice => '/privasi',
         };
     }
+
+    /** Where questions about the document go, as the documents themselves say. */
+    public function contactEmail(): string
+    {
+        return (string) config($this === self::PrivacyNotice
+            ? 'sakala.contact.privacy_email'
+            : 'sakala.contact.general_email');
+    }
+
+    /** The address of path() on the site. */
+    public function url(): string
+    {
+        return rtrim((string) config('sakala.landing_url'), '/').$this->path();
+    }
 }

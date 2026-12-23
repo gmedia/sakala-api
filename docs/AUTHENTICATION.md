@@ -726,6 +726,45 @@ php artisan legal:announce-change privasi-v5 --interval=2     # jeda antaremail 
 
 Setiap akun mendapat satu baris di `legal_change_announcements` dan emailnya di satu transaction, jadi menjalankan ulang, atau dua run bersamaan, tidak pernah mengirim dua kali. Email yang gagal masuk antrean membatalkan barisnya, dan run berikutnya mencobanya lagi. Email dikirim queue worker dengan jeda `--interval`; email yang gagal di worker ada di `failed_jobs` seperti job lain. Akun yang terverifikasi setelah sebuah run mendapat emailnya di run berikutnya. Output hanya berisi angka, tidak pernah alamat email.
 
+#### Mengumumkan beberapa dokumen sekaligus
+
+Dokumen yang berlaku di waktu yang sama bisa diumumkan dalam satu email dengan `--with`, yang boleh diulang:
+
+```bash
+php artisan legal:announce-change syarat-v2 --with=penggunaan-wajar-v2 --with=privasi-v7 --dry-run
+```
+
+Setiap versi harus lolos pemeriksaan yang sama seperti di atas, dan tanggal berlakunya harus sama. Catatannya tetap satu baris per akun dan versi. Jadi email untuk sebuah akun hanya berisi versi yang belum pernah diumumkan kepadanya, juga bila salah satunya sudah dikirim sendiri sebelumnya, dan akun yang tinggal menunggu satu versi mendapat email biasa untuk dokumen itu. Run yang terputus cukup diulang dengan perintah yang sama. Output menyebut berapa akun yang hanya menerima sisanya.
+
+#### Yang ditampilkan layar persetujuan
+
+`GET /api/v1/auth/legal-acceptance` (session) menjawab ketiga dokumen untuk akun itu, selalu dalam urutan ini:
+
+```json
+{ "data": [
+  { "document": "terms", "title": "Syarat Layanan", "url": "https://sakala.dev/syarat", "version": "syarat-v2",
+    "status": "needs_agreement", "recorded_version": "syarat-v1", "changes_since": "syarat-v1", "changes": ["…"] },
+  { "document": "acceptable_use", "title": "Kebijakan Penggunaan Wajar", "url": "https://sakala.dev/penggunaan-wajar", "version": "penggunaan-wajar-v1",
+    "status": "current", "recorded_version": "penggunaan-wajar-v1", "changes_since": null, "changes": [] },
+  { "document": "privacy_notice", "title": "Pemberitahuan Privasi", "url": "https://sakala.dev/privasi", "version": "privasi-v7",
+    "status": "changed", "recorded_version": "privasi-v5", "changes_since": "privasi-v6", "changes": ["…"] }
+] }
+```
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `document` | `terms`, `acceptable_use`, atau `privacy_notice` | |
+| `title`, `url` | string | Judul dalam bahasa Indonesia dan halamannya di situs. |
+| `version` | string | Versi yang berlaku sekarang. Kirim `version` dari `terms` dan `acceptable_use` di jawaban ini saat menyetujui, supaya yang dicatat sama dengan yang ditampilkan. |
+| `status` | `needs_agreement`, `changed`, atau `current` | `needs_agreement`: menunggu persetujuan akun ini. `changed`: lebih baru dari catatan akun ini, tetapi tidak meminta apa pun; hanya pemberitahuan privasi. `current`: sudah tercatat. |
+| `recorded_version` | string atau `null` | Versi terakhir yang disetujui atau diketahui akun ini. `null` untuk akun yang belum punya catatan, misalnya login pertama lewat GitHub. |
+| `changes_since` | string atau `null` | Versi awal perbandingan `changes`. `null` bila `changes` kosong. |
+| `changes` | array string | Teks biasa berbahasa Indonesia, terlama dulu, dari `LegalChangeCatalog`. Untuk dokumen yang butuh persetujuan, isinya semua perubahan sejak versi yang disetujui. Untuk pemberitahuan privasi, hanya perubahan versi terakhir, karena setiap perubahannya sudah diumumkan lewat email. Kosong bila tidak ada yang baru, akunnya belum punya catatan, atau ringkasannya tidak lengkap; tampilkan tautannya saja. |
+
+Ada dokumen berstatus `needs_agreement` tepat ketika `legal_acceptance_required` bernilai `true`. Menyetujui mencatat ketiganya, jadi setelah itu semuanya `current`. Versi yang sudah terbit tetapi belum berlaku tidak muncul. `GET /api/v1/auth/options` tidak berubah.
+
+#### Akibatnya bila belum disetujui
+
 `legal_acceptance_required` melihat Syarat Layanan dan Kebijakan Penggunaan Wajar saja. Saat keduanya belum disetujui pada versi terbaru, membuat proyek, inspeksi ulang, dan deploy dijawab `403 LEGAL_ACCEPTANCE_REQUIRED`, dan auto-deploy dari push dilewati dengan notifikasi `project_issue`. Yang tetap jalan: membaca, membatalkan deployment, menghapus proyek, ekspor data, dan menghapus akun, supaya tidak ada yang harus setuju dulu untuk pergi. Mengganti versi privasi tidak meminta apa pun. Akun yang sudah ada sebelum fitur ini diperlakukan sama: diminta sekali, tanpa kehilangan data.
 
 ### Menghapus Akun
