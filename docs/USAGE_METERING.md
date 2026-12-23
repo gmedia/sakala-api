@@ -122,6 +122,8 @@ Batas 2% tidak berubah:
 
 Kalau jarak heartbeat hampir tepat membagi satu menit (10, 12, atau 15 detik), job per menit berulang kali jatuh di posisi yang sama dan selisihnya menumpuk, bukan saling menutupi. Makin dekat rata-rata jaraknya ke angka itu, makin besar `observed_margin`, sampai harinya `incomplete` karena memang tidak bisa dinilai. Jarak rata-rata satu node adalah `covered_seconds` dibagi `heartbeat_count` di `agent_node_capacity_hours`.
 
+Yang diperhitungkan hanya irama satu menit. Jadwal lima menitan juga bisa seirama, misalnya pada jarak yang selalu 12,5 detik, tanpa terlihat di `observed_margin`.
+
 Perkiraan ini juga menganggap job mulai di waktu yang berbeda. Beberapa jadwal yang job-nya berjalan bersamaan tertangkap heartbeat yang sama, jadi selisihnya bisa sesekali lebih besar; `SAKALA_MAX_CONCURRENT_JOBS` di agent (default 2) membatasinya. Ketidaktelitian ini baru hilang bila agent melaporkan jumlah container job di heartbeat yang sama.
 
 `platform:health` melaporkan hari terakhir yang dihitung; lihat [`usage_metering`](PLATFORM_HEALTH.md#usage_metering).
