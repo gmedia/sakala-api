@@ -15,6 +15,10 @@ All notable changes to Sakala API will be documented in this file. The format fo
   - One report per ongoing problem, with its numbers in `evidence`. `appeal.suspension` gains `automatic`, and `control_requests[].actor_id` of the admin project detail can be `null`.
   - Migration `2026_12_24_000003` creates the table and makes `project_control_requests.actor_id` nullable. Run it before the new containers start.
 
+### Changed
+
+- **Creating a database needs the current legal documents accepted**, like a bucket or a Valkey store: `POST app/workspaces/{workspace}/databases` answers `403 LEGAL_ACCEPTANCE_REQUIRED` until then. Existing databases can still be read, renamed, and deleted, and their credentials shown and rotated.
+
 ## [0.17.0] - 2026-12-23
 
 ### Added
