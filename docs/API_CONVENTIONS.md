@@ -1222,7 +1222,7 @@ Membuat project mengunci baris user lalu baris workspace, dan membuat deployment
 
 ### Pemakaian terhadap Batas
 
-`GET /api/v1/app/workspaces/{workspace}/quotas` menjawab pemakaian saat ini untuk setiap batas workspace. Semua anggota boleh membacanya, termasuk viewer; admin memakai `GET /api/v1/admin/workspaces/{workspace}/quotas` dengan bentuk yang sama. Angkanya sama dengan `quotas` di `GET app/pilot-limits` dan dengan yang ditegakkan API; endpoint ini tidak bergantung pada [metering](USAGE_METERING.md). Bukan anggota `403`.
+`GET /api/v1/app/workspaces/{workspace}/quotas` menjawab pemakaian saat ini terhadap batas workspace. Semua anggota boleh membacanya, termasuk viewer; admin memakai `GET /api/v1/admin/workspaces/{workspace}/quotas` dengan bentuk yang sama. Angkanya sama dengan `quotas` di `GET app/pilot-limits` dan dengan yang ditegakkan API; endpoint ini tidak bergantung pada [metering](USAGE_METERING.md). Bukan anggota `403`.
 
 ```json
 {
@@ -1253,13 +1253,14 @@ Membuat project mengunci baris user lalu baris workspace, dan membuat deployment
 | `worker_containers` | count | Container worker berjalan |
 | `schedules` | count | Jadwal aktif |
 | `custom_domains` | count | Custom domain |
+| `active_deployments` | count | Deployment yang antre atau berjalan |
 | `builds_per_hour` | count | Build dalam 60 menit terakhir. Batas kelas untuk ruang peserta tidak ikut |
 | `databases`, `buckets`, `valkeys` | count | Resource terkelola |
 | `database_storage` | bytes | Ukuran semua database |
 | `bucket_allocation`, `valkey_allocation` | bytes | Yang dipesan, bukan yang terisi. Penuh di sini berarti tidak bisa membuat lagi |
 | `bucket_usage`, `valkey_usage` | bytes | Isi satu bucket atau Valkey terhadap kuotanya sendiri |
 
-Dua belas kuota pertama milik workspace selalu ada, juga yang batasnya `0`. Setelah itu satu baris untuk setiap bucket, lalu setiap Valkey, yang sudah jadi.
+Tiga belas kuota pertama milik workspace selalu ada, juga yang batasnya `0`. Jumlah run jadwal bersamaan (`max_concurrent_job_runs`) tidak ada di sini, karena run yang melewatinya hanya menunggu giliran. Setelah itu satu baris untuk setiap bucket, lalu setiap Valkey, yang sudah jadi.
 
 ### Akses GitHub untuk Project Tim
 

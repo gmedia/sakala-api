@@ -18,6 +18,9 @@ enum WorkspaceQuota: string
 
     case CustomDomains = 'custom_domains';
 
+    /** Deployments queued or running at once. */
+    case ActiveDeployments = 'active_deployments';
+
     /** Deployments that built an image in the last 60 minutes. */
     case BuildsPerHour = 'builds_per_hour';
 
@@ -52,14 +55,14 @@ enum WorkspaceQuota: string
     }
 
     /**
-     * Whether quotas:check tells about it. Not builds, whose window has moved
-     * on before anyone reads it, and not allocations: reserving all of one is
+     * Whether quotas:check tells about it. Not deployments and builds, which
+     * have moved on before anyone reads it, and not allocations: reserving all of one is
      * ordinary use.
      */
     public function isNoticed(): bool
     {
         return match ($this) {
-            self::BuildsPerHour, self::BucketAllocation, self::ValkeyAllocation => false,
+            self::ActiveDeployments, self::BuildsPerHour, self::BucketAllocation, self::ValkeyAllocation => false,
             default => true,
         };
     }
@@ -83,6 +86,7 @@ enum WorkspaceQuota: string
             self::WorkerContainers => 'container worker',
             self::Schedules => 'jadwal aktif',
             self::CustomDomains => 'custom domain',
+            self::ActiveDeployments => 'deployment berjalan',
             self::BuildsPerHour => 'build per jam',
             self::Databases => 'database',
             self::DatabaseStorage => 'penyimpanan database',
@@ -104,6 +108,7 @@ enum WorkspaceQuota: string
             self::WorkerContainers => 'Saat penuh, deployment yang menambah worker ditolak.',
             self::Schedules => 'Saat penuh, jadwal lain tidak bisa diaktifkan.',
             self::CustomDomains => 'Saat penuh, domain baru tidak bisa ditambahkan.',
+            self::ActiveDeployments => 'Saat penuh, deployment baru ditolak sampai yang berjalan selesai.',
             self::BuildsPerHour => 'Saat penuh, deployment yang mem-build ditolak sampai jendela satu jamnya lewat.',
             self::Databases => 'Saat penuh, database baru tidak bisa dibuat.',
             self::DatabaseStorage => 'Saat penuh, semua database di workspace ini dikunci sampai pemakaiannya turun atau kuotanya dinaikkan.',

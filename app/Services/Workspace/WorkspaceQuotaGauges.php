@@ -16,7 +16,8 @@ use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Support\Database\DatabaseSize;
 
 /**
- * Current use of every limit of a workspace. The figures are the ones
+ * Current use of the limits of a workspace that count or measure something it
+ * holds; not of how many scheduled runs go at once. The figures are the ones
  * PilotRuntimeLimitService enforces and `GET app/pilot-limits` shows; nothing
  * is counted here a second way.
  */
@@ -36,6 +37,7 @@ final class WorkspaceQuotaGauges
             new QuotaGaugeData(WorkspaceQuota::WorkerContainers, $quotas->current_worker_containers_count, $limits->max_worker_containers),
             new QuotaGaugeData(WorkspaceQuota::Schedules, $quotas->current_schedules_count, $limits->max_schedules),
             new QuotaGaugeData(WorkspaceQuota::CustomDomains, $quotas->current_custom_domains_count, $limits->max_custom_domains),
+            new QuotaGaugeData(WorkspaceQuota::ActiveDeployments, $quotas->current_active_deployments_count, $limits->max_active_deployments),
             new QuotaGaugeData(WorkspaceQuota::BuildsPerHour, $this->limits->recentBuildsIn($workspace), $limits->max_builds_per_hour),
             new QuotaGaugeData(WorkspaceQuota::Databases, $quotas->current_databases_count, $limits->max_databases),
             new QuotaGaugeData(WorkspaceQuota::DatabaseStorage, $quotas->current_database_storage_bytes, DatabaseSize::bytesOf($limits->max_database_storage_mb)),

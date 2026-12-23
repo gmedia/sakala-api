@@ -67,7 +67,11 @@ final class WorkspaceUsageResource extends UsageReportResource
                 'slug' => $project->slug,
                 ...self::computeTotal($project->compute),
             ], $report->projects),
-            /** All projects with any counted day; more than `projects` holds when it was cut at 100. */
+            /**
+             * All projects with any counted day; more than `projects` holds when it was cut at 100.
+             *
+             * @var int
+             */
             'projects_count' => $report->projectsCount,
         ];
     }

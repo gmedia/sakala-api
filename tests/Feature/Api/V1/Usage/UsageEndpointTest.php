@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Actions\Project\MoveProjectToWorkspaceAction;
 use App\Actions\Usage\GetWorkspaceUsageAction;
 use App\Enums\UsageDayStatus;
 use App\Enums\UsageStorageKind;
 use App\Enums\UserRole;
 use App\Enums\WorkspaceRole;
+use App\Models\AuditEvent;
 use App\Models\Project;
 use App\Models\ProjectUsageDay;
 use App\Models\User;
@@ -270,7 +272,7 @@ test('a project shows its own days, and only names those counted for its former 
     usageJournalOfEveryState();
     $former = teamWorkspace(User::factory()->create());
     $project = Project::factory()->inWorkspace($this->workspace, $this->owner)->create();
-    projectUsageRow($former, $project->id, '2026-12-22', ['web_container_minutes' => 77]);
+    projectUsageRow($former, $project->id, '2026-12-22', ['web_container_minutes' => 987654]);
     projectUsageRow($this->workspace, $project->id, '2026-12-24', ['web_container_minutes' => 30, 'coverage_ratio' => 1]);
 
     $response = readProjectUsage($this, $this->owner, $project)->assertOk()
@@ -281,7 +283,41 @@ test('a project shows its own days, and only names those counted for its former 
 
     expect(collect($response->json('data.days'))->map(fn (array $day): array => [$day['state'], $day['compute']['web_container_minutes'] ?? null])->all())->toBe([
         ['unavailable', null], ['moved', null], ['missed', null], ['metered', 30], ['pending', null], ['pending', null],
-    ])->and($response->getContent())->not->toContain($former->id)->not->toContain('77');
+    ])->and($response->getContent())->not->toContain($former->id)->not->toContain('987654');
+});
+
+test('days of a former workspace stay marked after that workspace is deleted, not zero', function (): void {
+    foreach (['2026-12-21', '2026-12-22', '2026-12-23'] as $day) {
+        usageJournalDay($day);
+    }
+
+    $seat = teamWorkspace($this->owner);
+    $personal = $this->owner->personalWorkspace()->firstOrFail();
+    $project = Project::factory()->inWorkspace($seat, $this->owner)->create();
+    projectUsageRow($seat, $project->id, '2026-12-21', ['web_container_minutes' => 1440, 'coverage_ratio' => 1]);
+    // Moved on the 22nd at 12.00 WIB: that day is the new owner's.
+    AuditEvent::factory()->create([
+        'action' => MoveProjectToWorkspaceAction::AUDIT_ACTION, 'subject_type' => Project::class, 'subject_id' => $project->id,
+        'metadata' => ['from_workspace_id' => $seat->id], 'created_at' => CarbonImmutable::parse('2026-12-22 05:00:00', 'UTC'),
+    ]);
+    $project->update(['workspace_id' => $personal->id]);
+    projectUsageRow($personal, $project->id, '2026-12-22', ['web_container_minutes' => 10, 'coverage_ratio' => 1]);
+    $seat->delete();
+
+    $days = readProjectUsage($this, $this->owner, $project, '?from=2026-12-21&to=2026-12-23')->assertOk()
+        ->assertJsonPath('data.totals.web_container_minutes', 10)
+        ->json('data.days');
+
+    expect(array_map(fn (array $day): array => [$day['state'], $day['compute']['web_container_minutes'] ?? null], $days))
+        ->toBe([['moved', null], ['closed', 10], ['closed', 0]]);
+});
+
+test('without a start the period begins at the oldest day kept', function (): void {
+    config(['sakala.usage_metering.retention_months' => 1]);
+    $this->travelTo(CarbonImmutable::parse('2027-03-15 05:00:00', 'UTC'));
+
+    readWorkspaceUsage($this, $this->owner, $this->workspace, '')->assertOk()->assertJsonPath('data.period.from', '2027-02-15');
+    readWorkspaceUsage($this, $this->owner, $this->workspace, '?to=2027-02-14')->assertUnprocessable()->assertJsonValidationErrors(['to']);
 });
 
 test('whoever may view the project reads its usage', function (): void {
@@ -326,7 +362,7 @@ test('a period is refused when it is malformed, reversed, in the future, too lon
     'tomorrow' => ['?to=2026-12-27', 'to'],
     '93 days' => ['?from=2026-09-25&to=2026-12-26', 'to'],
     'past the retention' => ['?from=2025-11-25&to=2025-12-01', 'from'],
-    'year zero' => ['?from=0000-01-01&to=0000-01-02', 'from'],
+    'year zero' => ['?from=0000-01-01&to=0000-01-02', 'to'],
 ]);
 
 test('92 days are allowed', function (): void {

@@ -58,8 +58,8 @@ test('sizes are only emailed: their own sweeps already tell the app', function (
     expect(quotaNews($quota, [[80, 100], [100, 100]]))->toBe(['email', 'email']);
 })->with([WorkspaceQuota::DatabaseStorage, WorkspaceQuota::BucketUsage, WorkspaceQuota::ValkeyUsage]);
 
-test('builds, allocations, and a cache store that fills by design are never told', function (): void {
-    foreach ([WorkspaceQuota::BuildsPerHour, WorkspaceQuota::BucketAllocation, WorkspaceQuota::ValkeyAllocation] as $quota) {
+test('deployments, builds, allocations, and a cache store that fills by design are never told', function (): void {
+    foreach ([WorkspaceQuota::ActiveDeployments, WorkspaceQuota::BuildsPerHour, WorkspaceQuota::BucketAllocation, WorkspaceQuota::ValkeyAllocation] as $quota) {
         expect(quotaNews($quota, [[100, 100]]))->toBe(['-']);
     }
 

@@ -228,7 +228,8 @@ final class AccountExportResource extends JsonResource
              * Metered usage per WIB day (`day`), newest first: of the personal workspace, of every team the account is
              * in, and of its own class seats, never of a seat it only teaches. Bytes are totals of 24 hourly samples
              * (`*_byte_hours`) or the largest one. A ratio is the share of the day that was seen; below 0.95 the
-             * figures are a lower bound, and a null one means that no container ran or should have run.
+             * figures are a lower bound, and a null one means that no container ran or should have run. A size of 0 may
+             * be one nobody knew while `storage_coverage_ratio` is below 1.
              *
              * @var list<array{workspace_id: string, day: string, web_container_minutes: int, worker_container_minutes: int, job_seconds: int, build_seconds: int, memory_mb_minutes: int, cpu_core_minutes: float, coverage_ratio: float|null, database_bytes_max: int, database_byte_hours: int, bucket_bytes_max: int, bucket_byte_hours: int, valkey_used_bytes_max: int, valkey_reserved_byte_hours: int, storage_coverage_ratio: float, computed_at: string}>
              */

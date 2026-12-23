@@ -21,8 +21,8 @@ abstract class UsagePeriodRequest extends FormRequest
     {
         return [
             /**
-             * First WIB day, `YYYY-MM-DD`. Default: 29 days before `to`. Not older than the retention
-             * (`usage_metering.retention_months` in `GET app/pilot-limits`).
+             * First WIB day, `YYYY-MM-DD`. Default: 29 days before `to`, or the oldest day kept if that is later. Not
+             * older than the retention (`usage_metering.retention_months` in `GET app/pilot-limits`).
              */
             'from' => ['sometimes', 'string', self::DATE_RULE],
             /** Last WIB day, included, at most 91 days after `from`. Default and latest: today. */
@@ -40,10 +40,12 @@ abstract class UsagePeriodRequest extends FormRequest
 
             $now = CarbonImmutable::now();
             $period = $this->period();
-            $oldest = app(UsagePolicy::class)->oldestKeptDay($now);
+            $oldest = self::oldestDay();
 
             if ($period->to->date > UsageDay::containing($now)->date) {
                 $validator->errors()->add('to', 'Tanggal akhir tidak boleh setelah hari ini (WIB).');
+            } elseif ($period->to->date < $oldest->date) {
+                $validator->errors()->add('to', "Pemakaian hanya disimpan sejak {$oldest->date}.");
             } elseif ($period->from->date > $period->to->date) {
                 $validator->errors()->add('from', 'Tanggal awal tidak boleh setelah tanggal akhir.');
             } elseif ($period->from->addDays(UsagePolicy::MAX_PERIOD_DAYS)->date <= $period->to->date) {
@@ -60,11 +62,18 @@ abstract class UsagePeriodRequest extends FormRequest
             ? UsageDay::fromDate($this->string('to')->toString())
             : UsageDay::containing(CarbonImmutable::now());
 
-        return new UsagePeriodData(
-            $this->filled('from')
-                ? UsageDay::fromDate($this->string('from')->toString())
-                : $to->addDays(1 - UsagePolicy::DEFAULT_PERIOD_DAYS),
-            $to,
-        );
+        if ($this->filled('from')) {
+            return new UsagePeriodData(UsageDay::fromDate($this->string('from')->toString()), $to);
+        }
+
+        $from = $to->addDays(1 - UsagePolicy::DEFAULT_PERIOD_DAYS);
+        $oldest = self::oldestDay();
+
+        return new UsagePeriodData($from->date < $oldest->date ? $oldest : $from, $to);
+    }
+
+    private static function oldestDay(): UsageDay
+    {
+        return app(UsagePolicy::class)->oldestKeptDay(CarbonImmutable::now());
     }
 }

@@ -39,7 +39,7 @@ final class WorkspaceQuotasResource extends JsonResource
              */
             'warning_percent' => QuotaLevel::WARNING_PERCENT,
             /**
-             * One entry per quota, always all twelve of the workspace itself, then `bucket_usage` for each bucket and
+             * One entry per quota, always all thirteen of the workspace itself, then `bucket_usage` for each bucket and
              * `valkey_usage` for each Valkey store, with that `resource` (`null` for the others).
              *
              * `unit` is `count` or `bytes`. `used` is `null` for a bucket or store its node has not measured yet.
