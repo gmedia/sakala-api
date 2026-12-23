@@ -143,7 +143,7 @@ Agent tidak melihat koneksi yang ditolak firewall. Dengan batas laju `enforce` (
 
 | Aplikasi | Koneksi | Pasangan | `off_web_pairs` | Hasil |
 | --- | --- | --- | --- | --- |
-| `nmap` ke satu host, `enforce` | 600 | 600 | sekitar 600 | `scan_severe` setelah 3 menit |
+| `nmap` ke satu host, `enforce` | 600 | 300 sampai 600 | 300 sampai 600 | `scan_severe` setelah 3 menit; `scan_suspect` bila host-nya diam dan `nmap` mengulang tiap port |
 | `nmap` ke satu host, `audit` | 6.120 | 2.048 (batas hitung) | lebih dari 2.000 | `scan_severe` setelah 3 menit |
 | Mencari SSH terbuka di satu jaringan, `enforce` | 600 | 600 | 600 | `scan_severe` setelah 3 menit |
 | `nmap` 1.000 port, `enforce` | 600, selesai dalam 2 menit | 600 | sekitar 600 | `scan_suspect` |
@@ -152,19 +152,21 @@ Agent tidak melihat koneksi yang ditolak firewall. Dengan batas laju `enforce` (
 | Pengirim webhook ke 200 penerima, belasan di port khusus | 600 | 201 | di bawah 20 | `scan_suspect`, admin yang menilai |
 | API dan database, koneksi baru tiap permintaan | 3.000 | 10 | 0 | tidak ada |
 
-Aplikasi yang tidak menghubungi 300 tujuan berbeda di luar port web dalam satu menit tidak bisa mencapai `scan_severe`, secepat apa pun koneksinya.
+`off_web_pairs` sebuah proyek adalah angka tertinggi dari satu container, bukan jumlahnya, karena beberapa replika bisa menuju alamat yang sama. Jadi aplikasi yang tidak satu pun container-nya menghubungi 300 tujuan berbeda di luar port web dalam satu menit tidak bisa mencapai `scan_severe`, secepat apa pun koneksinya dan berapa pun replikanya.
 
 Batasnya yang perlu diketahui admin:
 
 - Pemindaian yang hanya menyasar port 80 atau 443 terlihat seperti crawler, jadi berhenti di `scan_suspect`. Pemindai yang sengaja mencampur koneksi web juga bisa menekan `off_web_pairs`.
+- Agent hanya menyebut 5 port teratas, dan API menganggap port web yang mungkin tidak tersebut seramai port kelima. Akibatnya pemindaian 9 sampai 15 port yang dibagi rata di bawah `enforce` bisa terhitung 230 sampai 300 dan berhenti di `scan_suspect`.
+- Pemindaian yang berhenti sejenak tiap dua menit, atau dibagi ke beberapa container, juga berhenti di `scan_suspect`.
 - Aplikasi peer-to-peer (BitTorrent, WebRTC) dan FTP pasif dengan ratusan port acak bisa mencapai `scan_severe` walau tidak memindai.
 - Semua angka adalah batas bawah. Event yang hilang atau menit yang tidak penuh tidak menggugurkan angka tinggi, tetapi menit seperti itu (diamati di bawah 45 detik, atau `lost_events` bukan 0) juga tidak dianggap bukti bahwa proyeknya tenang. Heartbeat tanpa data ini berarti tidak diketahui, bukan nol.
 - Agent hanya melaporkan container dengan minimal 60 koneksi baru atau 20 alamat per menit, jadi batas yang disetel di bawah itu tidak berpengaruh. Batas `scan_severe` harus tetap jauh di bawah 600 selama batas lajunya 10 per detik.
-- Jumlah alamat dari beberapa container dijumlahkan, jadi tujuan yang sama dari dua replika dihitung dua kali.
+- Selain `off_web_pairs`, angka beberapa container dijumlahkan, jadi tujuan yang sama dari dua replika dihitung dua kali dan bisa memicu `scan_suspect`.
 
 ### Penangguhan otomatis
 
-Dengan `SAKALA_ABUSE_AUTO_SUSPEND_EGRESS` menyala, `scan_severe` langsung menangguhkan proyeknya. Hanya aturan itu; detektor CPU tidak pernah menangguhkan. Jalurnya sama dengan penangguhan oleh admin: pemilik mendapat notifikasi dan email dengan alasan tetap yang menyebut banding, dan proyeknya bisa dibanding seperti biasa. Audit event-nya memakai aktor `system` dengan ID `abuse:egress`, tanpa alamat IP. Laporannya tetap `new`, jadi maintainer tetap diberi tahu.
+Dengan `SAKALA_ABUSE_AUTO_SUSPEND_EGRESS` menyala, `scan_severe` langsung menangguhkan proyeknya. Hanya aturan itu; detektor CPU tidak pernah menangguhkan. Jalurnya sama dengan penangguhan oleh admin: pemilik mendapat notifikasi dan email dengan alasan tetap yang menyebut banding, dan proyeknya bisa dibanding seperti biasa. Audit event-nya memakai aktor `system` dengan ID `abuse:egress`, tanpa alamat IP. Laporannya menjadi `new` lagi walau sudah diambil admin, tanpa mengganti penanggung jawabnya, jadi maintainer selalu diberi tahu. Hal yang sama terjadi saat temuannya memburuk (`escalated`).
 
 Setelah admin membuka penangguhan sebuah proyek, siapa pun yang menangguhkannya, penangguhan otomatis tidak berlaku untuk proyek itu selama 7 hari. Pemindaian yang berlanjut tetap masuk antrean sebagai laporan `high`.
 

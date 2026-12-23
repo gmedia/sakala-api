@@ -228,8 +228,9 @@ satu menit terakhir. Bentuknya ditetapkan sakala-agent ("Koneksi keluar" di
 `last_minute`; sisanya diabaikan. Data ini tidak pernah membuat heartbeat ditolak:
 item yang tidak sesuai kontrak, atau seluruh laporan bila menitnya tidak terbaca,
 lebih panjang dari 75 detik, lebih tua dari 10 menit, atau lebih dari 30 detik di
-depan jam API, dibuang dan dicatat `abuse.egress_dropped`. Item proyek yang belum
-pernah punya deployment di node pelapor diabaikan. Item dijumlahkan per proyek, dan
+depan jam API, dibuang dan dicatat `abuse.egress_dropped`. Hanya item
+proyek yang deployment aktifnya di node pelapor, atau yang sedang di-deploy ke sana,
+yang dihitung. Item dijumlahkan per proyek, dan
 `last_minute.ended_at` yang sudah tersimpan untuk node dan proyek itu dilewati, jadi
 heartbeat yang terkirim ulang tidak dihitung dua kali. Daftar ini beserta
 `detail_counts.egress` tidak pernah disimpan di `agent_nodes.metadata`, dan selama

@@ -58,6 +58,12 @@ final readonly class EgressCountsData
         return new self(1, $newConns, $ips, $pairs, $ports, self::offWebPairs($newConns, $pairs, $ports, $topPorts), $counts['distinct_capped'], $topPorts);
     }
 
+    /**
+     * Containers added up. Two of them may reach the same destination, which
+     * the counts cannot tell, so $offWebPairs stays the highest of one
+     * container: it can get a project suspended, and replicas that each reach
+     * the same hundred hosts are not a scan of hundreds.
+     */
     public function plus(self $other): self
     {
         $merged = [];
@@ -75,7 +81,7 @@ final readonly class EgressCountsData
             $this->ips + $other->ips,
             $this->pairs + $other->pairs,
             $this->ports + $other->ports,
-            $this->offWebPairs + $other->offWebPairs,
+            max($this->offWebPairs, $other->offWebPairs),
             $this->capped || $other->capped,
             array_slice($merged, 0, self::MAX_TOP_PORTS),
         );

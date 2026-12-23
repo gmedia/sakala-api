@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use App\Actions\Abuse\CloseAbuseReportAction;
 use App\Actions\Abuse\SuspendScanningProjectAction;
+use App\Actions\Abuse\TriageAbuseReportAction;
 use App\Actions\Admin\UnsuspendProjectAction;
+use App\Data\Abuse\TriageAbuseReportData;
 use App\Data\Admin\ProjectControlData;
 use App\Enums\AbuseReportCategory;
 use App\Enums\AbuseReportEventType;
@@ -13,11 +15,13 @@ use App\Enums\AbuseReportSource;
 use App\Enums\AbuseReportStatus;
 use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
+use App\Enums\DeploymentStatus;
 use App\Enums\ProjectStatus;
 use App\Models\AbuseReport;
 use App\Models\AgentCommand;
 use App\Models\AgentNode;
 use App\Models\AuditEvent;
+use App\Models\Deployment;
 use App\Models\Project;
 use App\Models\ProjectControlRequest;
 use App\Models\WorkloadEgressMinute;
@@ -138,12 +142,61 @@ test('a broken item is left out and the others count', function (): void {
     expect(WorkloadEgressMinute::query()->sole()->new_conns)->toBe(70);
 });
 
-test('a node cannot speak for a project that never had a deployment on it', function (): void {
-    [$elsewhere] = idleSleepProject(AgentNode::factory()->create());
+test('a node cannot speak for a project it does not run, also not one it once had', function (): void {
+    enableEgressDetector(suspends: true);
+    [$elsewhere] = idleSleepProject(AgentNode::factory()->create(), deploymentOverrides: ['sequence' => 2]);
+    Deployment::factory()->for($elsewhere)->create(['agent_node_id' => $this->node->id, 'status' => DeploymentStatus::Failed, 'sequence' => 1]);
 
     sendEgressMinutes($this->node, $elsewhere, scanCounts(), 3);
 
-    expect(WorkloadEgressMinute::query()->exists())->toBeFalse();
+    expect(WorkloadEgressMinute::query()->exists())->toBeFalse()
+        ->and($elsewhere->fresh()->status)->toBe(ProjectStatus::Active);
+});
+
+test('a node speaks for a project that is being deployed to it', function (): void {
+    [$moving] = idleSleepProject(AgentNode::factory()->create());
+    Deployment::factory()->for($moving)->create(['agent_node_id' => $this->node->id, 'status' => DeploymentStatus::Deploying, 'sequence' => 2]);
+
+    sendEgressMinutes($this->node, $moving, scanCounts(), 1);
+
+    expect(WorkloadEgressMinute::query()->sole()->project_id)->toBe($moving->id);
+});
+
+test('replicas that reach the same hosts are not a severe scan', function (): void {
+    enableEgressDetector(suspends: true);
+    $webhooks = egressCounts(150, 150, 150, 1, [8443 => 150]);
+
+    foreach (range(1, 4) as $ignored) {
+        $this->travel(1)->minutes();
+        sendEgress($this->node, egressReport(array_map(fn (int $replica): array => egressItem($this->project, $webhooks, $replica), range(0, 3))))->assertOk();
+    }
+
+    expect($this->project->fresh()->status)->toBe(ProjectStatus::Active)
+        ->and(AbuseReport::query()->sole()->severity)->toBe(AbuseReportSeverity::Medium);
+});
+
+test('a finding that gets worse, or suspends, is announced again after an admin took it', function (bool $suspends): void {
+    enableEgressDetector(suspends: $suspends);
+    sendEgressMinutes($this->node, $this->project, scanCounts(), 1);
+    app(TriageAbuseReportAction::class)->handle($this->admin, AbuseReport::query()->sole(), new TriageAbuseReportData(null, null, null, null));
+    sendEgressMinutes($this->node, $this->project, scanCounts(), 1);
+    expect(AbuseReport::query()->urgentAndNew()->exists())->toBeFalse();
+
+    sendEgressMinutes($this->node, $this->project, scanCounts(), 1);
+
+    expect(AbuseReport::query()->urgentAndNew()->sole()->assigned_to)->toBe($this->admin->id)
+        ->and($this->project->fresh()->status)->toBe($suspends ? ProjectStatus::Suspended : ProjectStatus::Active);
+})->with([false, true]);
+
+test('a suspension is announced also when the severe finding was already taken', function (): void {
+    sendEgressMinutes($this->node, $this->project, scanCounts(), 3);
+    app(TriageAbuseReportAction::class)->handle($this->admin, AbuseReport::query()->sole(), new TriageAbuseReportData(null, null, null, null));
+    enableEgressDetector(suspends: true);
+
+    sendEgressMinutes($this->node, $this->project, scanCounts(), 1);
+
+    expect($this->project->fresh()->status)->toBe(ProjectStatus::Suspended)
+        ->and(AbuseReport::query()->urgentAndNew()->exists())->toBeTrue();
 });
 
 test('a scan that goes on is one report, which gets worse and tells maintainers', function (): void {

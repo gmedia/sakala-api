@@ -11,13 +11,15 @@ use App\Models\Deployment;
 use App\Models\Project;
 use App\Models\WorkloadEgressMinute;
 use App\Services\Abuse\DetectorRules;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Store the minute of outbound connections a heartbeat carries, one row per
- * project. A node speaks only for projects that have a deployment on it, not
- * just the active one: a release or scheduled job may run elsewhere than the
- * web process, and an old container may still be stopping. A minute the API
- * already has is skipped; the node row lock keeps two heartbeats of one node
+ * project. A node speaks only for projects it runs: whose active deployment is
+ * on it, which is also where their jobs run, or that are being deployed to it.
+ * A deployment it once had does not count, or a node could get a project
+ * suspended that lives elsewhere. A minute the API already has is skipped; the
+ * node row lock keeps two heartbeats of one node
  * from storing it at once.
  *
  * Judging the minute waits until the heartbeat is committed
@@ -42,7 +44,9 @@ final class RecordWorkloadEgressAction
         $projectIds = Project::query()
             ->whereKey(array_keys($report->projects))
             ->whereKeyNot($stored)
-            ->whereIn('id', Deployment::query()->select('project_id')->where('agent_node_id', $agent->id))
+            ->where(static fn (Builder $query) => $query
+                ->whereIn('active_deployment_id', Deployment::query()->select('id')->where('agent_node_id', $agent->id))
+                ->orWhereIn('id', Deployment::query()->select('project_id')->where('agent_node_id', $agent->id)->active()))
             ->orderBy('id')
             ->pluck('id')
             ->all();

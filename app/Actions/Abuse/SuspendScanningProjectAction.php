@@ -26,7 +26,8 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
  * left to people for DetectorRules::DECISION_HOLDS_DAYS. That covers any
  * minute measured before the lift as well.
  *
- * The report stays `new`, so maintainers are still told to look at it.
+ * The report goes back to `new` if an admin already took it, so maintainers are
+ * told to look at it.
  */
 final class SuspendScanningProjectAction
 {
@@ -54,6 +55,7 @@ final class SuspendScanningProjectAction
 
                 $locked = $this->journal->lockOpenAbout($report, $project->id);
                 $locked->project_control_request_id = $request->id;
+                $this->journal->announceAgain($locked);
                 $locked->save();
 
                 $this->journal->record($locked, null, AbuseReportEventType::ProjectSuspended, self::REASON, [

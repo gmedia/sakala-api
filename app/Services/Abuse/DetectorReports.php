@@ -92,6 +92,11 @@ final class DetectorReports
             $report->severity = $finding->severity;
         }
 
+        if ($worse) {
+            // An admin who took the milder finding has not seen this one.
+            $this->journal->announceAgain($report);
+        }
+
         $report->save();
 
         if ($worse) {
