@@ -72,7 +72,7 @@ Tindakan pada laporan `new` otomatis menjadikannya `triaging`. Menangguhkan proy
 | --- | --- | --- | --- |
 | `ABUSE_REPORT_CLOSED` | `409` | Laporan sudah ditutup, misalnya oleh admin lain. | `status` |
 | `ABUSE_REPORT_NOT_MATCHED` | `409` | Laporan belum terhubung ke proyek, atau proyeknya sudah dihapus. | - |
-| `ABUSE_REPORT_MATCH_CHANGED` | `409` | Laporan sudah dihubungkan ke proyek lain sejak dibuka admin. Tidak ada yang dijalankan. | - |
+| `ABUSE_REPORT_MATCH_CHANGED` | `409` | Laporan sudah dihubungkan ke proyek lain sejak dibuka admin. Permintaan ini tidak menjalankan apa pun; muat ulang laporannya, juga setelah retry. | - |
 | `ABUSE_TARGET_STATE` | `409` | Domain, bucket, atau Valkey sudah dikunci atau dinonaktifkan, atau prosesnya masih berjalan. | `target_status` |
 | `ABUSE_REASON_NAMES_REPORTER` | `422` | `reason` memuat nama atau email pelapor. | - |
 
@@ -92,5 +92,5 @@ Sumber `detector_egress` dan `detector_cpu` sudah disediakan untuk temuan otomat
 
 - **Akun pemilik proyek dihapus.** Laporan tentang proyeknya tetap ada sampai masa simpannya habis, karena itu catatan keamanan platform. Tautan ke proyek menjadi kosong saat proyeknya di-purge; URL yang dilaporkan, `workspace_id`, serta slug proyek, nama domain, dan ID akun di riwayat tindakan tetap ada sampai laporannya dihapus.
 - **Akun admin dihapus.** Laporan dan riwayatnya tetap ada tanpa nama admin itu.
-- **Pelapor** tidak perlu punya akun. Permintaan menghapus nama dan emailnya ditangani lewat email dengan menyebut nomor laporannya. Belum ada perintah untuk itu; maintainer mengosongkan `reporter_name` dan `reporter_email` di database.
+- **Pelapor** tidak perlu punya akun. Permintaan menghapus nama dan emailnya ditangani lewat email dengan menyebut nomor laporannya. Belum ada perintah untuk itu; maintainer mengosongkan `reporter_name` dan `reporter_email` di database, serta isi laporan dan catatan yang menyebut pelapor.
 - **Ekspor data akun** tidak memuat laporan tentang proyek akun itu, karena keberadaan dan isinya bisa mengungkap pelapor. Alasan penangguhan sudah bisa dibaca pemiliknya di proyek dan di notifikasi.
