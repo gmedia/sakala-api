@@ -38,7 +38,7 @@ final class SubmitAbuseReportRequest extends FormRequest
             'category' => ['required', 'string', Rule::enum(AbuseReportCategory::class)],
             'description' => ['required', 'string', 'max:'.AbuseReportRules::MAX_DESCRIPTION_LENGTH, new PlainText],
             /** Optional; gets an acknowledgement. Never shown to the project's people. */
-            'reporter_email' => ['nullable', 'string', 'max:'.AbuseReportRules::MAX_REPORTER_EMAIL_LENGTH, new PlainText, 'email'],
+            'reporter_email' => ['nullable', 'string', 'max:'.AbuseReportRules::MAX_REPORTER_EMAIL_LENGTH, new PlainText, 'email:strict'],
             /** Optional. Never shown to the project's people. */
             'reporter_name' => ['nullable', 'string', 'max:'.AbuseReportRules::MAX_REPORTER_NAME_LENGTH, new PlainText],
             /** The token of the Cloudflare Turnstile widget, which adds this field by itself. */

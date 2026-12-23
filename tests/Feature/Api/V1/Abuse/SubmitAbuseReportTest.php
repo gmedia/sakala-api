@@ -6,18 +6,22 @@ use App\Enums\AbuseReportCategory;
 use App\Enums\AbuseReportEventType;
 use App\Enums\AbuseReportSource;
 use App\Enums\AbuseReportStatus;
+use App\Jobs\Abuse\SendAbuseReportAcknowledgement;
 use App\Models\AbuseReport;
 use App\Models\AbuseReportEvent;
 use App\Models\AuditEvent;
 use App\Models\Project;
 use App\Notifications\Abuse\AbuseReportReceivedNotification;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Notifications\ChannelManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
 
@@ -94,6 +98,7 @@ test('the reporter is encrypted and the IP address is nowhere in the database', 
 
     expect($rows)->not->toContain('pelapor@example.test')
         ->not->toContain('Rani Pelapor')
+        ->not->toContain('Minta PIN')
         ->not->toContain('198.51.100.77')
         ->and(json_encode(AbuseReport::query()->sole()))->not->toContain('reporter')->not->toContain('Rani');
 });
@@ -143,6 +148,7 @@ test('a wrong field sends the browser back with field names and nothing that was
     'broken UTF-8' => [['description' => "a\xC3\x28b"], 'description'],
     'long description' => [['description' => str_repeat('a', 5001)], 'description'],
     'bad email' => [['reporter_email' => 'bukan email'], 'reporter_email'],
+    'email the mailer refuses' => [['reporter_email' => 'korban(1)@example.test'], 'reporter_email'],
     'line break in the email' => [['reporter_email' => "a@example.test\nBcc: b@example.test"], 'reporter_email'],
     'two fields' => [['category' => null, 'description' => null], 'category,description'],
 ]);
@@ -254,4 +260,50 @@ test('with the flag off the form is not there and keeps nothing', function (): v
 
     expect(AbuseReport::query()->exists())->toBeFalse();
     Http::assertNothingSent();
+});
+
+test('the slower half of a double submit answers with the report of the faster one', function (): void {
+    Http::swap(new Factory);
+    Http::preventStrayRequests();
+    $winner = null;
+    Http::fake([TURNSTILE_VERIFY_URL => function (Request $request) use (&$winner) {
+        $winner = AbuseReport::factory()->create(['submission_key' => hash('sha256', (string) $request['response'])]);
+
+        return Http::response(['success' => true]);
+    }]);
+
+    $target = abuseFormTarget(submitAbuseForm());
+
+    expect($target)->toBe('/lapor/terima-kasih?ref='.$winner->reference)
+        ->and(AbuseReport::query()->count())->toBe(1);
+    Notification::assertNothingSent();
+});
+
+test('a report that cannot be stored goes back to the form and logs none of it', function (): void {
+    AbuseReport::creating(fn () => throw new QueryException('pgsql', 'insert', ['Minta PIN'], new PDOException('gagal')));
+    Log::spy();
+
+    expect(abuseFormTarget(submitAbuseForm()))->toBe('/lapor?error=unavailable');
+
+    Log::shouldHaveReceived('error')->once()->withArgs(fn (string $message, array $context): bool => ! str_contains($message.json_encode($context), 'PIN'));
+});
+
+test('a refused acknowledgement is retried, then given up without the address and without a failed job', function (): void {
+    Notification::swap(new ChannelManager(app()));
+    Mail::shouldReceive('mailer')->andThrow(new RuntimeException('550 pelapor@example.test rejected'));
+    Log::spy();
+    $job = new SendAbuseReportAcknowledgement('pelapor@example.test', 'LP-7KQ2M9XWTB', AbuseReportCategory::Phishing);
+
+    $job->withFakeQueueInteractions();
+    $job->handle();
+    $job->assertReleased(60);
+
+    $last = (clone $job)->withFakeQueueInteractions();
+    $last->job->attempts = 3;
+    $last->handle();
+    $last->assertNotReleased();
+    $last->assertNotFailed();
+
+    Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context): bool => $context['reference'] === 'LP-7KQ2M9XWTB'
+        && ! str_contains($message.json_encode($context), 'pelapor'));
 });

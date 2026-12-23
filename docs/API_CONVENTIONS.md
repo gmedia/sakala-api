@@ -126,7 +126,7 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `TWO_FACTOR_UNAVAILABLE` | `409` | Tim tidak bisa mulai mewajibkannya selama fiturnya mati di instalasi ini. | - |
 | `TWO_FACTOR_SELF_RESET` | `409` | Admin mereset verifikasi dua langkah akunnya sendiri. | - |
 | `TWO_FACTOR_RESET_TARGET_IS_ADMIN` | `409` | Akun yang direset masih admin; cabut perannya dulu. | - |
-| `ABUSE_REPORT_CLOSED`, `ABUSE_REPORT_NOT_MATCHED`, `ABUSE_TARGET_STATE` | `409` | Tindakan admin pada laporan penyalahgunaan yang sudah ditutup, belum terhubung ke project, atau yang sasarannya sudah dikunci. Lihat [ABUSE.md](ABUSE.md#antrean-admin), juga untuk kode berikut. | `status` atau `target_status` |
+| `ABUSE_REPORT_CLOSED`, `ABUSE_REPORT_NOT_MATCHED`, `ABUSE_REPORT_MATCH_CHANGED`, `ABUSE_TARGET_STATE` | `409` | Tindakan admin pada laporan penyalahgunaan yang sudah ditutup, belum terhubung ke project, sudah dihubungkan ke project lain, atau yang sasarannya sudah dikunci. Lihat [ABUSE.md](ABUSE.md#antrean-admin), juga untuk kode berikut. | `status` atau `target_status` |
 | `ABUSE_REPORT_IS_APPEAL`, `ABUSE_REPORT_NOT_APPEAL` | `409` | Admin menutup banding seperti laporan biasa, atau memutuskan laporan yang bukan banding. | - |
 | `APPEAL_ALREADY_OPEN`, `APPEAL_NOT_AVAILABLE` | `409` | Mengajukan banding saat yang sebelumnya belum diputuskan, atau saat tidak ada penangguhan yang bisa dibanding. Lihat [ABUSE.md](ABUSE.md#banding). | - |
 | `ABUSE_REASON_NAMES_REPORTER` | `422` | `reason` memuat nama atau email pelapor. | - |

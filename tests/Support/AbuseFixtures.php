@@ -53,7 +53,7 @@ function suspendedProject(User $admin, Project $project, ?AbuseReport $report = 
 
     $report === null
         ? app(SuspendProjectAction::class)->handle($project, $admin, $data)
-        : app(SuspendReportedProjectAction::class)->handle($admin, $report, $data);
+        : app(SuspendReportedProjectAction::class)->handle($admin, $report, $project->id, $data);
 
     return $project->refresh();
 }

@@ -9,6 +9,7 @@ use App\Data\Admin\ProjectControlData;
 use App\Enums\AbuseReportEventType;
 use App\Exceptions\Abuse\AbuseReasonNamesReporterException;
 use App\Exceptions\Abuse\AbuseReportClosedException;
+use App\Exceptions\Abuse\AbuseReportMatchChangedException;
 use App\Exceptions\Abuse\AbuseReportNotMatchedException;
 use App\Models\AbuseReport;
 use App\Models\Project;
@@ -30,28 +31,35 @@ final class SuspendReportedProjectAction
     /**
      * @throws AbuseReportClosedException
      * @throws AbuseReportNotMatchedException
+     * @throws AbuseReportMatchChangedException
      * @throws AbuseReasonNamesReporterException
      */
-    public function handle(User $admin, AbuseReport $report, ProjectControlData $data): AbuseReport
+    public function handle(User $admin, AbuseReport $report, string $projectId, ProjectControlData $data): AbuseReport
     {
         $project = $report->project ?? throw new AbuseReportNotMatchedException;
 
-        $this->suspendFrom($admin, $report, $project, $data);
+        // The project the admin saw, for whom the reason was written.
+        if ($project->id !== $projectId) {
+            throw new AbuseReportMatchChangedException;
+        }
+
+        $this->suspendFrom($admin, $report, $projectId, $project, $data);
 
         return $report->refresh();
     }
 
     /**
-     * Also for the owner's other projects. A retry with the same
+     * Also for the owner's other projects; $reportedProjectId is the one the
+     * report must still be about. A retry with the same
      * `Idempotency-Key` is answered by the suspension itself and records
      * nothing twice, also once the report is closed.
      *
      * @param  array<string, mixed>  $metadata
      */
-    public function suspendFrom(User $admin, AbuseReport $report, Project $project, ProjectControlData $data, array $metadata = []): void
+    public function suspendFrom(User $admin, AbuseReport $report, string $reportedProjectId, Project $project, ProjectControlData $data, array $metadata = []): void
     {
-        $this->suspend->handle($project, $admin, $data, function (ProjectControlRequest $request) use ($admin, $report, $project, $data, $metadata): void {
-            $locked = $this->journal->lockOpen($report);
+        $this->suspend->handle($project, $admin, $data, function (ProjectControlRequest $request) use ($admin, $report, $reportedProjectId, $project, $data, $metadata): void {
+            $locked = $this->journal->lockOpenAbout($report, $reportedProjectId);
             $this->journal->assertDoesNotNameReporter($locked, $data->reason);
             $this->journal->startTriage($locked, $admin);
 

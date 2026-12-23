@@ -32,13 +32,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property AbuseReportCategory $category
  * @property AbuseReportStatus $status
  * @property AbuseReportSeverity|null $severity
- * @property string|null $target_url Untrusted text; never requested by the API.
+ * @property string|null $target_url Encrypted. Untrusted text; never requested by the API.
  * @property string|null $target_host
  * @property string|null $project_id
  * @property string|null $workspace_id The workspace that had the project when it was matched; may be gone.
  * @property string|null $reporter_email Encrypted.
  * @property string|null $reporter_name Encrypted.
- * @property string|null $description Untrusted text.
+ * @property string|null $description Encrypted. Untrusted text.
  * @property array<string, mixed>|null $evidence
  * @property int $occurrences
  * @property CarbonImmutable $first_seen_at
@@ -46,7 +46,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $assigned_to
  * @property int|null $appellant_id Who sent the appeal; null for a report, and once that account is gone.
  * @property AppealDecision|null $appeal_decision Null for a report, and while the appeal is open.
- * @property string|null $resolution For admins only; for an appeal, the answer the project's people read.
+ * @property string|null $resolution Encrypted. For admins only; for an appeal, the answer the project's people read.
  * @property int|null $resolved_by
  * @property CarbonImmutable|null $resolved_at Set exactly while the report is closed.
  * @property string|null $duplicate_of
@@ -171,6 +171,10 @@ class AbuseReport extends Model
             'appeal_decision' => AppealDecision::class,
             'reporter_email' => 'encrypted',
             'reporter_name' => 'encrypted',
+            // What people typed may say who they are, and a failed query puts its values in the log.
+            'target_url' => 'encrypted',
+            'description' => 'encrypted',
+            'resolution' => 'encrypted',
             'evidence' => 'array',
             'occurrences' => 'integer',
             'first_seen_at' => 'immutable_datetime',

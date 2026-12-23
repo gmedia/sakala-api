@@ -12,6 +12,7 @@ use App\Actions\Abuse\SuspendOwnerProjectsAction;
 use App\Actions\Abuse\SuspendReportedProjectAction;
 use App\Exceptions\Abuse\AbuseReasonNamesReporterException;
 use App\Exceptions\Abuse\AbuseReportClosedException;
+use App\Exceptions\Abuse\AbuseReportMatchChangedException;
 use App\Exceptions\Abuse\AbuseReportNotAppealException;
 use App\Exceptions\Abuse\AbuseReportNotMatchedException;
 use App\Exceptions\Abuse\AbuseTargetStateException;
@@ -47,6 +48,7 @@ final class AbuseReportActionController extends Controller
      *
      * @throws AbuseReportClosedException
      * @throws AbuseReportNotMatchedException
+     * @throws AbuseReportMatchChangedException
      * @throws AbuseReasonNamesReporterException
      */
     #[HeaderParameter('Idempotency-Key', description: 'Unique key used to safely retry the request.', type: 'string', example: '550e8400-e29b-41d4-a716-446655440000')]
@@ -55,7 +57,7 @@ final class AbuseReportActionController extends Controller
         /** @var User $admin */
         $admin = $request->user();
 
-        return $this->present($action->handle($admin, $report, $request->toData()));
+        return $this->present($action->handle($admin, $report, $request->projectId(), $request->toData()));
     }
 
     /**
@@ -67,6 +69,7 @@ final class AbuseReportActionController extends Controller
      *
      * @throws AbuseReportClosedException
      * @throws AbuseReportNotMatchedException
+     * @throws AbuseReportMatchChangedException
      * @throws AbuseReasonNamesReporterException
      */
     #[HeaderParameter('Idempotency-Key', description: 'Unique key used to safely retry the request.', type: 'string', example: '550e8400-e29b-41d4-a716-446655440000')]
@@ -84,6 +87,7 @@ final class AbuseReportActionController extends Controller
      *
      * @throws AbuseReportClosedException
      * @throws AbuseReportNotMatchedException
+     * @throws AbuseReportMatchChangedException
      * @throws AbuseReasonNamesReporterException
      * @throws AbuseTargetStateException
      */
@@ -101,6 +105,7 @@ final class AbuseReportActionController extends Controller
      *
      * @throws AbuseReportClosedException
      * @throws AbuseReportNotMatchedException
+     * @throws AbuseReportMatchChangedException
      * @throws AbuseReasonNamesReporterException
      * @throws AbuseTargetStateException
      */
@@ -118,6 +123,7 @@ final class AbuseReportActionController extends Controller
      *
      * @throws AbuseReportClosedException
      * @throws AbuseReportNotMatchedException
+     * @throws AbuseReportMatchChangedException
      * @throws AbuseReasonNamesReporterException
      * @throws AbuseTargetStateException
      */

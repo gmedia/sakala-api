@@ -13,11 +13,13 @@ use App\Data\Abuse\PublicAbuseReportData;
 use App\Data\Abuse\TriageAbuseReportData;
 use App\Data\Admin\ProjectControlData;
 use App\Enums\AbuseReportCategory;
+use App\Enums\AbuseReportFormError;
 use App\Enums\AbuseReportSource;
 use App\Enums\AbuseReportStatus;
 use App\Enums\AppealDecision;
 use App\Enums\ProjectStatus;
 use App\Exceptions\Abuse\AbuseReportClosedException;
+use App\Exceptions\Abuse\AbuseReportMatchChangedException;
 use App\Exceptions\Abuse\AppealAlreadyOpenException;
 use App\Exceptions\Abuse\AppealNotAvailableException;
 use App\Models\AbuseReport;
@@ -71,7 +73,7 @@ test('two reports marked as each other\'s duplicate at once: one stays open', fu
 
 test('suspending while the report is being closed: the suspension waits, then is undone', function (): void {
     $report = AbuseReport::factory()->about($this->project)->create();
-    $suspend = fn () => app(SuspendReportedProjectAction::class)->handle($this->second, $report, new ProjectControlData('Phishing.', 'k1'));
+    $suspend = fn () => app(SuspendReportedProjectAction::class)->handle($this->second, $report, $this->project->id, new ProjectControlData('Phishing.', 'k1'));
 
     $blocked = whileTransactionHoldsLocks(
         fn () => app(CloseAbuseReportAction::class)->dismiss($this->admin, $report, 'Bukan pelanggaran.'),
@@ -87,7 +89,7 @@ test('suspending while the report is being closed: the suspension waits, then is
 
 test('a double click on suspend suspends and records once', function (): void {
     $report = AbuseReport::factory()->about($this->project)->create();
-    $suspend = fn () => app(SuspendReportedProjectAction::class)->handle($this->admin, $report, new ProjectControlData('Phishing.', 'k1'));
+    $suspend = fn () => app(SuspendReportedProjectAction::class)->handle($this->admin, $report, $this->project->id, new ProjectControlData('Phishing.', 'k1'));
 
     $blocked = whileTransactionHoldsLocks($suspend, $suspend);
     $suspend();
@@ -118,7 +120,11 @@ test('a double submit of the public form at once keeps one report', function ():
 
     whileTransactionHoldsLocks(function () use ($submit, &$first): void {
         $first = $submit();
-    }, $submit);
+    }, function () use ($submit): void {
+        // Waits on the first one's uncommitted index entry; a wait that ends in an error is an answer too.
+        expect($submit()->error)->toBe(AbuseReportFormError::Unavailable);
+        AbuseReport::factory()->create(['submission_key' => hash('sha256', 'token')]);
+    });
 
     expect($submit()->reference)->toBe($first->reference)
         ->and(AbuseReport::query()->count())->toBe(1);
@@ -195,4 +201,20 @@ test('an appeal waits for the account that sends it, as deleting the account doe
     );
 
     expect(lockTimeoutTable($blocked))->toBe('users');
+});
+
+test('suspending while the report is matched to another project: neither is suspended', function (): void {
+    $report = AbuseReport::factory()->about($this->project)->create()->load('project');
+    $other = Project::factory()->create(['status' => ProjectStatus::Active]);
+    $suspend = fn () => app(SuspendReportedProjectAction::class)->handle($this->second, $report, $this->project->id, new ProjectControlData('Phishing.', null));
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => app(TriageAbuseReportAction::class)->handle($this->admin, $report, new TriageAbuseReportData(null, null, $other->id, null)),
+        $suspend,
+    );
+
+    // $report still has the old project in memory, as a request that started earlier would.
+    expect(lockTimeoutTable($blocked))->toBe('abuse_reports')
+        ->and($suspend)->toThrow(AbuseReportMatchChangedException::class)
+        ->and(ProjectControlRequest::query()->exists())->toBeFalse();
 });

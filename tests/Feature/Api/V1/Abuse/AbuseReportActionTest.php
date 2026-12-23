@@ -25,7 +25,7 @@ beforeEach(function (): void {
 });
 
 test('suspending from a report suspends the project and writes it down once', function (): void {
-    $send = fn () => $this->postJson(abuseReportUrl($this->report, '/suspend-project'), ['reason' => 'Halaman phishing.'], ['Idempotency-Key' => 'k1']);
+    $send = fn () => $this->postJson(abuseReportUrl($this->report, '/suspend-project'), ['project_id' => $this->project->id, 'reason' => 'Halaman phishing.'], ['Idempotency-Key' => 'k1']);
 
     $send()->assertOk()
         ->assertJsonPath('data.report.status', 'triaging')
@@ -40,7 +40,7 @@ test('suspending from a report suspends the project and writes it down once', fu
         ->and(AbuseReportEvent::query()->count())->toBe(1)
         ->and(AuditEvent::query()->where('action', 'abuse_report.project_suspended')->count())->toBe(1);
 
-    $this->postJson(abuseReportUrl($this->report, '/suspend-project'), ['reason' => 'Lagi.'])->assertConflict();
+    $this->postJson(abuseReportUrl($this->report, '/suspend-project'), ['project_id' => $this->project->id, 'reason' => 'Lagi.'])->assertConflict();
 });
 
 test('a reason naming the reporter is refused and nothing happens', function (string $reason): void {
@@ -48,7 +48,7 @@ test('a reason naming the reporter is refused and nothing happens', function (st
     enableCustomDomains();
     $owner = $this->project->user_id;
 
-    foreach (['/suspend-project' => [], '/suspend-owner-projects' => ['user_id' => $owner], '/disable-domain' => ['domain_id' => $this->project->domains()->value('id')]] as $path => $body) {
+    foreach (['/suspend-project' => ['project_id' => $this->project->id], '/suspend-owner-projects' => ['user_id' => $owner], '/disable-domain' => ['domain_id' => $this->project->domains()->value('id')]] as $path => $body) {
         $this->postJson(abuseReportUrl($this->report, $path), ['reason' => $reason, ...$body])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'ABUSE_REASON_NAMES_REPORTER');
@@ -65,7 +65,7 @@ test('a closed or unmatched report acts on nothing', function (): void {
     $unmatched = AbuseReport::factory()->create();
     $bucket = bucketIn($this->project->workspace, storageNode());
 
-    foreach (['/suspend-project' => [], '/suspend-owner-projects' => ['user_id' => $this->project->user_id], '/lock-bucket' => ['bucket_id' => $bucket->id]] as $path => $body) {
+    foreach (['/suspend-project' => ['project_id' => $this->project->id], '/suspend-owner-projects' => ['user_id' => $this->project->user_id], '/lock-bucket' => ['bucket_id' => $bucket->id]] as $path => $body) {
         $this->postJson(abuseReportUrl($closed, $path), ['reason' => 'x', ...$body])->assertConflict()->assertJsonPath('code', 'ABUSE_REPORT_CLOSED');
         $this->postJson(abuseReportUrl($unmatched, $path), ['reason' => 'x', ...$body])->assertConflict()->assertJsonPath('code', 'ABUSE_REPORT_NOT_MATCHED');
     }
@@ -139,7 +139,7 @@ test("nothing the project's people can read says there was a report, or by whom"
     enableCustomDomains();
     $domain = projectDomain($this->project, verified: true);
     $this->postJson(abuseReportUrl($this->report, '/disable-domain'), ['domain_id' => $domain->id, 'reason' => 'Halaman phishing.'])->assertOk();
-    $this->postJson(abuseReportUrl($this->report, '/suspend-project'), ['reason' => 'Halaman phishing.'])->assertOk();
+    $this->postJson(abuseReportUrl($this->report, '/suspend-project'), ['project_id' => $this->project->id, 'reason' => 'Halaman phishing.'])->assertOk();
 
     $owner = $this->project->user;
     $this->actingAs($owner, 'web');
@@ -155,4 +155,15 @@ test("nothing the project's people can read says there was a report, or by whom"
     }
 
     $this->getJson(abuseReportUrl($this->report))->assertForbidden();
+});
+
+test('a report matched to another project since the admin opened it suspends nothing', function (): void {
+    $other = Project::factory()->create(['status' => ProjectStatus::Active]);
+    $this->postJson(abuseReportUrl($this->report, '/triage'), ['project_id' => $other->id])->assertOk();
+
+    $this->postJson(abuseReportUrl($this->report, '/suspend-project'), ['project_id' => $this->project->id, 'reason' => 'Phishing.'])
+        ->assertConflict()
+        ->assertJsonPath('code', 'ABUSE_REPORT_MATCH_CHANGED');
+
+    expect(ProjectControlRequest::query()->exists())->toBeFalse();
 });
