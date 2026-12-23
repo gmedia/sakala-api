@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Admin;
 
+use App\Models\AbuseReport;
 use App\Models\AgentCommand;
 use App\Models\AgentNode;
 use App\Models\Classroom;
@@ -38,6 +39,7 @@ final class AuditMorphAlias
         'institution_verification' => InstitutionVerification::class,
         'institution_domain' => InstitutionDomain::class,
         'classroom' => Classroom::class,
+        'abuse_report' => AbuseReport::class,
     ];
 
     /** Aliases stored as they are. */

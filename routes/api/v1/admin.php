@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\Admin\AbuseReportActionController;
+use App\Http\Controllers\Api\V1\Admin\AbuseReportController;
 use App\Http\Controllers\Api\V1\Admin\AgentController;
 use App\Http\Controllers\Api\V1\Admin\AssignmentSnapshotController;
 use App\Http\Controllers\Api\V1\Admin\AuditEventController;
@@ -132,6 +134,28 @@ Route::prefix('admin')->middleware(['auth:web', EnsureAdminHasTwoFactor::class, 
 
     // Metrics Routes
     Route::get('metrics/pilot-validation', PilotValidationMetricsController::class);
+
+    // Abuse reports (docs/ABUSE.md); 404 while SAKALA_ABUSE_REPORTS_ENABLED is off.
+    Route::middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::ABUSE_REPORTS)
+        ->prefix('abuse-reports')
+        ->whereUuid('report')
+        ->group(function (): void {
+            Route::get('/', [AbuseReportController::class, 'index']);
+            Route::post('/', [AbuseReportController::class, 'store']);
+            Route::get('{report}', [AbuseReportController::class, 'show']);
+            Route::post('{report}/triage', [AbuseReportController::class, 'triage']);
+            Route::post('{report}/notes', [AbuseReportController::class, 'addNote']);
+            Route::post('{report}/resolve', [AbuseReportController::class, 'resolve']);
+            Route::post('{report}/dismiss', [AbuseReportController::class, 'dismiss']);
+            Route::post('{report}/duplicate', [AbuseReportController::class, 'duplicate']);
+
+            Route::post('{report}/suspend-project', [AbuseReportActionController::class, 'suspendProject']);
+            Route::post('{report}/suspend-owner-projects', [AbuseReportActionController::class, 'suspendOwnerProjects']);
+            Route::post('{report}/disable-domain', [AbuseReportActionController::class, 'disableDomain'])
+                ->middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::CUSTOM_DOMAINS);
+            Route::post('{report}/lock-bucket', [AbuseReportActionController::class, 'lockBucket']);
+            Route::post('{report}/lock-valkey', [AbuseReportActionController::class, 'lockValkey']);
+        });
 
     // Usage & Abuse Signals Routes
     Route::get('signals', UsageSignalsController::class);

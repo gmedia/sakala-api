@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\ClassroomStaffRole;
 use App\Enums\UserRole;
+use App\Models\AbuseReport;
 use App\Models\AgentCommand;
 use App\Models\AgentNode;
 use App\Models\AuditEvent;
@@ -43,6 +44,7 @@ function adminApiRoutes(): array
     $verification = InstitutionVerification::factory()->create(['user_id' => $user->id]);
     $institutionDomain = InstitutionDomain::query()->create(['domain' => 'kampus.ac.id']);
     $classroom = Classroom::factory()->create();
+    $report = AbuseReport::factory()->create();
     $staff = addClassroomStaff($classroom, $user, ClassroomStaffRole::Teacher);
 
     return [
@@ -104,6 +106,19 @@ function adminApiRoutes(): array
         'assignment snapshots totals' => ['GET', '/api/v1/admin/assignment-snapshots/totals'],
         'pilot validation metrics' => ['GET', '/api/v1/admin/metrics/pilot-validation'],
         'signals' => ['GET', '/api/v1/admin/signals'],
+        'abuse reports index' => ['GET', '/api/v1/admin/abuse-reports'],
+        'abuse reports store' => ['POST', '/api/v1/admin/abuse-reports'],
+        'abuse reports show' => ['GET', "/api/v1/admin/abuse-reports/{$report->id}"],
+        'abuse reports triage' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/triage"],
+        'abuse reports notes' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/notes"],
+        'abuse reports resolve' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/resolve"],
+        'abuse reports dismiss' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/dismiss"],
+        'abuse reports duplicate' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/duplicate"],
+        'abuse reports suspend-project' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/suspend-project"],
+        'abuse reports suspend-owner-projects' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/suspend-owner-projects"],
+        'abuse reports disable-domain' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/disable-domain"],
+        'abuse reports lock-bucket' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/lock-bucket"],
+        'abuse reports lock-valkey' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/lock-valkey"],
     ];
 }
 
@@ -120,8 +135,8 @@ test('the route list covers every admin route', function (): void {
 
     $covered = collect(adminApiRoutes())
         ->map(fn (array $route): string => $route[0].' '.preg_replace(
-            ['#/projects/[^/]+#', '#/users/\d+#', '#/workspaces/[^/]+#', '#/limit-profiles/[^/]+#', '#/deployments/(?!failures|failure-summary)[^/]+#', '#/agents/[^/]+/commands/[^/]+#', '#/agents/(?!.*commands/\{)[^/]+#', '#/feedback/[^/]+#', '#/custom-domains/[^/]+/#', '#/institution-verifications/[^/]+/#', '#/institution-domains/[^/]+#', '#/staff/[^/]+/#', '#/classrooms/[^/]+#'],
-            ['/projects/{project}', '/users/{user}', '/workspaces/{workspace}', '/limit-profiles/{limitProfile}', '/deployments/{deployment}', '/agents/{agent}/commands/{command}', '/agents/{agent}', '/feedback/{feedback}', '/custom-domains/{domain}/', '/institution-verifications/{verification}/', '/institution-domains/{institutionDomain}', '/staff/{staff}/', '/classrooms/{classroom}'],
+            ['#/projects/[^/]+#', '#/users/\d+#', '#/workspaces/[^/]+#', '#/limit-profiles/[^/]+#', '#/deployments/(?!failures|failure-summary)[^/]+#', '#/agents/[^/]+/commands/[^/]+#', '#/agents/(?!.*commands/\{)[^/]+#', '#/feedback/[^/]+#', '#/custom-domains/[^/]+/#', '#/institution-verifications/[^/]+/#', '#/institution-domains/[^/]+#', '#/staff/[^/]+/#', '#/classrooms/[^/]+#', '#/abuse-reports/[^/]+#'],
+            ['/projects/{project}', '/users/{user}', '/workspaces/{workspace}', '/limit-profiles/{limitProfile}', '/deployments/{deployment}', '/agents/{agent}/commands/{command}', '/agents/{agent}', '/feedback/{feedback}', '/custom-domains/{domain}/', '/institution-verifications/{verification}/', '/institution-domains/{institutionDomain}', '/staff/{staff}/', '/classrooms/{classroom}', '/abuse-reports/{report}'],
             ltrim($route[1], '/'),
         ))
         ->sort()

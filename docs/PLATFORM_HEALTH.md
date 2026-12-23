@@ -54,7 +54,8 @@ Dengan `--json`, stdout berisi tepat satu baris JSON. Ini kontrak stabil, dikunc
     "scheduler": { "status": "ok", "last_heartbeat_at": "2026-12-22T09:59:30Z", "age_seconds": 30, "stale_after_seconds": 300 },
     "custom_domains": { "status": "ok", "hostnames": ["www.contoh.ac.id"] },
     "usage_metering": { "status": "ok", "usage_last_metered_day": "2026-12-21", "expected_day": "2026-12-21" },
-    "realtime": { "status": "ok", "reachable": true }
+    "realtime": { "status": "ok", "reachable": true },
+    "abuse_reports": { "status": "ok", "open": 0, "urgent": 0, "urgent_reports": [] }
   }
 }
 ```
@@ -135,6 +136,22 @@ Apakah Reverb menjawab `GET /up` di `REVERB_HOST`, ditanya langsung saat pemerik
 | Field | Tipe | Arti |
 | --- | --- | --- |
 | `reachable` | boolean \| `null` | Apakah Reverb menjawab; `null` bila tidak dipakai. |
+
+### `abuse_reports`
+
+[Laporan penyalahgunaan](ABUSE.md) yang perlu dilihat segera. `problem` selama ada laporan phishing atau malware, atau temuan detektor, yang masih `new`; reda setelah admin melakukan triage atau menutupnya. `skipped` selama `SAKALA_ABUSE_REPORTS_ENABLED` mati. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`. `platform-alerts.sh` yang belum mengenalnya mengirim alert umum untuk `problem`, tanpa isi `urgent_reports`.
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `open` | integer | Jumlah laporan `new` dan `triaging`, semua kategori. |
+| `urgent` | integer | Jumlah laporan yang membuat pemeriksaan ini `problem`. |
+| `urgent_reports` | array | Paling banyak 20 dari yang mendesak, terlama dulu. |
+| `urgent_reports[].id`, `reference` | string | ID dan nomor laporan. |
+| `urgent_reports[].category`, `source` | string | Lihat [ABUSE.md](ABUSE.md). |
+| `urgent_reports[].project_slug` | string \| `null` | Proyek yang dilaporkan; `null` bila belum terhubung. |
+| `urgent_reports[].received_at` | string | Kapan masuk. |
+
+URL, teks laporan, dan pelapor tidak pernah ada di sini.
 
 ## Yang tidak ada di output
 

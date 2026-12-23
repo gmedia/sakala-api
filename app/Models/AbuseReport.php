@@ -1,0 +1,163 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use App\Enums\AbuseReportCategory;
+use App\Enums\AbuseReportSeverity;
+use App\Enums\AbuseReportSource;
+use App\Enums\AbuseReportStatus;
+use Carbon\CarbonImmutable;
+use Database\Factories\AbuseReportFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/**
+ * One report of abuse (docs/ABUSE.md). For admins only: the people of the
+ * project never learn that a report exists, let alone who wrote it. Rows
+ * change under a row lock, taken after every other lock (AbuseReportJournal).
+ *
+ * @property string $id
+ * @property string $reference What the reporter quotes; see AbuseReference.
+ * @property AbuseReportSource $source
+ * @property AbuseReportCategory $category
+ * @property AbuseReportStatus $status
+ * @property AbuseReportSeverity|null $severity
+ * @property string|null $target_url Untrusted text; never requested by the API.
+ * @property string|null $target_host
+ * @property string|null $project_id
+ * @property string|null $workspace_id The workspace that had the project when it was matched; may be gone.
+ * @property string|null $reporter_email Encrypted.
+ * @property string|null $reporter_name Encrypted.
+ * @property string|null $description Untrusted text.
+ * @property array<string, mixed>|null $evidence
+ * @property int $occurrences
+ * @property CarbonImmutable $first_seen_at
+ * @property CarbonImmutable $last_seen_at
+ * @property int|null $assigned_to
+ * @property string|null $resolution
+ * @property int|null $resolved_by
+ * @property CarbonImmutable|null $resolved_at Set exactly while the report is closed.
+ * @property string|null $duplicate_of
+ * @property int|null $project_control_request_id The last suspension of the matched project made from this report.
+ * @property string|null $submission_key
+ * @property CarbonImmutable|null $created_at
+ * @property CarbonImmutable|null $updated_at
+ */
+#[Fillable([
+    'reference',
+    'source',
+    'category',
+    'status',
+    'severity',
+    'target_url',
+    'target_host',
+    'project_id',
+    'workspace_id',
+    'reporter_email',
+    'reporter_name',
+    'description',
+    'evidence',
+    'occurrences',
+    'first_seen_at',
+    'last_seen_at',
+    'assigned_to',
+    'resolution',
+    'resolved_by',
+    'resolved_at',
+    'duplicate_of',
+    'project_control_request_id',
+    'submission_key',
+])]
+class AbuseReport extends Model
+{
+    /** @use HasFactory<AbuseReportFactory> */
+    use HasFactory, HasUuids;
+
+    /** Never serialized by accident; the admin detail names them on purpose. */
+    protected $hidden = ['reporter_email', 'reporter_name', 'submission_key'];
+
+    /** The column default, so a report not read back from the database has it too. */
+    protected $attributes = ['occurrences' => 1];
+
+    /** @return BelongsTo<Project, $this> */
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function assignee(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_to');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function resolver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'resolved_by');
+    }
+
+    /** @return BelongsTo<self, $this> */
+    public function original(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'duplicate_of');
+    }
+
+    /** @return HasMany<AbuseReportEvent, $this> */
+    public function events(): HasMany
+    {
+        return $this->hasMany(AbuseReportEvent::class);
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeOpen(Builder $query): Builder
+    {
+        return $query->whereIn('status', AbuseReportStatus::open());
+    }
+
+    /**
+     * Reports nobody has looked at that maintainers are told about at once:
+     * phishing and malware, and whatever a detector found.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeUrgentAndNew(Builder $query): Builder
+    {
+        return $query
+            ->where('status', AbuseReportStatus::New)
+            ->where(fn (Builder $query): Builder => $query
+                ->whereIn('category', AbuseReportCategory::urgent())
+                ->orWhereIn('source', AbuseReportSource::detectors()));
+    }
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return [
+            'source' => AbuseReportSource::class,
+            'category' => AbuseReportCategory::class,
+            'status' => AbuseReportStatus::class,
+            'severity' => AbuseReportSeverity::class,
+            'reporter_email' => 'encrypted',
+            'reporter_name' => 'encrypted',
+            'evidence' => 'array',
+            'occurrences' => 'integer',
+            'first_seen_at' => 'immutable_datetime',
+            'last_seen_at' => 'immutable_datetime',
+            'resolved_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime',
+            'updated_at' => 'immutable_datetime',
+        ];
+    }
+}

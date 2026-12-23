@@ -15,6 +15,7 @@ use App\Console\Commands\ExpireAgentCommandsCommand;
 use App\Console\Commands\MarkOfflineAgentNodesCommand;
 use App\Console\Commands\MeterUsageCommand;
 use App\Console\Commands\PlatformHeartbeatCommand;
+use App\Console\Commands\PruneAbuseReportsCommand;
 use App\Console\Commands\PruneClassroomInvitationsCommand;
 use App\Console\Commands\PruneDeploymentLogsCommand;
 use App\Console\Commands\PruneNotificationsCommand;
@@ -227,6 +228,13 @@ Schedule::command(UptimeSweepCommand::class)
 // Uptime incidents that ended past SAKALA_UPTIME_INCIDENT_RETENTION_DAYS.
 // Runs whether or not uptime alerts are on.
 Schedule::command(PruneUptimeIncidentsCommand::class)
+    ->daily()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// Abuse reports closed more than 12 months ago (docs/ABUSE.md). Runs whether or
+// not SAKALA_ABUSE_REPORTS_ENABLED is on: the retention holds either way.
+Schedule::command(PruneAbuseReportsCommand::class)
     ->daily()
     ->withoutOverlapping()
     ->onOneServer();

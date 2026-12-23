@@ -126,6 +126,8 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `TWO_FACTOR_UNAVAILABLE` | `409` | Tim tidak bisa mulai mewajibkannya selama fiturnya mati di instalasi ini. | - |
 | `TWO_FACTOR_SELF_RESET` | `409` | Admin mereset verifikasi dua langkah akunnya sendiri. | - |
 | `TWO_FACTOR_RESET_TARGET_IS_ADMIN` | `409` | Akun yang direset masih admin; cabut perannya dulu. | - |
+| `ABUSE_REPORT_CLOSED`, `ABUSE_REPORT_NOT_MATCHED`, `ABUSE_TARGET_STATE` | `409` | Tindakan admin pada laporan penyalahgunaan yang sudah ditutup, belum terhubung ke project, atau yang sasarannya sudah dikunci. Lihat [ABUSE.md](ABUSE.md#antrean-admin), juga untuk kode berikut. | `status` atau `target_status` |
+| `ABUSE_REASON_NAMES_REPORTER` | `422` | `reason` memuat nama atau email pelapor. | - |
 | `ADMIN_ACCOUNT_CANNOT_BE_DELETED` | `409` | Admin menghapus akunnya sendiri. | - |
 | `ACCOUNT_DELETION_CONFLICT` | `409` | Proyek baru terus muncul selama akun dihapus. Aman diulang. | - |
 | `WORKSPACE_IS_PERSONAL` | `409` | Mengganti nama, menghapus, meninggalkan, atau mengundang ke workspace pribadi. | - |
@@ -2072,6 +2074,7 @@ Endpoint dengan rentang waktu menerima `range`: `7d`, `30d`, `90d`, `custom` (de
 | `PATCH feedback/{feedback}` | Body `status`, `reason`. |
 | `GET audit-events` | `actor_type` + `actor_id`, `action` (persis), `subject_type` + `subject_id`, `range` (default `all`). |
 | `GET metrics/pilot-validation`, `GET signals` | Tetap seperti sebelumnya. |
+| `abuse-reports` dan turunannya | Antrean laporan penyalahgunaan. `404` selama `SAKALA_ABUSE_REPORTS_ENABLED` mati. Lihat [ABUSE.md](ABUSE.md#antrean-admin). |
 
 ### Overview
 
@@ -2093,7 +2096,7 @@ Node juga punya `region`, `region_override`, `reported_region`, `edge_address`, 
 
 ### Yang Belum Ada
 
-Tidak ada model laporan abuse: sinyal `manual_intervention` di `signals` dan audit `project.suspend_requested` adalah catatan yang ada sekarang. Akun pengguna juga tidak punya status suspend; yang bisa ditangguhkan adalah project.
+Akun pengguna tidak punya status suspend; yang bisa ditangguhkan adalah project. `POST abuse-reports/{report}/suspend-owner-projects` menangguhkan semua project di workspace yang dimiliki sebuah akun.
 
 ## Custom Domain
 
