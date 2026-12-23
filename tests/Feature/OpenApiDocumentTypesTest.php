@@ -340,3 +340,16 @@ test('the OpenAPI document describes static sites served without a container', f
         ->and($noContainer['properties']['code']['enum'])->toBe(['STATIC_FILES_NO_CONTAINER'])
         ->and(json_encode($document, JSON_THROW_ON_ERROR))->toContain('"static_files"');
 });
+
+test('usage and quota answers have their counts typed as numbers', function (): void {
+    $schemas = openApiDocumentForTypes()['components']['schemas'];
+
+    expect($schemas['WorkspaceUsageResource']['properties']['projects_count']['type'])->toBe('integer')
+        ->and($schemas['WorkspaceUsageResource']['properties']['days']['items']['properties']['compute']['type'])->toBe(['object', 'null'])
+        ->and($schemas['WorkspaceQuotasResource']['properties']['warning_percent']['type'])->toBe('integer')
+        ->and($schemas['WorkspaceQuotasResource']['properties']['quotas']['items']['properties']['used']['type'])->toBe(['integer', 'null']);
+
+    foreach (['WorkspaceUsageResource', 'ProjectUsageResource', 'WorkspaceQuotasResource'] as $schema) {
+        expect(untypedOpenApiProperties($schemas[$schema], $schema))->toBe([]);
+    }
+});

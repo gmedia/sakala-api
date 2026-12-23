@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\NotificationCategory;
+use App\Enums\WorkspaceRole;
 use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\Feedback;
@@ -11,6 +12,8 @@ use App\Models\Project;
 use App\Models\User;
 use App\Services\Notification\UserNotifier;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 
 uses(LazilyRefreshDatabase::class);
 
@@ -122,4 +125,52 @@ test('an account without a personal workspace exports no projects, never the own
         ->getJson(route('api.v1.auth.account.export'))
         ->assertOk()
         ->assertJsonCount(0, 'data.projects');
+});
+
+test('an export holds the usage of the account, its teams, and its own class seat, not of a seat it teaches', function (): void {
+    config(['sakala.learn.enabled' => true]);
+    Queue::fake();
+    $teacher = User::factory()->create();
+    $participant = User::factory()->create();
+    $host = learnHost($teacher);
+    $seat = learnJoin($participant, learnJoinToken($teacher, learnClassroom($teacher, $host)));
+    addWorkspaceMember($host, $participant, WorkspaceRole::Viewer);
+    $personal = $participant->personalWorkspace()->firstOrFail();
+    $foreign = $teacher->personalWorkspace()->firstOrFail();
+
+    foreach ([$personal, $host, $seat, $foreign] as $workspace) {
+        projectUsageRow($workspace, (string) Str::uuid7(), '2026-12-22', ['web_container_minutes' => 60, 'coverage_ratio' => 0.5]);
+        workspaceUsageRow($workspace, '2026-12-22', ['web_container_minutes' => 60, 'coverage_ratio' => 0.5]);
+    }
+
+    $workspaces = fn (User $user, string $collection): array => collect($this->actingAs($user, 'web')
+        ->getJson(route('api.v1.auth.account.export'))->assertOk()->json("data.{$collection}"))->pluck('workspace_id')->sort()->values()->all();
+    $sorted = static fn (string ...$ids): array => collect($ids)->sort()->values()->all();
+
+    // Metering is off here: what is stored is exported anyway.
+    expect($workspaces($participant, 'workspace_usage_days'))->toBe($sorted($personal->id, $host->id, $seat->id))
+        ->and($workspaces($participant, 'project_usage_days'))->toBe($sorted($personal->id, $seat->id))
+        ->and($workspaces($teacher, 'workspace_usage_days'))->toBe($sorted($foreign->id, $host->id))
+        ->and($workspaces($teacher, 'project_usage_days'))->toBe([$foreign->id]);
+
+    $this->actingAs($participant, 'web')->getJson(route('api.v1.auth.account.export'))->assertOk()
+        ->assertJsonPath('data.project_usage_days.0.coverage_ratio', 0.5)
+        ->assertJsonPath('data.workspace_usage_days.0.day', '2026-12-22');
+});
+
+test('exported usage is capped, newest days first', function (): void {
+    config()->set('sakala.account.export_max_items', 2);
+    $user = User::factory()->create();
+    $workspace = $user->personalWorkspace()->firstOrFail();
+
+    foreach (['2026-12-20', '2026-12-22', '2026-12-21'] as $day) {
+        workspaceUsageRow($workspace, $day);
+        projectUsageRow($workspace, (string) Str::uuid7(), $day);
+    }
+
+    $data = $this->actingAs($user, 'web')->getJson(route('api.v1.auth.account.export'))->assertOk()->json('data');
+
+    expect(array_column($data['workspace_usage_days'], 'day'))->toBe(['2026-12-22', '2026-12-21'])
+        ->and(array_column($data['project_usage_days'], 'day'))->toBe(['2026-12-22', '2026-12-21'])
+        ->and($data['truncated'])->toBe(['workspace_usage_days', 'project_usage_days']);
 });

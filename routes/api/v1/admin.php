@@ -62,6 +62,10 @@ Route::prefix('admin')->middleware(['auth:web', EnsureAdminHasTwoFactor::class, 
     // Workspaces and limit profiles
     Route::get('workspaces', [WorkspaceController::class, 'index']);
     Route::get('workspaces/{workspace}', [WorkspaceController::class, 'show'])->whereUuid('workspace');
+    Route::get('workspaces/{workspace}/usage', [WorkspaceController::class, 'usage'])
+        ->whereUuid('workspace')
+        ->middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::USAGE_METERING);
+    Route::get('workspaces/{workspace}/quotas', [WorkspaceController::class, 'quotas'])->whereUuid('workspace');
     Route::put('workspaces/{workspace}/limit-profile', [WorkspaceController::class, 'assignLimitProfile'])->whereUuid('workspace');
     Route::get('limit-profiles', [LimitProfileController::class, 'index']);
     Route::post('limit-profiles', [LimitProfileController::class, 'store']);

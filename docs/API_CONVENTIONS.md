@@ -1220,6 +1220,48 @@ Membuat project mengunci baris user lalu baris workspace, dan membuat deployment
 
 `POST /api/v1/app/projects` menerima `workspace_id` opsional; tanpa itu project masuk ke workspace pribadi pemanggil, jadi Console lama tetap bekerja. Workspace yang tidak ada atau bukan UUID dijawab `422`; workspace yang tidak boleh diisi pemanggil (viewer atau bukan anggota) dijawab `403`. `GET /api/v1/app/pilot-limits?workspace_id=` menjawab untuk workspace itu, atau workspace pribadi bila kosong. Field lamanya tetap, dengan `_per_user` berarti per workspace, ditambah `workspace_id`, `limit_profile`, `quotas.max_active_containers`, `quotas.current_active_containers_count` (jumlah replika, tanpa project yang `sleeping`), `quotas.max_replicas`, `quotas.max_builds_per_hour` (batas build per jam efektif, `null` berarti tanpa batas), `quotas.max_databases`, `quotas.current_databases_count`, `quotas.max_database_storage_mb`, `quotas.current_database_storage_bytes` (lihat [Database](#database)), `quotas.max_buckets`, `quotas.current_buckets_count`, `quotas.max_bucket_storage_mb`, `quotas.current_bucket_storage_mb`, `quotas.current_bucket_usage_bytes` (lihat [Bucket](#bucket)), `project_idle_sleep_minutes` (jendela sepi efektif, `0` berarti tidak pernah tidur), `databases.available` (lihat [Ketersediaan](#ketersediaan)), `buckets` (lihat [Ketersediaan bucket](#ketersediaan-bucket)), `quotas.max_worker_containers`, `quotas.current_worker_containers_count`, `quotas.max_schedules`, `quotas.current_schedules_count`, `quotas.min_schedule_interval_minutes`, `quotas.max_concurrent_job_runs`, `workers.enabled`, `schedules` (`enabled`, `default_timezone`, `default_timeout_seconds`, `max_timeout_seconds`, `start_deadline_minutes`), `quotas.max_valkeys`, `quotas.current_valkeys_count`, `quotas.max_valkey_memory_mb`, `quotas.current_valkey_memory_mb`, dan `valkeys` (lihat [Ketersediaan Valkey](#ketersediaan-valkey)); `runtime_defaults` dan `runtime_maximums` untuk memory dan CPU mengikuti profil.
 
+### Pemakaian terhadap Batas
+
+`GET /api/v1/app/workspaces/{workspace}/quotas` menjawab pemakaian saat ini terhadap batas workspace. Semua anggota boleh membacanya, termasuk viewer; admin memakai `GET /api/v1/admin/workspaces/{workspace}/quotas` dengan bentuk yang sama. Angkanya sama dengan `quotas` di `GET app/pilot-limits` dan dengan yang ditegakkan API; endpoint ini tidak bergantung pada [metering](USAGE_METERING.md). Bukan anggota `403`.
+
+```json
+{
+  "data": {
+    "workspace_id": "019b4a10-0000-7000-8000-000000000001",
+    "warning_percent": 80,
+    "quotas": [
+      { "quota": "projects", "unit": "count", "used": 4, "limit": 5, "level": "warning", "resource": null },
+      { "quota": "bucket_usage", "unit": "bytes", "used": null, "limit": 268435456, "level": null, "resource": { "id": "019b4a10-0000-7000-8000-000000000003", "name": "foto" } }
+    ]
+  }
+}
+```
+
+| Field | Tipe | Isi |
+| --- | --- | --- |
+| `quota` | string | Lihat tabel berikutnya |
+| `unit` | `count` atau `bytes` | Satuan `used` dan `limit` |
+| `used` | integer atau `null` | `null`: bucket atau Valkey yang belum pernah diukur node-nya. Bukan nol |
+| `limit` | integer atau `null` | `null`: tanpa batas. `0`: workspace ini tidak boleh punya |
+| `level` | `warning`, `reached`, atau `null` | `warning` mulai `warning_percent` persen dari batas, `reached` di batas atau di atasnya. `null` di bawah itu, tanpa batas, atau tidak ada yang dipakai |
+| `resource` | object atau `null` | `id` dan `name` bucket atau Valkey, hanya untuk `bucket_usage` dan `valkey_usage` |
+
+| `quota` | Satuan | Yang dihitung |
+| --- | --- | --- |
+| `projects` | count | Project |
+| `active_containers` | count | Container berjalan, worker termasuk |
+| `worker_containers` | count | Container worker berjalan |
+| `schedules` | count | Jadwal aktif |
+| `custom_domains` | count | Custom domain |
+| `active_deployments` | count | Deployment yang antre atau berjalan |
+| `builds_per_hour` | count | Build dalam 60 menit terakhir. Batas kelas untuk ruang peserta tidak ikut |
+| `databases`, `buckets`, `valkeys` | count | Resource terkelola |
+| `database_storage` | bytes | Ukuran semua database |
+| `bucket_allocation`, `valkey_allocation` | bytes | Yang dipesan, bukan yang terisi. Penuh di sini berarti tidak bisa membuat lagi |
+| `bucket_usage`, `valkey_usage` | bytes | Isi satu bucket atau Valkey terhadap kuotanya sendiri |
+
+Tiga belas kuota pertama milik workspace selalu ada, juga yang batasnya `0`. Jumlah run jadwal bersamaan (`max_concurrent_job_runs`) tidak ada di sini, karena run yang melewatinya hanya menunggu giliran. Setelah itu satu baris untuk setiap bucket, lalu setiap Valkey, yang sudah jadi.
+
 ### Akses GitHub untuk Project Tim
 
 Project dari URL publik tidak memakai credential, jadi deploy-nya tetap berjalan walaupun pembuatnya keluar. Project dari GitHub App selalu bersandar pada satu orang yang masih bisa bertindak atas project:
@@ -1978,6 +2020,8 @@ Endpoint dengan rentang waktu menerima `range`: `7d`, `30d`, `90d`, `custom` (de
 | `PUT users/{user}/limit-profile` | Body `limit_profile_id` (atau `null`), `reason`. Dipasang ke workspace pribadi user. |
 | `GET workspaces` | `search` (nama, slug), `type`, `limit_profile_id`. |
 | `GET workspaces/{workspace}` | Workspace, `members` (dengan email), `projects`, `quota`. |
+| `GET workspaces/{workspace}/usage` | Pemakaian terukur, sama dengan endpoint anggota ([Metering Pemakaian](USAGE_METERING.md#membaca-pemakaian)). `404` selama metering mati. |
+| `GET workspaces/{workspace}/quotas` | Pemakaian terhadap batas, lihat [Pemakaian terhadap Batas](#pemakaian-terhadap-batas). |
 | `PUT workspaces/{workspace}/limit-profile` | Body `limit_profile_id` (atau `null`), `reason`. Audit `workspace.limit_profile_changed`. |
 | `GET`, `POST limit-profiles`; `GET`, `PATCH`, `DELETE limit-profiles/{limitProfile}` | Profil batas dengan `workspaces_count`, `idle_sleep_minutes` (`null` mengikuti global, `0` tidak pernah tidur, 1 sampai 10080 menit), `max_replicas` (`null` berarti 1, atau 1 sampai 10), `max_builds_per_hour` (`null` mengikuti `SAKALA_PROJECT_MAX_BUILDS_PER_HOUR`, atau 1 sampai 1000 deployment yang mem-build per 60 menit; deployment yang memakai ulang image tidak dihitung), `default_region` (`null` berarti region mana pun, lihat [Region dan Penempatan](#region-dan-penempatan)), `max_databases` (`null` mengikuti `SAKALA_DATABASE_DEFAULT_MAX_COUNT`, `0` tidak boleh punya database, atau sampai 1000), dan `max_database_storage_mb` (`null` mengikuti `SAKALA_DATABASE_DEFAULT_MAX_STORAGE_MB`, `0` tanpa penyimpanan sehingga semua database workspace dikunci, atau sampai 1048576 MB). Perubahannya tercatat di `limit_profile.created` dan `limit_profile.updated` seperti field lain. `GET workspaces/{workspace}` menyajikan nilai efektifnya di `quota.limits.idle_sleep_minutes`, `quota.limits.max_replicas`, dan `quota.limits.max_builds_per_hour` (`null` berarti tanpa batas), dan `quota.usage.active_containers` menghitung replika. `quota.limits` juga memuat `max_databases` dan `max_database_storage_mb` efektif, dan `quota.usage` memuat `databases` dan `database_storage_bytes`. `PATCH` sebagian. `DELETE` membawa `reason` di body dan dijawab `409 LIMIT_PROFILE_IN_USE` (dengan `workspaces`) selama masih dipakai. |
 | `GET projects` | `search` (nama, slug, `owner/repo`), `status`, `runtime_status` (termasuk `sleeping`), `workspace_id`, `suspended`, `idle_sleep_blocked`. Project yang dihapus tidak ikut. Setiap project membawa `idle_sleep_blocked` (boolean): `true` bila sapuan tidur otomatis berhenti mencoba deployment aktifnya karena node menjawab `runtime_workload_not_found` (lihat "Tidur Otomatis"). |

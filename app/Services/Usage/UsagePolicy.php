@@ -17,7 +17,7 @@ final class UsagePolicy
     /** A day closes this many days after it started: D-3 closes while D-1 and D-2 stay open to late data. */
     public const CLOSES_AFTER_DAYS = 3;
 
-    /** Below this share of the day seen, a comparison says nothing. */
+    /** Below this share of the day seen, a comparison says nothing, and the day must not be billed. */
     public const MIN_COVERAGE = 0.95;
 
     /** Accepted variance of container and build time per node and day. */
@@ -34,17 +34,33 @@ final class UsagePolicy
     /** Hour of the WIB day by which the day before must be metered; runs start at 00.30. */
     public const EXPECTED_BY_HOUR = 3;
 
+    /** Longest period one request may read, in days. */
+    public const MAX_PERIOD_DAYS = 92;
+
+    /** Days read when a request names no start, the last one included. */
+    public const DEFAULT_PERIOD_DAYS = 30;
+
     public static function enabled(): bool
     {
         return config('sakala.usage_metering.enabled') === true;
     }
 
+    /** Whether enough was seen to trust the figures; null when there was nothing to see. */
+    public static function isComplete(?float $coverageRatio): ?bool
+    {
+        return $coverageRatio === null ? null : $coverageRatio >= self::MIN_COVERAGE;
+    }
+
+    public function retentionMonths(): int
+    {
+        $months = config('sakala.usage_metering.retention_months');
+
+        return max(1, filled($months) ? (int) $months : self::DEFAULT_RETENTION_MONTHS);
+    }
+
     /** The oldest day still kept. */
     public function oldestKeptDay(CarbonInterface $now): UsageDay
     {
-        $months = config('sakala.usage_metering.retention_months');
-        $months = max(1, filled($months) ? (int) $months : self::DEFAULT_RETENTION_MONTHS);
-
-        return UsageDay::containing(CarbonImmutable::instance($now)->subMonthsNoOverflow($months));
+        return UsageDay::containing(CarbonImmutable::instance($now)->subMonthsNoOverflow($this->retentionMonths()));
     }
 }

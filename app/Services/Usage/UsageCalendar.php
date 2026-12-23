@@ -38,7 +38,7 @@ final class UsageCalendar
             ->orderByDesc('day')
             ->lazy();
 
-        return $days->first(fn (MeteredDay $day): bool => $this->isDone($day))?->day;
+        return $days->first(fn (MeteredDay $day): bool => $this->isCounted($day))?->day;
     }
 
     /** The day that must be dealt with by now: yesterday, or in the first hours of the WIB day the one before. */
@@ -65,7 +65,7 @@ final class UsageCalendar
         $journal = MeteredDay::query()->get()->keyBy('day');
 
         for ($day = $first->date < $oldestKept->date ? $oldestKept : $first; $day->date <= $expected; $day = $day->addDays(1)) {
-            if (! $this->isDone($journal->get($day->date)) && $this->wasCollected($day)) {
+            if (! $this->isCounted($journal->get($day->date)) && $this->wasCollected($day)) {
                 return true;
             }
         }
@@ -79,8 +79,8 @@ final class UsageCalendar
         return AgentNodeCapacityHour::query()->where('hour', '>=', $day->start)->where('hour', '<', $day->end)->exists();
     }
 
-    /** `usage:meter --day` may have counted a day that was still running. */
-    private function isDone(?MeteredDay $day): bool
+    /** Whether the whole day was dealt with: `usage:meter --day` may have counted one that was still running. */
+    public function isCounted(?MeteredDay $day): bool
     {
         return $day !== null
             && ($day->status->isFinal() || $day->computed_at->greaterThanOrEqualTo(UsageDay::fromDate($day->day)->end));
