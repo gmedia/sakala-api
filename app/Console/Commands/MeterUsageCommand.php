@@ -58,7 +58,7 @@ final class MeterUsageCommand extends Command
         $journal = $meterDay->handle($day, force: true);
         $this->info("{$date}: {$journal->status->value}, {$journal->storage_hours}/".UsageDay::HOURS.' storage snapshots.');
         $this->table(
-            ['Node', 'Metric', 'Metered', 'Observed', 'Variance', 'Coverage', 'Status'],
+            ['Node', 'Metric', 'Metered', 'Observed', 'Margin', 'Variance', 'Coverage', 'Status'],
             UsageReconciliation::query()
                 ->where('day', $date)
                 ->orderBy('agent_node_id')
@@ -69,6 +69,7 @@ final class MeterUsageCommand extends Command
                     $row->metric->value,
                     $row->metered ?? '-',
                     $row->observed ?? '-',
+                    $row->observed_margin ?? '-',
                     $row->variance_ratio ?? '-',
                     $row->coverage_ratio,
                     $row->status->value,

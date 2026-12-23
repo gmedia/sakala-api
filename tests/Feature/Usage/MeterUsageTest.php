@@ -9,7 +9,9 @@ use App\Actions\Project\PurgeDeletedProjectsAction;
 use App\Actions\Usage\MeterUsageAction;
 use App\Actions\Usage\MeterUsageDayAction;
 use App\Actions\Usage\PruneUsageAction;
+use App\Enums\AgentCommandReportKind;
 use App\Enums\AgentCommandStatus;
+use App\Enums\DeploymentEventLevel;
 use App\Enums\DeploymentStatus;
 use App\Enums\ServingMode;
 use App\Enums\UsageDayStatus;
@@ -40,6 +42,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -399,7 +402,7 @@ test('container minutes are compared with the containers the node ran, less its 
     foreach (range(0, 23) as $hour) {
         metricHourRow($deployment, UsageDay::fromDate(USAGE_DAY)->start->addHours($hour), ['active_minutes' => $minutesPerHour]);
     }
-    usageJob($project, $this->node, '2026-12-22 10:00:00', '2026-12-22 10:24:00');
+    usageJob($project, $this->node, '2026-12-22 10:00:00', '2026-12-22 10:24:10', ['result' => ['exit_code' => 0, 'duration_ms' => 1_440_000, 'oom_killed' => false]]);
 
     meterUsage();
 
@@ -412,6 +415,145 @@ test('container minutes are compared with the containers the node ran, less its 
     'equal' => [60, UsageReconciliationStatus::Ok, 0.0],
     'one minute an hour' => [59, UsageReconciliationStatus::Ok, 0.0167],
     'two minutes an hour' => [58, UsageReconciliationStatus::Over, 0.0333],
+]);
+
+/**
+ * Staging on 23 December 2026, 12.00 to 13.00 WIB, for a whole day: one web
+ * and one worker container, and a job every minute that is claimed for about
+ * 15 seconds (911 an hour) while its container runs for about 6.
+ */
+function usageDayOfFrequentJobs(AgentNode $node, int $workerMinutesPerHour = 60, int $activeSecondsPerHour = 7574): Project
+{
+    [$project, $deployment] = usageProject($node);
+    usageCapacityDay($node, overrides: ['heartbeat_count' => 288, 'active_workload_seconds' => $activeSecondsPerHour]);
+    $start = UsageDay::fromDate(USAGE_DAY)->start;
+
+    foreach (range(0, 23) as $hour) {
+        metricHourRow($deployment, $start->addHours($hour), ['active_minutes' => 60]);
+        metricHourRow($deployment, $start->addHours($hour), ['active_minutes' => $workerMinutesPerHour, 'process' => 'queue']);
+    }
+
+    $command = usageJob($project, $node, $start->toDateTimeString(), $start->toDateTimeString());
+    $row = (array) DB::table('agent_commands')->where('id', $command->id)->first();
+    $command->delete();
+
+    foreach (range(0, 23) as $hour) {
+        DB::table('agent_commands')->insert(array_map(static function (int $minute) use ($row, $start, $hour): array {
+            $claimedAt = $start->addHours($hour)->addMinutes($minute);
+
+            return [
+                ...$row,
+                'id' => (string) Str::uuid7(),
+                'idempotency_key' => (string) Str::uuid7(),
+                'claimed_at' => $claimedAt->toDateTimeString(),
+                // 15 seconds each, 16 for 11 of them: 911 an hour.
+                'completed_at' => $claimedAt->addSeconds($minute < 11 ? 16 : 15)->toDateTimeString(),
+                'result' => json_encode(['exit_code' => 0, 'duration_ms' => 6_000, 'oom_killed' => false], JSON_THROW_ON_ERROR),
+            ];
+        }, range(0, 59)));
+    }
+
+    return $project;
+}
+
+test('a short job every minute does not put a healthy node over the limit', function (): void {
+    $project = usageDayOfFrequentJobs($this->node);
+
+    meterUsage();
+
+    // Billed job time stays from claim to finish.
+    expect(usageDayOf($project)->job_seconds)->toBe(911 * 24)
+        ->and(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes))
+        ->metered->toBe(2880.0)
+        ->observed->toBe(2885.6)
+        ->observed_margin->toBe(12.38)
+        ->variance_ratio->toBe(0.0019)
+        ->status->toBe(UsageReconciliationStatus::Ok);
+});
+
+test('a real gap in the metered minutes is still over the limit on a node with frequent jobs', function (): void {
+    // The worker is missing from the samples for four minutes an hour.
+    usageDayOfFrequentJobs($this->node, workerMinutesPerHour: 56);
+
+    meterUsage();
+
+    expect(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes))
+        ->metered->toBe(2784.0)
+        ->observed->toBe(2885.6)
+        ->status->toBe(UsageReconciliationStatus::Over);
+});
+
+test('a job container counts as long as the node says it ran, and by the middle of its range when it does not', function (AgentCommandStatus $status, ?array $finished, float $seconds, float $doubt): void {
+    [$project, $deployment] = usageProject($this->node);
+    // No heartbeat count, so the margin is the doubt alone.
+    usageCapacityDay($this->node, overrides: ['heartbeat_count' => 0]);
+    foreach (range(0, 23) as $hour) {
+        metricHourRow($deployment, UsageDay::fromDate(USAGE_DAY)->start->addHours($hour), ['active_minutes' => 60]);
+    }
+    $command = usageJob($project, $this->node, '2026-12-22 10:00:00', null, ['status' => $status, 'failed_at' => '2026-12-22 10:10:00']);
+    if ($finished !== null) {
+        $command->reports()->create(['sequence' => 1, 'kind' => AgentCommandReportKind::Event, 'level' => DeploymentEventLevel::Info, 'type' => 'job.started', 'message' => 'Job container started.', 'metadata' => ['duration_ms' => 1], 'occurred_at' => now()]);
+        $command->reports()->create(['sequence' => 2, 'kind' => AgentCommandReportKind::Event, 'level' => DeploymentEventLevel::Info, 'type' => 'job.finished', 'message' => 'Job container ended.', 'metadata' => $finished, 'occurred_at' => now()]);
+    }
+
+    meterUsage();
+
+    expect(usageDayOf($project)->job_seconds)->toBe(600)
+        ->and(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes))
+        ->observed->toBe(1440.0 - $seconds / 60)
+        ->observed_margin->toBe($doubt / 60)
+        ->status->toBe(UsageReconciliationStatus::Ok);
+})->with([
+    'failed' => [AgentCommandStatus::Failed, ['exit_code' => 1, 'duration_ms' => 540_000, 'oom_killed' => false, 'timed_out' => false], 540.0, 0.0],
+    // Killed some time in the last 60 seconds.
+    'timed out' => [AgentCommandStatus::Failed, ['exit_code' => null, 'duration_ms' => 540_000, 'oom_killed' => false, 'timed_out' => true], 570.0, 30.0],
+    'without a report' => [AgentCommandStatus::Cancelled, null, 300.0, 300.0],
+    'longer than the job itself' => [AgentCommandStatus::Failed, ['exit_code' => 1, 'duration_ms' => 9_000_000, 'timed_out' => false], 600.0, 0.0],
+]);
+
+test('only the part of a job container in the day is taken off', function (): void {
+    [$project] = usageProject($this->node);
+    usageCapacityDay($this->node);
+    // Half of the job is before midnight WIB, and so is half of its container.
+    usageJob($project, $this->node, '2026-12-21 16:55:00', '2026-12-21 17:05:00', ['result' => ['exit_code' => 0, 'duration_ms' => 480_000, 'oom_killed' => false]]);
+
+    meterUsage();
+
+    expect(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes)->observed)->toBe(1436.0);
+});
+
+test('a node that runs little besides jobs is not judged by less than its job counts can show', function (int $activeSecondsPerHour, UsageReconciliationStatus $status): void {
+    usageDayOfFrequentJobs($this->node, activeSecondsPerHour: $activeSecondsPerHour);
+    // The project slept all day: nothing but jobs ran.
+    ProjectMetricHour::query()->update(['active_minutes' => 0]);
+
+    meterUsage();
+
+    expect(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes))
+        ->metered->toBe(0.0)
+        // Three times half of a 12.5 second gap, times the root of 1,440 jobs,
+        // and 5 jobs in step: 5 gaps are 2.5 seconds more than a minute.
+        ->observed_margin->toBe(12.38)
+        ->status->toBe($status);
+})->with([
+    'a few seconds an hour more than the jobs' => [380, UsageReconciliationStatus::Incomplete],
+    'a container nobody metered' => [360 + 1200, UsageReconciliationStatus::Over],
+]);
+
+test('heartbeats in step with an every-minute schedule prove no small difference', function (int $workerMinutesPerHour, UsageReconciliationStatus $status): void {
+    // Every 12 seconds, so each job is met at the same point: all count as 12 seconds, or none at all.
+    usageDayOfFrequentJobs($this->node, $workerMinutesPerHour, activeSecondsPerHour: 7200 + 60 * 12);
+    AgentNodeCapacityHour::query()->update(['heartbeat_count' => 300]);
+
+    meterUsage();
+
+    expect(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes))
+        ->observed->toBe(3024.0)
+        ->observed_margin->toBe(155.38)
+        ->status->toBe($status);
+})->with([
+    'a healthy node' => [60, UsageReconciliationStatus::Incomplete],
+    'a worker missing for a sixth of the day' => [50, UsageReconciliationStatus::Over],
 ]);
 
 test('below 95 % coverage nothing is judged', function (): void {

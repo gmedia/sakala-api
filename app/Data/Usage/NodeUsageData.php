@@ -9,7 +9,14 @@ final class NodeUsageData
 {
     public int $containerMinutes = 0;
 
-    public int $jobSeconds = 0;
+    /** Jobs that reached into the day. */
+    public int $jobRuns = 0;
+
+    /** How long their containers ran, by the node's own measure; the middle of the possible range where it gave none. */
+    public float $jobContainerSeconds = 0.0;
+
+    /** How far the time above may be off either way, because some containers' end is not known. */
+    public float $jobContainerDoubtSeconds = 0.0;
 
     public int $buildSeconds = 0;
 
@@ -22,6 +29,8 @@ final class NodeUsageData
     public int $coveredSeconds = 0;
 
     public int $activeWorkloadSeconds = 0;
+
+    public int $heartbeatCount = 0;
 
     /** Minutes with a metrics sample that reached the hourly rows. */
     public int $sampledMinutes = 0;
