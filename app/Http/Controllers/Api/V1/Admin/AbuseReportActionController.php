@@ -69,7 +69,6 @@ final class AbuseReportActionController extends Controller
      *
      * @throws AbuseReportClosedException
      * @throws AbuseReportNotMatchedException
-     * @throws AbuseReportMatchChangedException
      * @throws AbuseReasonNamesReporterException
      */
     #[HeaderParameter('Idempotency-Key', description: 'Unique key used to safely retry the request.', type: 'string', example: '550e8400-e29b-41d4-a716-446655440000')]
