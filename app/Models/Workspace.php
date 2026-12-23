@@ -235,6 +235,16 @@ class Workspace extends Model
         return $this->hasMany(ManagedDatabase::class);
     }
 
+    /**
+     * What quotas:check last saw of the workspace's quotas.
+     *
+     * @return HasMany<WorkspaceQuotaState, $this>
+     */
+    public function quotaStates(): HasMany
+    {
+        return $this->hasMany(WorkspaceQuotaState::class);
+    }
+
     /** @return HasMany<WorkspaceInvitation, $this> */
     public function invitations(): HasMany
     {

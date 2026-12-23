@@ -1804,7 +1804,7 @@ Setiap jadwal menyimpan 100 run terbaru (`SAKALA_SCHEDULE_RUNS_KEPT`). Run `fail
 
 ## Notifikasi
 
-Notifikasi in-app memakai database notification Laravel; sebagian juga dikirim lewat email (lihat [Email notifikasi](#email-notifikasi)). Kategori: `deployment_success`, `deployment_failure`, `project_issue` (workload crash, auto-deploy dilewati, database yang diminta untuk deploy proyek gagal dibuat, custom domain bermasalah), `account_security` (kata sandi dan email), `workspace` (tim), dan `project_uptime` (aplikasi yang berjalan tidak menjawab pemeriksaan uptime, lalu menjawab lagi; lihat [Uptime](#uptime)). `GET` dan `PATCH /notification-preferences` ikut punya `workspace` dan `project_uptime`, default `true`.
+Notifikasi in-app memakai database notification Laravel; sebagian juga dikirim lewat email (lihat [Email notifikasi](#email-notifikasi)). Kategori: `deployment_success`, `deployment_failure`, `project_issue` (workload crash, auto-deploy dilewati, database yang diminta untuk deploy proyek gagal dibuat, custom domain bermasalah), `account_security` (kata sandi dan email), `workspace` (tim), `project_uptime` (aplikasi yang berjalan tidak menjawab pemeriksaan uptime, lalu menjawab lagi; lihat [Uptime](#uptime)), dan `quota` (kuota workspace hampir atau sudah habis; lihat [Pemberitahuan kuota](#pemberitahuan-kuota)). `GET` dan `PATCH /notification-preferences` ikut punya `workspace`, `project_uptime`, dan `quota`, default `true`.
 
 Kategori `workspace` dikirim untuk:
 
@@ -1828,7 +1828,7 @@ Notifikasi project sampai ke owner dan member workspace-nya, tidak ke viewer; di
 
 Satu crash menghasilkan satu notifikasi `project_issue`: heartbeat berikutnya yang masih melaporkan crash tidak mengirim lagi, begitu juga setelah redeploy gagal, dan pemulihan tidak mengirim apa pun. Crash baru setelah workload pulih mengirim lagi. Selama ada deployment baru yang berjalan, heartbeat tidak mengubah `runtime_status`.
 
-Bentuk item: `id`, `category`, `title`, `message`, `project_id`, `deployment_id`, `invitation_id`, `workspace_id`, `read_at`, `created_at`. Empat ID itu string atau `null`; `invitation_id` dan `workspace_id` hanya diisi notifikasi `workspace`, dan notifikasi lama tidak memilikinya. Kategori yang dimatikan tidak membuat notifikasi sama sekali, kecuali pemberitahuan penangguhan. Notifikasi baru juga dibroadcast pada channel privat `users.{id}` dengan event `notification.created` dan field yang sama. Kiriman terjadi setelah transaksi commit, dan kegagalannya dilaporkan tanpa menggagalkan laporan agent yang memicunya.
+Bentuk item: `id`, `category`, `title`, `message`, `project_id`, `deployment_id`, `invitation_id`, `workspace_id`, `read_at`, `created_at`. Empat ID itu string atau `null`; `invitation_id` hanya diisi notifikasi `workspace`, `workspace_id` hanya oleh `workspace` dan `quota`, dan notifikasi lama tidak memilikinya. Kategori yang dimatikan tidak membuat notifikasi sama sekali, kecuali pemberitahuan penangguhan. Notifikasi baru juga dibroadcast pada channel privat `users.{id}` dengan event `notification.created` dan field yang sama. Kiriman terjadi setelah transaksi commit, dan kegagalannya dilaporkan tanpa menggagalkan laporan agent yang memicunya.
 
 Tidak ada data contoh di luar test. Notifikasi lebih tua dari `SAKALA_NOTIFICATION_RETENTION_DAYS` dihapus `notifications:prune`, dijadwalkan harian.
 
@@ -1847,11 +1847,13 @@ Preferensi ada di respons `GET` dan `PATCH /api/v1/app/notification-preferences`
     "account_security": true,
     "workspace": true,
     "project_uptime": true,
+    "quota": true,
     "email": {
       "deployment_success": false,
       "deployment_failure": true,
       "project_issue": true,
-      "project_uptime": true
+      "project_uptime": true,
+      "quota": true
     }
   }
 }
@@ -1862,11 +1864,12 @@ Preferensi ada di respons `GET` dan `PATCH /api/v1/app/notification-preferences`
 | `email.deployment_failure` | boolean, selalu ada | `true` | Deployment gagal. |
 | `email.project_issue` | boolean, selalu ada | `true` | Aplikasi yang sedang berjalan berhenti sendiri (crash), push yang tidak di-deploy auto-deploy (batas workspace, build per jam, akses repository, proyek ditangguhkan, dan sebab lain di `project.auto_deploy_skipped`), dan custom domain yang bermasalah (lihat [Custom domain](CUSTOM_DOMAINS.md#notifikasi)). |
 | `email.project_uptime` | boolean, selalu ada | `true` | Aplikasi yang sedang berjalan tidak menjawab pemeriksaan uptime (`app_unreachable`), dan jawabannya lagi (`app_recovered`), hanya bila email tidak menjawabnya terkirim. |
+| `email.quota` | boolean, selalu ada | `true` | Kuota workspace milik akun ini hampir atau sudah habis (lihat [Pemberitahuan kuota](#pemberitahuan-kuota)). |
 | `email.deployment_success` | boolean, selalu ada | `false` | Deployment berhasil. Mati secara default karena hanya kabar baik yang cukup dilihat di lonceng. |
 
 `account_security` dan `workspace` tidak punya preferensi email dan tidak muncul di `email`. Email yang penting untuk keduanya sudah dikirim tanpa melihat preferensi (ganti email ke alamat lama, undangan ke alamat yang diundang). Nilai `null` di database berarti default di atas.
 
-`PATCH` menerima flat boolean untuk lonceng dan `email` untuk email, boleh sebagian, boleh keduanya dalam satu request, misalnya `{ "email": { "deployment_success": true } }`. Respons selalu berisi semua field. `email` harus objek; kunci selain empat di atas (misalnya `email.workspace`) dan nilai yang bukan boolean dijawab `422` dengan error di `email` atau `email.<kategori>`, tanpa mengubah apa pun.
+`PATCH` menerima flat boolean untuk lonceng dan `email` untuk email, boleh sebagian, boleh keduanya dalam satu request, misalnya `{ "email": { "deployment_success": true } }`. Respons selalu berisi semua field. `email` harus objek; kunci selain lima di atas (misalnya `email.workspace`) dan nilai yang bukan boolean dijawab `422` dengan error di `email` atau `email.<kategori>`, tanpa mengubah apa pun.
 
 Siapa yang dikirimi email:
 
@@ -1885,6 +1888,27 @@ Email tetap dikirim walaupun peminta sedang membuka halaman deployment itu. API 
 Penggabungan: untuk setiap penerima, project, dan jenis kabar (`deployment_failed`, `deployment_succeeded`, `app_crashed`, `auto_deploy_skipped`, `app_unreachable`, `app_recovered`, dan seterusnya), email dikirim paling banyak sekali dalam `SAKALA_NOTIFICATION_EMAIL_COALESCE_MINUTES` menit (default 30). Kabar di dalam jendela itu tidak diemail, tetapi dihitung, dan email berikutnya setelah jendela lewat menyebut jumlahnya ("Ada 2 kegagalan lagi di proyek ini sejak email terakhir."). Jenisnya dipisah supaya push yang dilewati tidak menahan email crash. Lonceng tetap mendapat setiap kabar. Kalau tidak ada kabar lagi setelah jendela lewat, jumlah yang ditahan tidak dikirim tersendiri.
 
 Email dikirim lewat queue setelah transaksi commit. Isinya nama proyek, nomor deployment, tahap yang gagal, ringkasan dan saran dari classifier kegagalan (`failure.summary`, `failure.recovery_hint`), atau alasan push dilewati. Log dan `failure.detail` tidak pernah masuk email. Tombolnya membuka halaman deployment di Console (`/projects/{id}/deployments/{deploymentId}`), atau halaman proyek untuk push yang dilewati.
+
+#### Pemberitahuan kuota
+
+`quotas:check` berjalan tiap 15 menit dan membandingkan angka di [Pemakaian terhadap Batas](#pemakaian-terhadap-batas) dengan yang dilihatnya sebelumnya. Fitur ini mati secara default (`SAKALA_QUOTA_NOTICES_ENABLED`); selama mati tidak ada yang dicatat.
+
+| Kuota | Lonceng | Email |
+| --- | --- | --- |
+| `projects`, `active_containers`, `worker_containers`, `schedules`, `custom_domains`, `databases`, `buckets`, `valkeys` | Batas 2 ke atas | Batas 5 ke atas |
+| `database_storage`, `bucket_usage`, `valkey_usage` (mode persisten) | Sudah dikirim pemeriksaan ukurannya sendiri, kategori `workspace` | Ya |
+| `builds_per_hour`, `active_deployments`, `bucket_allocation`, `valkey_allocation`, `valkey_usage` (mode cache) | Tidak | Tidak |
+
+Batas kecil tidak diemail karena memakai semuanya adalah pemakaian biasa, dan batas 1 tidak diberitahukan sama sekali karena satu-satunya cara memakainya adalah menghabiskannya. Build dan deployment berjalan sudah berubah sebelum pesannya dibaca, alokasi yang penuh adalah pemakaian biasa, dan Valkey mode cache memang berjalan penuh.
+
+- **Dua tingkat:** `warning` mulai 80% dan `reached` di 100%.
+- **Sekali per lintasan.** Tingkat yang sudah diberitahukan tidak dikirim lagi sampai pemakaiannya turun di bawah 70% lalu naik lagi, dan paling cepat 7 hari setelah pemberitahuan yang sama. Naik dari `warning` ke `reached` tetap dikirim.
+- **Perubahan batas.** Kuota yang menjadi hampir habis karena batasnya diturunkan, misalnya admin mengubah profil yang dipakai banyak workspace, hanya muncul di lonceng, tanpa email. Batas yang berubah juga memulai hitungan baru.
+- **Digabung.** Semua yang melintas di satu pemeriksaan menjadi satu notifikasi dan satu email per workspace. Setelah sebuah email, workspace itu tidak dikirimi email kuota lagi selama `SAKALA_NOTIFICATION_EMAIL_COALESCE_MINUTES`; yang melintas sementara itu ikut email berikutnya, kecuali sudah turun lagi.
+- **Awal yang diam.** Pemeriksaan pertama sebuah workspace yang umurnya lebih dari 24 jam hanya mencatat. Jadi menyalakan fitur ini, atau menyalakannya lagi, tidak mengirim apa pun tentang keadaan yang sudah ada.
+- **Penerima.** Lonceng ke owner dan member, email hanya ke owner dengan alamat terverifikasi. Viewer tidak pernah, termasuk pengajar di ruang peserta: di sana pemiliknya adalah peserta, dan pesannya mengarahkan ke pengajar. Kategorinya `quota`, dan lonceng serta email-nya masing-masing bisa dimatikan; penguncian database tetap selalu dikabarkan lewat lonceng.
+
+Keadaan terakhir setiap kuota ada di `workspace_quota_states`, yang ikut terhapus bersama workspace-nya.
 
 #### Berhenti berlangganan tanpa login
 
