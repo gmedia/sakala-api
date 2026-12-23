@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Exceptions\Abuse\AutomaticSuspensionHeldException;
 use App\Exceptions\Agent\CommandConflictException;
 use App\Exceptions\Agent\ReportIdempotencyConflictException;
 use App\Exceptions\Auth\EmailDeliveryUnavailableException;
@@ -38,6 +39,8 @@ const REPORTED_EXCEPTIONS = [
     GithubOAuthIdentityException::class,
     GoogleOAuthIdentityException::class,
     InvalidCustomDomainNameException::class,
+    // Caught by SuspendScanningProjectAction, which throws it to undo a suspension.
+    AutomaticSuspensionHeldException::class,
     // Caught by JoinClassroomAction, which starts the join over; reaching the handler means it kept repeating.
     ClassroomStaffChangedException::class,
 ];
