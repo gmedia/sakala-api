@@ -179,11 +179,11 @@ final class DeleteAccountAction
             Project::withTrashed()->where('user_id', $user->id)->update(['user_id' => null]);
 
             // Appeals for its own projects were withdrawn with them, and what it
-            // wrote goes too. One for a team's project stays with the team,
-            // without its author (the foreign key).
+            // wrote goes too. Only an appeal for a project a team still has stays
+            // with that team, without its author (the foreign key).
             AbuseReport::query()
                 ->where('appellant_id', $user->id)
-                ->whereIn('workspace_id', $ownedIds)
+                ->whereDoesntHave('project', fn (Builder $project) => $project->whereNotNull('workspace_id')->whereNotIn('workspace_id', $ownedIds))
                 ->update(['description' => null]);
 
             WorkspaceMember::query()->where('user_id', $user->id)->delete();

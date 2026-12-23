@@ -128,7 +128,7 @@ Sumber `detector_egress` dan `detector_cpu` sudah disediakan untuk temuan otomat
 ## Penghapusan akun dan ekspor data
 
 - **Akun pemilik proyek dihapus.** Laporan tentang proyeknya tetap ada sampai masa simpannya habis, karena itu catatan keamanan platform. Tautan ke proyek menjadi kosong saat proyeknya di-purge; URL yang dilaporkan dan `workspace_id` tetap.
-- **Banding.** Banding untuk proyek workspace pribadi dan ruang kelas ditutup sebagai `withdrawn` saat akunnya dihapus, dan tulisannya dikosongkan. Banding untuk proyek tim tetap milik tim, tanpa nama pengajunya.
+- **Banding.** Banding untuk proyek workspace pribadi dan ruang kelas ditutup sebagai `withdrawn` saat akunnya dihapus, dan tulisannya dikosongkan. Banding untuk proyek yang masih dimiliki sebuah tim tetap milik tim itu, tanpa nama pengajunya.
 - **Akun admin dihapus.** Laporan dan riwayatnya tetap ada tanpa nama admin itu.
 - **Pelapor** tidak perlu punya akun. Permintaan menghapus nama dan emailnya ditangani lewat email.
 - **Ekspor data akun** memuat `suspension_appeals`: banding yang dikirim akun itu, keputusannya, dan jawaban admin. Ia tidak memuat laporan tentang proyek akun itu, karena keberadaan dan isinya bisa mengungkap pelapor. Alasan penangguhan sudah bisa dibaca pemiliknya di proyek dan di notifikasi.
