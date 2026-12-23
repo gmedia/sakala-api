@@ -9,7 +9,9 @@ use App\Models\EnvironmentVariable;
 use App\Models\Feedback;
 use App\Models\PersonalAccessToken;
 use App\Models\Project;
+use App\Models\ProjectUsageDay;
 use App\Models\User;
+use App\Models\WorkspaceUsageDay;
 use Carbon\CarbonImmutable;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Collection;
@@ -23,6 +25,8 @@ final readonly class AccountExportData
      * @param  Collection<int, DatabaseNotification>  $notifications
      * @param  Collection<int, Feedback>  $feedback
      * @param  Collection<int, PersonalAccessToken>  $apiTokens
+     * @param  Collection<int, WorkspaceUsageDay>  $workspaceUsageDays
+     * @param  Collection<int, ProjectUsageDay>  $projectUsageDays
      * @param  list<string>  $truncated
      */
     public function __construct(
@@ -34,6 +38,8 @@ final readonly class AccountExportData
         public Collection $notifications,
         public Collection $feedback,
         public Collection $apiTokens,
+        public Collection $workspaceUsageDays,
+        public Collection $projectUsageDays,
         public int $maxItems,
         public array $truncated,
     ) {}

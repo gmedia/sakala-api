@@ -13,6 +13,7 @@ use App\Services\CustomDomain\CustomDomainPolicy;
 use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Schedule\SchedulePolicy;
 use App\Services\Uptime\UptimePolicy;
+use App\Services\Usage\UsagePolicy;
 use App\Support\Runtime\RuntimeFeatures;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -83,6 +84,7 @@ final class PilotLimitsResource extends JsonResource
         $runtimeLogs = app(RuntimeLogPolicy::class);
         $uptime = app(UptimePolicy::class);
         $apiTokens = app(ApiTokenPolicy::class);
+        $usage = app(UsagePolicy::class);
 
         return [
             /** The workspace these quotas and maximums belong to. */
@@ -353,6 +355,19 @@ final class PilotLimitsResource extends JsonResource
                     'minimum_role' => $scope->minimumRole(),
                 ], ApiTokenScope::cases()),
                 'presets' => ApiTokenScope::presets(),
+            ],
+            /**
+             * Usage metering on this installation. `enabled` follows `SAKALA_USAGE_METERING_ENABLED`; while it is false
+             * `workspaces/{workspace}/usage` and `projects/{project}/usage` answer 404 and the Console hides the usage
+             * charts. `retention_months` is how long daily usage is kept, `max_period_days` the longest period one
+             * request covers. `workspaces/{workspace}/quotas` works either way.
+             *
+             * @var array{enabled: bool, retention_months: int, max_period_days: int}
+             */
+            'usage_metering' => [
+                'enabled' => RuntimeFeatures::usageMeteringEnabled(),
+                'retention_months' => $usage->retentionMonths(),
+                'max_period_days' => UsagePolicy::MAX_PERIOD_DAYS,
             ],
         ];
     }

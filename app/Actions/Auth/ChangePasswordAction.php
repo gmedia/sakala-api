@@ -9,6 +9,7 @@ use App\Enums\NotificationCategory;
 use App\Models\User;
 use App\Services\Notification\UserNotifier;
 use App\Support\ApiToken\ApiTokenAudit;
+use App\Support\User\AccountAudit;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -32,7 +33,7 @@ final class ChangePasswordAction
     {
         $isFirstPassword = $user->password === null;
 
-        DB::transaction(function () use ($user, $password): void {
+        DB::transaction(function () use ($user, $password, $isFirstPassword): void {
             $user->forceFill([
                 'password' => $password,
                 'remember_token' => Str::random(60),
@@ -40,6 +41,7 @@ final class ChangePasswordAction
 
             // Every personal access token goes with the old password.
             $this->revokeTokens->handle($user, ApiTokenAudit::REASON_PASSWORD_CHANGED, $user);
+            AccountAudit::record($user, AccountAudit::PASSWORD_CHANGED, ['first_password' => $isFirstPassword]);
         });
 
         $this->notifier->send(

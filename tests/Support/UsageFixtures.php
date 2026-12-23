@@ -10,12 +10,18 @@ use App\Data\Agent\WorkloadMetricsData;
 use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
 use App\Enums\AgentNodeStatus;
+use App\Enums\UsageDayStatus;
+use App\Enums\UsageStorageKind;
 use App\Models\AgentCommand;
 use App\Models\AgentNode;
 use App\Models\AgentNodeCapacityHour;
 use App\Models\Deployment;
+use App\Models\MeteredDay;
 use App\Models\Project;
+use App\Models\ProjectUsageDay;
 use App\Models\Workspace;
+use App\Models\WorkspaceStorageSample;
+use App\Models\WorkspaceUsageDay;
 use App\Support\Usage\UsageDay;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -111,4 +117,71 @@ function usageRows(string $table): array
         ->sortBy(static fn (array $row): string => json_encode($row, JSON_THROW_ON_ERROR))
         ->values()
         ->all();
+}
+
+/** A journal row of a WIB day, counted in the night after it unless `$computedAt` says otherwise. */
+function usageJournalDay(string $day, UsageDayStatus $status = UsageDayStatus::Closed, int $storageHours = 24, ?string $computedAt = null): MeteredDay
+{
+    return MeteredDay::query()->create([
+        'day' => $day,
+        'status' => $status,
+        'storage_hours' => $storageHours,
+        'computed_at' => $computedAt === null ? UsageDay::fromDate($day)->end->addMinutes(30) : CarbonImmutable::parse($computedAt, 'UTC'),
+        'closed_at' => $status->isFinal() ? UsageDay::fromDate($day)->end->addDays(2) : null,
+    ]);
+}
+
+/** What usage:meter stores for one project and day. */
+function projectUsageRow(Workspace $workspace, string $projectId, string $day, array $overrides = []): ProjectUsageDay
+{
+    return ProjectUsageDay::query()->create([
+        'project_id' => $projectId,
+        'workspace_id' => $workspace->id,
+        'day' => $day,
+        'web_container_minutes' => 0,
+        'worker_container_minutes' => 0,
+        'job_seconds' => 0,
+        'build_seconds' => 0,
+        'memory_mb_minutes' => 0,
+        'cpu_core_minutes' => 0,
+        'coverage_ratio' => null,
+        'computed_at' => UsageDay::fromDate($day)->end->addMinutes(30),
+        ...$overrides,
+    ]);
+}
+
+/** What usage:meter stores for one workspace and day. */
+function workspaceUsageRow(Workspace $workspace, string $day, array $overrides = []): WorkspaceUsageDay
+{
+    return WorkspaceUsageDay::query()->create([
+        'workspace_id' => $workspace->id,
+        'day' => $day,
+        'web_container_minutes' => 0,
+        'worker_container_minutes' => 0,
+        'job_seconds' => 0,
+        'build_seconds' => 0,
+        'memory_mb_minutes' => 0,
+        'cpu_core_minutes' => 0,
+        'coverage_ratio' => null,
+        'database_bytes_max' => 0,
+        'database_byte_hours' => 0,
+        'bucket_bytes_max' => 0,
+        'bucket_byte_hours' => 0,
+        'valkey_used_bytes_max' => 0,
+        'valkey_reserved_byte_hours' => 0,
+        'storage_coverage_ratio' => 1,
+        'computed_at' => UsageDay::fromDate($day)->end->addMinutes(30),
+        ...$overrides,
+    ]);
+}
+
+/** An hourly storage sample at an hour of the WIB day. */
+function usageStorageSample(Workspace $workspace, UsageStorageKind $kind, string $day, int $hour, ?int $bytes): void
+{
+    WorkspaceStorageSample::query()->create([
+        'workspace_id' => $workspace->id,
+        'kind' => $kind,
+        'hour' => UsageDay::fromDate($day)->start->addHours($hour),
+        'bytes' => $bytes,
+    ]);
 }

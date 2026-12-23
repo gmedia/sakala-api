@@ -916,6 +916,12 @@ class PilotRuntimeLimitService
         return filled($value) ? (int) $value : $fallback;
     }
 
+    /** What counts towards `max_builds_per_hour` now (checkBuildRateLimit()); a class seat's class has its own limit. */
+    public function recentBuildsIn(Workspace $workspace): int
+    {
+        return $this->buildsInWindow($workspace)->count();
+    }
+
     /**
      * Deployments of the workspace's projects, deleted ones included, created
      * within BUILD_RATE_WINDOW_SECONDS that build an image (not `reused`).

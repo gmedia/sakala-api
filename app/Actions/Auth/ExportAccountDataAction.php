@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace App\Actions\Auth;
 
 use App\Data\Auth\AccountExportData;
+use App\Enums\WorkspaceRole;
 use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\PersonalAccessToken;
 use App\Models\Project;
+use App\Models\ProjectUsageDay;
 use App\Models\User;
+use App\Models\Workspace;
+use App\Models\WorkspaceUsageDay;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -55,6 +59,18 @@ final class ExportAccountDataAction
         // Personal access tokens (api #130): metadata only, never the hash.
         $apiTokens = PersonalAccessToken::query()->ownedBy($user)->with('workspace:id,name')->latest('created_at')->orderByDesc('id')->limit($max + 1)->get();
 
+        // Metered usage (docs/USAGE_METERING.md), whether or not metering is on
+        // now: what is stored is exported. The class staff of a seat may read
+        // its usage, but it is its participant's data, so only the owner's
+        // export has it. A team's projects belong to the team, as above.
+        $isOwnSeat = static fn (Workspace $workspace): bool => $workspace->isClassSeat() && $workspace->membership?->role === WorkspaceRole::Owner;
+        $workspaceUsageDays = WorkspaceUsageDay::query()
+            ->whereIn('workspace_id', $user->workspaces->filter(static fn (Workspace $workspace): bool => ! $workspace->isClassSeat() || $isOwnSeat($workspace))->modelKeys())
+            ->orderByDesc('day')->orderBy('workspace_id')->limit($max + 1)->get();
+        $projectUsageDays = ProjectUsageDay::query()
+            ->whereIn('workspace_id', $user->workspaces->filter(static fn (Workspace $workspace): bool => $workspace->id === $personalId || $isOwnSeat($workspace))->modelKeys())
+            ->orderByDesc('day')->orderBy('project_id')->limit($max + 1)->get();
+
         $truncated = array_keys(array_filter([
             'projects' => $projects->count() > $max,
             'deployments' => $deployments->count() > $max,
@@ -62,6 +78,8 @@ final class ExportAccountDataAction
             'notifications' => $notifications->count() > $max,
             'feedback' => $feedback->count() > $max,
             'api_tokens' => $apiTokens->count() > $max,
+            'workspace_usage_days' => $workspaceUsageDays->count() > $max,
+            'project_usage_days' => $projectUsageDays->count() > $max,
         ]));
 
         return new AccountExportData(
@@ -73,6 +91,8 @@ final class ExportAccountDataAction
             notifications: $notifications->take($max),
             feedback: $feedback->take($max),
             apiTokens: $apiTokens->take($max),
+            workspaceUsageDays: $workspaceUsageDays->take($max),
+            projectUsageDays: $projectUsageDays->take($max),
             maxItems: $max,
             truncated: $truncated,
         );
