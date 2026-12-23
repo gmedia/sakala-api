@@ -9,6 +9,7 @@ use App\Console\Commands\CheckEdgeHealthCommand;
 use App\Console\Commands\CheckValkeyUsageCommand;
 use App\Console\Commands\CheckWorkspaceQuotasCommand;
 use App\Console\Commands\CollectUsageSignalsCommand;
+use App\Console\Commands\DetectSustainedCpuCommand;
 use App\Console\Commands\DispatchSchedulesCommand;
 use App\Console\Commands\EnforceDatabaseStorageQuotaCommand;
 use App\Console\Commands\ExpireAgentCommandsCommand;
@@ -232,8 +233,16 @@ Schedule::command(PruneUptimeIncidentsCommand::class)
     ->withoutOverlapping()
     ->onOneServer();
 
-// Abuse reports closed more than 12 months ago (docs/ABUSE.md). Runs whether or
-// not SAKALA_ABUSE_REPORTS_ENABLED is on: the retention holds either way.
+// Containers at their CPU limit for an hour (docs/ABUSE.md). Nothing while
+// SAKALA_ABUSE_CPU_DETECTION_ENABLED is off.
+Schedule::command(DetectSustainedCpuCommand::class)
+    ->everyTenMinutes()
+    ->withoutOverlapping(30)
+    ->onOneServer();
+
+// Abuse reports closed more than 12 months ago, and outbound connection counts
+// older than 14 days (docs/ABUSE.md). Runs whatever the flags say: the
+// retention holds either way.
 Schedule::command(PruneAbuseReportsCommand::class)
     ->daily()
     ->withoutOverlapping()

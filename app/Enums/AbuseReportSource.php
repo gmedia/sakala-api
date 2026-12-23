@@ -16,10 +16,10 @@ enum AbuseReportSource: string
     /** Something an admin found. */
     case Admin = 'admin';
 
-    /** Reserved: outbound connections that look like scanning or proxying. Nothing writes it yet. */
+    /** Outbound connections that look like scanning or proxying (EgressClassifier). */
     case DetectorEgress = 'detector_egress';
 
-    /** Reserved: CPU use that looks like mining. Nothing writes it yet. */
+    /** CPU use that looks like mining (`abuse:detect-cpu`). */
     case DetectorCpu = 'detector_cpu';
 
     /** An owner or member objects to a suspension (`POST app/projects/{project}/appeals`). */

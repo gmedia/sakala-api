@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Mail;
 
+use App\Actions\Abuse\SuspendScanningProjectAction;
 use App\Data\Notification\ProjectAlertMailData;
 use App\Data\Notification\UptimeAlertMailData;
 use App\Data\Workspace\QuotaGaugeData;
@@ -173,6 +174,11 @@ final class MailPreviewCatalog
                     'toko-saya',
                     'Halaman login yang meniru situs bank.',
                 ),
+                'notifiable' => $user,
+            ],
+            'project-suspended-automatically' => [
+                'trigger' => 'Detektor koneksi keluar menangguhkan proyek',
+                'notification' => new ProjectSuspendedNotification('019a0000-0000-7000-8000-000000000002', 'toko-saya', SuspendScanningProjectAction::REASON, automatic: true),
                 'notifiable' => $user,
             ],
             'suspension-appeal-lifted' => [

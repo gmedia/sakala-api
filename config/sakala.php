@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\Edge\EvaluateEdgeHealthAction;
 use App\Services\Abuse\AbuseReportRules;
+use App\Services\Abuse\DetectorRules;
 use App\Services\ApiToken\ApiTokenPolicy;
 use App\Services\Bucket\BucketQuotaPolicy;
 use App\Services\CustomDomain\CustomDomainPolicy;
@@ -261,6 +262,31 @@ return [
     // penggunaan-wajar-v2) are in force.
     'abuse_reports' => [
         'enabled' => (bool) env('SAKALA_ABUSE_REPORTS_ENABLED', false),
+    ],
+
+    // Abuse detectors (docs/ABUSE.md), each off by default and only with
+    // abuse_reports on. An empty or invalid threshold means the default.
+    'abuse_detectors' => [
+        // New outbound connections from nodes with the `egress-watch`
+        // capability, kept 14 days. Off, the counts are thrown away.
+        'egress' => [
+            'enabled' => (bool) env('SAKALA_ABUSE_EGRESS_DETECTION_ENABLED', false),
+            // Suspends a project that keeps scanning, without an admin.
+            'auto_suspend' => (bool) env('SAKALA_ABUSE_AUTO_SUSPEND_EGRESS', false),
+            // All per project and minute.
+            'suspect_pairs' => env('SAKALA_ABUSE_EGRESS_SUSPECT_PAIRS', DetectorRules::DEFAULT_SUSPECT_PAIRS),
+            'suspect_ips' => env('SAKALA_ABUSE_EGRESS_SUSPECT_IPS', DetectorRules::DEFAULT_SUSPECT_IPS),
+            // Must stay below what the node's rate limit lets through (600 a
+            // minute per container by default), or it is never reached.
+            'severe_off_web_pairs' => env('SAKALA_ABUSE_EGRESS_SEVERE_PAIRS', DetectorRules::DEFAULT_SEVERE_OFF_WEB_PAIRS),
+            'fanout_ips' => env('SAKALA_ABUSE_EGRESS_FANOUT_IPS', DetectorRules::DEFAULT_FANOUT_IPS),
+        ],
+        // Containers at their CPU limit for an hour (abuse:detect-cpu).
+        'cpu' => [
+            'enabled' => (bool) env('SAKALA_ABUSE_CPU_DETECTION_ENABLED', false),
+            'percent' => env('SAKALA_ABUSE_CPU_PERCENT', DetectorRules::DEFAULT_CPU_PERCENT),
+            'minutes' => env('SAKALA_ABUSE_CPU_MINUTES', DetectorRules::DEFAULT_CPU_MINUTES),
+        ],
     ],
 
     'databases' => [

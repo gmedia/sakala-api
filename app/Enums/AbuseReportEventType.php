@@ -13,6 +13,12 @@ enum AbuseReportEventType: string
     /** Typed in by an admin. */
     case Recorded = 'recorded';
 
+    /** Found by a detector. */
+    case Detected = 'detected';
+
+    /** A detector's finding got worse while its report was open. */
+    case Escalated = 'escalated';
+
     case Triaged = 'triaged';
 
     case NoteAdded = 'note_added';

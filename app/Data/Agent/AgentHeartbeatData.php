@@ -32,5 +32,7 @@ final readonly class AgentHeartbeatData
         public ?array $valkeyUsage = null,
         /** Uptime checks; null when the heartbeat carries none or uptime alerts are off. */
         public ?WorkloadProbesData $workloadProbes = null,
+        /** New outbound connections; null when the heartbeat carries none it can use or the detector is off. */
+        public ?WorkloadEgressData $workloadEgress = null,
     ) {}
 }

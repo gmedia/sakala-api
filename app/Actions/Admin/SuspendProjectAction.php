@@ -21,6 +21,7 @@ use App\Models\ProjectControlRequest;
 use App\Models\ProjectSchedule;
 use App\Models\User;
 use App\Notifications\Project\ProjectSuspendedNotification;
+use App\Services\Abuse\DetectorRules;
 use App\Services\Notification\UserNotifier;
 use App\Services\Schedule\ScheduleRunCanceller;
 use App\Support\Abuse\SuspensionContact;
@@ -66,7 +67,7 @@ final class SuspendProjectAction
     private function assertIdempotentRetry(
         ProjectControlRequest $request,
         Project $project,
-        User $user,
+        ?User $user,
         ProjectControlAction $action,
         ProjectControlData $data,
     ): void {
@@ -74,8 +75,8 @@ final class SuspendProjectAction
             $request->project_id !== $project->id
             || $request->action !== $action
             || $request->reason !== $data->reason
-            || $request->actor_type !== User::class
-            || (string) $request->actor_id !== (string) $user->id
+            || $request->actor_type !== ($user === null ? AuditEvent::SYSTEM_ACTOR_TYPE : User::class)
+            || (string) $request->actor_id !== (string) $user?->id
         ) {
             abort(
                 409,
@@ -102,6 +103,9 @@ final class SuspendProjectAction
     }
 
     /**
+     * Without a user the platform suspends by itself: the request and the
+     * audit event name the system, without an address, and the notices say so.
+     *
      * With $recorded, the caller writes what belongs to a new suspension in
      * its transaction, under the project row lock (an abuse report's timeline);
      * throwing there undoes the suspension. Not called for a retried request,
@@ -111,7 +115,7 @@ final class SuspendProjectAction
      */
     public function handle(
         Project $project,
-        User $user,
+        ?User $user,
         ProjectControlData $data,
         ?Closure $recorded = null,
     ): ProjectControlResultData {
@@ -131,7 +135,7 @@ final class SuspendProjectAction
     /** @param  (Closure(ProjectControlRequest): void)|null  $recorded */
     private function apply(
         Project $project,
-        User $user,
+        ?User $user,
         ProjectControlData $data,
         ?Closure $recorded,
     ): ProjectControlResultData {
@@ -211,8 +215,8 @@ final class SuspendProjectAction
                 'project_id' => $lockedProject->id,
                 'action' => ProjectControlAction::Suspend,
                 'idempotency_key' => $idempotencyKey,
-                'actor_type' => User::class,
-                'actor_id' => $user->id,
+                'actor_type' => $user === null ? AuditEvent::SYSTEM_ACTOR_TYPE : User::class,
+                'actor_id' => $user?->id,
                 'reason' => $data->reason,
                 'response_context' => $responseContext,
             ]);
@@ -234,13 +238,14 @@ final class SuspendProjectAction
             }
 
             AuditEvent::create([
-                'actor_type' => User::class,
-                'actor_id' => $user->id,
+                'actor_type' => $user === null ? AuditEvent::SYSTEM_ACTOR_TYPE : User::class,
+                'actor_id' => $user === null ? DetectorRules::EGRESS_ACTOR_ID : $user->id,
                 'action' => 'project.suspend_requested',
                 'subject_type' => Project::class,
                 'subject_id' => $lockedProject->id,
-                'ip_address' => request()->ip(),
-                'user_agent' => request()->userAgent(),
+                // Without a user, the request is the heartbeat of a node.
+                'ip_address' => $user === null ? null : request()->ip(),
+                'user_agent' => $user === null ? null : request()->userAgent(),
                 'metadata' => [
                     'reason' => $data->reason,
                     'command_id' => $command?->id,
@@ -249,15 +254,17 @@ final class SuspendProjectAction
                 ],
             ]);
 
-            $this->recordAction->handle(
-                type: UsageSignalType::ManualIntervention,
-                count: 1,
-                scope: 'project',
-                scopeId: (string) $lockedProject->id,
-                tags: ['action_code' => 'manual_suspend'],
-            );
+            if ($user !== null) {
+                $this->recordAction->handle(
+                    type: UsageSignalType::ManualIntervention,
+                    count: 1,
+                    scope: 'project',
+                    scopeId: (string) $lockedProject->id,
+                    tags: ['action_code' => 'manual_suspend'],
+                );
+            }
 
-            $this->notifyOwner($lockedProject, $data->reason);
+            $this->notifyOwner($lockedProject, $data->reason, automatic: $user === null);
 
             if ($recorded !== null) {
                 $recorded($controlRequest);
@@ -277,15 +284,17 @@ final class SuspendProjectAction
      * workspace, the owner) as the admin wrote it, so it must not name whoever
      * reported the project. The notice ignores notification preferences.
      */
-    private function notifyOwner(Project $project, string $reason): void
+    private function notifyOwner(Project $project, string $reason, bool $automatic): void
     {
-        $contact = SuspensionContact::inApp();
+        $by = $automatic ? 'otomatis oleh Sakala' : 'oleh admin Sakala';
+        // An automatic reason names the appeal itself (SuspendScanningProjectAction::REASON).
+        $contact = $automatic ? '' : ' Kalau menurutmu keputusan ini keliru, '.SuspensionContact::inApp().'.';
 
         $this->notifier->sendToProject(
             $project,
             NotificationCategory::ProjectIssue,
             'Proyek ditangguhkan',
-            "{$project->name} ditangguhkan oleh admin Sakala, jadi trafiknya diputus dan belum bisa di-deploy. Alasannya: {$reason} Kalau menurutmu keputusan ini keliru, {$contact}.",
+            "{$project->name} ditangguhkan {$by}, jadi trafiknya diputus dan belum bisa di-deploy. Alasannya: {$reason}{$contact}",
             mandatory: true,
         );
 
@@ -294,7 +303,7 @@ final class SuspendProjectAction
         }
 
         // Who to tell is read after the commit too, so it can never fail the suspension.
-        DB::afterCommit(function () use ($project, $reason): void {
+        DB::afterCommit(function () use ($project, $reason, $automatic): void {
             try {
                 $recipients = $this->notifier->projectRecipients($project);
             } catch (Throwable $exception) {
@@ -305,7 +314,7 @@ final class SuspendProjectAction
 
             foreach ($recipients as $recipient) {
                 try {
-                    $recipient->notify(new ProjectSuspendedNotification($project->id, $project->name, $reason));
+                    $recipient->notify(new ProjectSuspendedNotification($project->id, $project->name, $reason, $automatic));
                 } catch (Throwable $exception) {
                     report($exception);
                 }

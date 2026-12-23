@@ -63,6 +63,7 @@ require_once __DIR__.'/Support/ApiTokenFixtures.php';
 require_once __DIR__.'/Support/BucketFixtures.php';
 require_once __DIR__.'/Support/ClassroomFixtures.php';
 require_once __DIR__.'/Support/DatabaseFixtures.php';
+require_once __DIR__.'/Support/EgressFixtures.php';
 require_once __DIR__.'/Support/IdleSleepFixtures.php';
 require_once __DIR__.'/Support/PgsqlConcurrency.php';
 require_once __DIR__.'/Support/ProjectMetricFixtures.php';
