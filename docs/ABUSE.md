@@ -80,7 +80,7 @@ Admin memutuskan dari antrean, di `admin/abuse-reports/{report}`:
 
 `message` dibaca pengelola proyek apa adanya, lewat notifikasi dan email yang selalu dikirim. Pesan yang memuat nama atau email pelapor di balik penangguhan itu ditolak. `resolve`, `dismiss`, dan `duplicate` tidak berlaku untuk banding (`409 ABUSE_REPORT_IS_APPEAL`), dan dua endpoint di atas hanya untuk banding (`409 ABUSE_REPORT_NOT_APPEAL`).
 
-Detail banding membawa `appeal`: `appellant`, `decision`, `suspension` (alasan, waktu, dan admin yang menangguhkan), dan `suspended_by_you`. Bila yang terakhir `true`, Console memperingatkan bahwa sebaiknya maintainer lain yang memutuskan. Admin yang sama tetap boleh, karena bisa jadi tidak ada yang lain; audit event-nya mencatat `decider_suspended`.
+Detail banding membawa `appeal`: `appellant`, `decision`, `suspension` (alasan, waktu, dan admin yang menangguhkan), dan `suspended_by_you`. Bila yang terakhir `true`, Console memperingatkan bahwa sebaiknya maintainer lain yang memutuskan. Admin yang sama tetap boleh, karena bisa jadi tidak ada yang lain; audit event-nya mencatat `decider_suspended`, dan `decider_is_appellant` bila admin itu sendiri yang mengajukan banding.
 
 Membuka penangguhan dari halaman proyek menutup bandingnya sebagai `lifted` tanpa pesan, dan menghapus proyek menutupnya sebagai `withdrawn`. Selama fitur ini menyala, pemberitahuan penangguhan dan pesan `PROJECT_SUSPENDED` menunjuk ke halaman proyek di Console untuk banding, dengan email sebagai cadangan.
 
@@ -112,7 +112,7 @@ Tindakan pada laporan `new` otomatis menjadikannya `triaging`. Menangguhkan proy
 | `ABUSE_REPORT_NOT_MATCHED` | `409` | Laporan belum terhubung ke proyek, atau proyeknya sudah dihapus. | - |
 | `ABUSE_REPORT_MATCH_CHANGED` | `409` | Laporan sudah dihubungkan ke proyek lain sejak dibuka admin. Permintaan ini tidak menjalankan apa pun; muat ulang laporannya, juga setelah retry. | - |
 | `ABUSE_TARGET_STATE` | `409` | Domain, bucket, atau Valkey sudah dikunci atau dinonaktifkan, atau prosesnya masih berjalan. | `target_status` |
-| `ABUSE_REASON_NAMES_REPORTER` | `422` | `reason` memuat nama atau email pelapor. | - |
+| `ABUSE_REASON_NAMES_REPORTER` | `422` | `reason` atau `message` memuat nama atau email pelapor. Dari banding, yang diperiksa adalah laporan di balik penangguhannya. | - |
 
 ## Memberi tahu maintainer
 

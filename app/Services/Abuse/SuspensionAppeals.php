@@ -4,14 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Abuse;
 
-use App\Enums\AbuseReportEventType;
 use App\Enums\AbuseReportSource;
 use App\Enums\AppealDecision;
 use App\Models\AbuseReport;
-use App\Models\AbuseReportEvent;
 use App\Models\ProjectControlRequest;
 use App\Models\User;
-use Illuminate\Database\Eloquent\Collection;
 
 /**
  * What appeals and suspensions know of each other. An appeal is open only
@@ -55,6 +52,7 @@ final class SuspensionAppeals
             'project_id' => $locked->project_id,
             'project_control_request_id' => $locked->project_control_request_id,
             'decider_suspended' => self::suspendedBy($locked->suspension, $admin),
+            'decider_is_appellant' => $locked->appellant_id === $admin->id,
         ]);
     }
 
@@ -64,22 +62,5 @@ final class SuspensionAppeals
         return $suspension !== null
             && $suspension->actor_type === User::class
             && (string) $suspension->actor_id === (string) $admin->id;
-    }
-
-    /**
-     * The reports a suspension was made from: the one about the project, or
-     * the one behind "suspend all projects of this owner".
-     *
-     * @return Collection<int, AbuseReport>
-     */
-    public function reportsBehind(int $suspensionId): Collection
-    {
-        return AbuseReport::query()
-            ->whereIn('id', AbuseReportEvent::query()
-                ->select('abuse_report_id')
-                ->where('type', AbuseReportEventType::ProjectSuspended)
-                ->where('metadata->project_control_request_id', $suspensionId))
-            ->orderBy('id')
-            ->get();
     }
 }

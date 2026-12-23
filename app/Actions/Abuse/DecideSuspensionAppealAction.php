@@ -87,13 +87,7 @@ final class DecideSuspensionAppealAction
     private function close(User $admin, AbuseReport $appeal, ?Project $project, AppealDecision $decision, string $message): AbuseReport
     {
         $locked = $this->journal->lockOpen($appeal);
-
-        if ($locked->project_control_request_id !== null) {
-            foreach ($this->appeals->reportsBehind($locked->project_control_request_id) as $report) {
-                $this->journal->assertDoesNotNameReporter($report, $message);
-            }
-        }
-
+        $this->journal->assertDoesNotNameReporter($locked, $message);
         $this->appeals->close($locked, $decision, $admin, $message);
 
         if ($project !== null) {

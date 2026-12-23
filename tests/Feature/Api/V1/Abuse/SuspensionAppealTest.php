@@ -102,7 +102,7 @@ test('lifting from the appeal unsuspends, answers, and works once', function ():
     expect($this->project->fresh()->status)->toBe(ProjectStatus::Draft)
         ->and(AuditEvent::query()->where('action', 'abuse_report.appeal_lifted')->sole())
         ->actor_id->toBe((string) $second->id)
-        ->metadata->toMatchArray(['decider_suspended' => false]);
+        ->metadata->toMatchArray(['decider_suspended' => false, 'decider_is_appellant' => false]);
 
     $this->actingAs($this->owner, 'web')->getJson(appealsUrl($this->project))
         ->assertJsonPath('data.0.decision', 'lifted')
@@ -156,6 +156,34 @@ test('an answer that names the reporter is refused, also after suspending the wh
     expect($appeal->fresh()->status)->toBe(AbuseReportStatus::New)
         ->and($project->fresh()->status)->toBe(ProjectStatus::Suspended);
 })->with(['one project' => false, 'whole owner' => true]);
+
+test('acting from an appeal may not name the reporter behind it either, nor may the answer to an appeal that follows', function (): void {
+    $report = AbuseReport::factory()->about($this->project)->from('Rani Pelapor', 'rani@example.test')->create();
+    $other = Project::factory()->inWorkspace($this->team, $this->owner)->create();
+    enableCustomDomains();
+    $domain = projectDomain($this->project, verified: true);
+    suspendedProject($this->admin, $this->project, $report);
+    $appeal = sentAppeal($this->project, $this->owner);
+    $this->actingAs($this->admin, 'web');
+    $body = ['user_id' => $this->owner->id, 'domain_id' => $domain->id];
+
+    foreach (['/suspend-owner-projects', '/disable-domain'] as $path) {
+        $this->postJson(abuseReportUrl($appeal, $path), [...$body, 'reason' => 'Dilaporkan oleh Rani Pelapor.'])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'ABUSE_REASON_NAMES_REPORTER');
+    }
+
+    expect($other->fresh()->status)->not->toBe(ProjectStatus::Suspended);
+
+    // The other project's suspension comes from the appeal, and through it from the report.
+    $this->postJson(abuseReportUrl($appeal, '/suspend-owner-projects'), [...$body, 'reason' => 'Phishing.'])->assertOk();
+    $next = sentAppeal($other->refresh(), $this->owner);
+
+    $this->actingAs($this->admin, 'web')
+        ->postJson(abuseReportUrl($next, '/uphold-suspension'), ['message' => 'Menurut rani@example.test begitu.'])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'ABUSE_REASON_NAMES_REPORTER');
+});
 
 test('an appeal is decided, not closed as a report, and a report is not an appeal', function (): void {
     suspendedProject($this->admin, $this->project);

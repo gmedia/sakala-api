@@ -15,7 +15,7 @@ use App\Models\AbuseReport;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\Abuse\AbuseReportJournal;
-use App\Services\Abuse\SuspensionAppeals;
+use App\Services\Abuse\SuspensionOrigins;
 use App\Support\Abuse\AbuseReference;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -28,7 +28,7 @@ use Illuminate\Support\Facades\DB;
 final class SubmitSuspensionAppealAction
 {
     public function __construct(
-        private readonly SuspensionAppeals $appeals,
+        private readonly SuspensionOrigins $origins,
         private readonly AbuseReportJournal $journal,
     ) {}
 
@@ -67,7 +67,7 @@ final class SubmitSuspensionAppealAction
                 'reference' => AbuseReference::generate(),
                 'source' => AbuseReportSource::Appeal,
                 // What the suspension was about, for the admins' list.
-                'category' => $this->appeals->reportsBehind($suspension->id)->first()->category ?? AbuseReportCategory::Other,
+                'category' => $this->origins->of($suspension->id)->first()->category ?? AbuseReportCategory::Other,
                 'status' => AbuseReportStatus::New,
                 'project_id' => $locked->id,
                 'workspace_id' => $locked->workspace_id,

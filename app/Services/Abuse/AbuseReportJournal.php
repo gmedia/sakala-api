@@ -30,6 +30,10 @@ final class AbuseReportJournal
     /** Shorter names match ordinary words too often. */
     private const MIN_CHECKED_NAME_LENGTH = 3;
 
+    public function __construct(
+        private readonly SuspensionOrigins $origins,
+    ) {}
+
     /**
      * The report, locked and still open. The caller is in a transaction.
      *
@@ -76,19 +80,22 @@ final class AbuseReportJournal
     }
 
     /**
-     * Refuses a text for the project's people that names the reporter. A
+     * Refuses a text for the project's people that names a reporter:
+     * the report's own, or for an appeal the one behind the suspension. A
      * safety net for a slip, not a proof: the admin still has to read it.
      *
      * @throws AbuseReasonNamesReporterException
      */
     public function assertDoesNotNameReporter(AbuseReport $report, string $text): void
     {
-        $email = trim((string) $report->reporter_email);
-        $name = trim((string) $report->reporter_name);
+        foreach ($this->origins->behind($report) as $origin) {
+            $email = trim((string) $origin->reporter_email);
+            $name = trim((string) $origin->reporter_name);
 
-        if (($email !== '' && Str::contains($text, $email, ignoreCase: true))
-            || (mb_strlen($name) >= self::MIN_CHECKED_NAME_LENGTH && Str::contains($text, $name, ignoreCase: true))) {
-            throw new AbuseReasonNamesReporterException;
+            if (($email !== '' && Str::contains($text, $email, ignoreCase: true))
+                || (mb_strlen($name) >= self::MIN_CHECKED_NAME_LENGTH && Str::contains($text, $name, ignoreCase: true))) {
+                throw new AbuseReasonNamesReporterException;
+            }
         }
     }
 

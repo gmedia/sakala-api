@@ -28,6 +28,9 @@ return new class extends Migration
     {
         DB::statement('DROP INDEX IF EXISTS abuse_reports_open_appeal_unique');
 
+        // The code before this migration does not know the source and could not show the queue.
+        DB::table('abuse_reports')->where('source', 'appeal')->delete();
+
         $this->changeColumns(static function (Blueprint $table): void {
             $table->dropForeign(['appellant_id']);
             $table->dropIndex(['appellant_id']);
