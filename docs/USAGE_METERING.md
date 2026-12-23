@@ -90,15 +90,37 @@ Hari dengan cakupan di bawah 0,95 dianggap tidak lengkap dan tidak boleh ditagih
 
 | `metric` | `metered` | `observed` | Batas selisih |
 | --- | --- | --- | --- |
-| `container_minutes` | Menit container web dan worker di node itu | `metadata.workloads.active` dikali lamanya, dikurangi waktu job | 2% |
+| `container_minutes` | Menit container web dan worker di node itu | `metadata.workloads.active` dikali lamanya, dikurangi [waktu container job](#waktu-container-job) | 2% |
 | `build_seconds` | Jumlah `build_seconds` | Fase build menurut waktu event yang dicatat node | 2% |
 | `database_bytes`, `bucket_bytes` | Ukuran yang dikenal API, dari sampel lengkap terakhir hari itu | Total yang dilaporkan node di jam yang sama | 1% atau 1 MB, mana yang lebih besar |
 
-`status` adalah `ok`, `over` (selisihnya melewati batas; juga ditulis ke log aplikasi sebagai warning), atau `incomplete` (kurang dari 95% hari itu terlihat, atau salah satu sisinya tidak diketahui). `variance_ratio` adalah selisih dibagi `observed`.
+`status` adalah `ok`, `over` (selisihnya melewati batas; juga ditulis ke log aplikasi sebagai warning), atau `incomplete` (kurang dari 95% hari itu terlihat, salah satu sisinya tidak diketahui, atau `observed` kurang teliti untuk membuktikan selisihnya). `variance_ratio` adalah selisih dibagi `observed`. `observed_margin` adalah seberapa jauh `observed` bisa meleset, dalam satuannya; `null` untuk metrik lain dan untuk hari yang ditutup sebelum kolom ini ada.
 
 - `workloads.active` menghitung semua container yang tidak berhenti: web, worker, job, dan release command, juga container baru yang sedang diperiksa saat deploy dan container yang sedang di-restart Docker. Metering hanya menghitung container milik deployment yang live. Karena itu node kecil dengan banyak deploy atau container yang terus crash bisa menjadi `over` tanpa ada yang salah hitung.
 - Waktu node dari event bertahan selama retensi log (7 hari). Setelah itu `build_seconds` menjadi `incomplete`.
 - Database milik akun yang sudah dihapus tetap dikenal API sampai node selesai menghapusnya, jadi tidak menimbulkan selisih.
+
+### Waktu container job
+
+`job_seconds` berjalan dari node mengambil job sampai job selesai, sedangkan container-nya hanya ada di sebagian waktu itu. Di staging, job 5 detik diambil selama sekitar 15 detik dan container-nya berjalan sekitar 6 detik. Karena `workloads.active` hanya menghitung container yang sedang berjalan, yang dikurangkan adalah waktu container-nya, bukan `job_seconds`:
+
+| Job | Waktu container yang dikurangkan |
+| --- | --- |
+| Berhasil | `duration_ms` di hasil command |
+| Gagal | `duration_ms` di event `job.finished` |
+| Melewati batas waktu | Antara `duration_ms` dan seluruh waktu job, karena container masih berjalan sampai node selesai mematikannya. Dipakai nilai tengahnya |
+| Dibatalkan, hilang, masih berjalan, atau gagal sebelum container-nya ada | Antara nol dan seluruh waktu job. Dipakai nilai tengahnya |
+
+Agent mengukur `duration_ms` dari container menyala sampai ia tahu container itu berhenti, jadi nilainya lebih panjang beberapa ratus milidetik per job.
+
+Node menghitung container-nya sekali per heartbeat, dan hitungan itu berlaku sampai heartbeat berikutnya. Job yang lebih pendek dari jarak itu terhitung satu jarak penuh atau tidak sama sekali. Rata-ratanya benar, tetapi satu hari bisa meleset. `observed_margin` memperkirakannya: tiga kali setengah jarak heartbeat dikali akar jumlah job, ditambah setengah rentang waktu container yang tidak diketahui di tabel atas. Dengan jarak 12,5 detik dan 1.440 job sehari, hasilnya sekitar 12 menit.
+
+Batas 2% tidak berubah:
+
+- Bila `observed_margin` di dalam batas itu, penilaiannya biasa: `ok` atau `over`.
+- Bila `observed_margin` lebih besar dari batas itu, misalnya di node yang hampir hanya menjalankan job, selisih kecil tidak membuktikan apa-apa dan statusnya `incomplete`. Selisih yang lebih besar dari batas ditambah `observed_margin` tetap `over`.
+
+Perkiraan itu menganggap heartbeat dan job tidak seirama. Kalau jarak heartbeat hampir tepat membagi satu menit (misalnya selalu 12 detik), job per menit bisa berulang kali jatuh di posisi yang sama dan selisihnya lebih besar dari `observed_margin`. Ini baru hilang bila agent melaporkan jumlah container job di heartbeat yang sama.
 
 `platform:health` melaporkan hari terakhir yang dihitung; lihat [`usage_metering`](PLATFORM_HEALTH.md#usage_metering).
 

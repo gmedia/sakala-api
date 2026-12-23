@@ -27,6 +27,10 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 - The worker check of every heartbeat finds the deployment's `DeployProject` command through its own partial index (migration `2026_12_23_000003`, built `CONCURRENTLY`) instead of reading every command of the deployment.
 
+### Fixed
+
+- **Usage reconciliation of a node with frequent jobs.** `container_minutes` took the whole time from claim to finish of every job off what the node ran, although the job's container exists for only part of it, so a healthy node with a job every minute came out `over`. It now takes off the time the container ran, as the agent reports it (`duration_ms`). `usage_reconciliations` gains `observed_margin` (migration `2026_12_23_000004`): how far the observed minutes may be off because jobs are counted once per heartbeat or their end is not known. Where that is more than the 2 % limit, a small difference is `incomplete` instead of `over`. The limit, the metered figures, and closed days do not change. See docs/USAGE_METERING.md.
+
 ### Security
 
 - An API token can no longer come out of a request that was already running when the account's password changed or was reset: creating and regenerating check the session again under the account lock and answer `401`. Before, that token outlived the revocation of all tokens.

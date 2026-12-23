@@ -9,7 +9,9 @@ use App\Actions\Project\PurgeDeletedProjectsAction;
 use App\Actions\Usage\MeterUsageAction;
 use App\Actions\Usage\MeterUsageDayAction;
 use App\Actions\Usage\PruneUsageAction;
+use App\Enums\AgentCommandReportKind;
 use App\Enums\AgentCommandStatus;
+use App\Enums\DeploymentEventLevel;
 use App\Enums\DeploymentStatus;
 use App\Enums\ServingMode;
 use App\Enums\UsageDayStatus;
@@ -464,9 +466,78 @@ test('a short job every minute does not put a healthy node over the limit', func
         ->and(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes))
         ->metered->toBe(2880.0)
         ->observed->toBe(2885.6)
+        ->observed_margin->toBe(11.86)
         ->variance_ratio->toBe(0.0019)
         ->status->toBe(UsageReconciliationStatus::Ok);
 });
+
+test('a real gap in the metered minutes is still over the limit on a node with frequent jobs', function (): void {
+    // The worker is missing from the samples for four minutes an hour.
+    usageDayOfFrequentJobs($this->node, workerMinutesPerHour: 56);
+
+    meterUsage();
+
+    expect(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes))
+        ->metered->toBe(2784.0)
+        ->observed->toBe(2885.6)
+        ->status->toBe(UsageReconciliationStatus::Over);
+});
+
+test('a job container counts as long as the node says it ran, and by the middle of its range when it does not', function (AgentCommandStatus $status, ?array $finished, float $seconds, float $doubt): void {
+    [$project, $deployment] = usageProject($this->node);
+    // No heartbeat count, so the margin is the doubt alone.
+    usageCapacityDay($this->node, overrides: ['heartbeat_count' => 0]);
+    foreach (range(0, 23) as $hour) {
+        metricHourRow($deployment, UsageDay::fromDate(USAGE_DAY)->start->addHours($hour), ['active_minutes' => 60]);
+    }
+    $command = usageJob($project, $this->node, '2026-12-22 10:00:00', null, ['status' => $status, 'failed_at' => '2026-12-22 10:10:00']);
+    if ($finished !== null) {
+        $command->reports()->create(['sequence' => 1, 'kind' => AgentCommandReportKind::Event, 'level' => DeploymentEventLevel::Info, 'type' => 'job.started', 'message' => 'Job container started.', 'metadata' => ['duration_ms' => 1], 'occurred_at' => now()]);
+        $command->reports()->create(['sequence' => 2, 'kind' => AgentCommandReportKind::Event, 'level' => DeploymentEventLevel::Info, 'type' => 'job.finished', 'message' => 'Job container ended.', 'metadata' => $finished, 'occurred_at' => now()]);
+    }
+
+    meterUsage();
+
+    expect(usageDayOf($project)->job_seconds)->toBe(600)
+        ->and(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes))
+        ->observed->toBe(1440.0 - $seconds / 60)
+        ->observed_margin->toBe($doubt / 60)
+        ->status->toBe(UsageReconciliationStatus::Ok);
+})->with([
+    'failed' => [AgentCommandStatus::Failed, ['exit_code' => 1, 'duration_ms' => 540_000, 'oom_killed' => false, 'timed_out' => false], 540.0, 0.0],
+    // Killed some time in the last 60 seconds.
+    'timed out' => [AgentCommandStatus::Failed, ['exit_code' => null, 'duration_ms' => 540_000, 'oom_killed' => false, 'timed_out' => true], 570.0, 30.0],
+    'without a report' => [AgentCommandStatus::Cancelled, null, 300.0, 300.0],
+    'longer than the job itself' => [AgentCommandStatus::Failed, ['exit_code' => 1, 'duration_ms' => 9_000_000, 'timed_out' => false], 600.0, 0.0],
+]);
+
+test('only the part of a job container in the day is taken off', function (): void {
+    [$project] = usageProject($this->node);
+    usageCapacityDay($this->node);
+    // Half of the job is before midnight WIB, and so is half of its container.
+    usageJob($project, $this->node, '2026-12-21 16:55:00', '2026-12-21 17:05:00', ['result' => ['exit_code' => 0, 'duration_ms' => 480_000, 'oom_killed' => false]]);
+
+    meterUsage();
+
+    expect(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes)->observed)->toBe(1436.0);
+});
+
+test('a node that runs little besides jobs is not judged by less than its job counts can show', function (int $activeSecondsPerHour, UsageReconciliationStatus $status): void {
+    usageDayOfFrequentJobs($this->node, activeSecondsPerHour: $activeSecondsPerHour);
+    // The project slept all day: nothing but jobs ran.
+    ProjectMetricHour::query()->update(['active_minutes' => 0]);
+
+    meterUsage();
+
+    expect(usageCheck($this->node, UsageReconciliationMetric::ContainerMinutes))
+        ->metered->toBe(0.0)
+        // Three times half of a 12.5 second gap, times the root of 1,440 jobs.
+        ->observed_margin->toBe(11.86)
+        ->status->toBe($status);
+})->with([
+    'a few seconds an hour more than the jobs' => [380, UsageReconciliationStatus::Incomplete],
+    'a container nobody metered' => [360 + 1200, UsageReconciliationStatus::Over],
+]);
 
 test('below 95 % coverage nothing is judged', function (): void {
     [, $deployment] = usageProject($this->node);
