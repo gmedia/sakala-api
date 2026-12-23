@@ -96,6 +96,43 @@ final readonly class DeploymentSettingsData
         );
     }
 
+    /**
+     * The workers each deployment was sent to its node with, from the same
+     * payloads as recordedBy() and in one query. Unlike the settings, they do
+     * not depend on the workers flag: containers already running keep running
+     * when it is turned off.
+     *
+     * @param  list<string>  $deploymentIds
+     * @return array<string, array<string, int>> Replicas by worker name, by lowercase deployment ID; a deployment without workers is absent.
+     */
+    public static function recordedWorkerReplicas(array $deploymentIds): array
+    {
+        if ($deploymentIds === []) {
+            return [];
+        }
+
+        // The `processes` key alone: a payload also carries every variable.
+        // Newest first, so the oldest command wins, as in recordedBy().
+        $processesByDeployment = AgentCommand::query()
+            ->whereIn('deployment_id', $deploymentIds)
+            ->where('type', AgentCommandType::DeployProject)
+            ->orderByDesc('created_at')
+            ->toBase()
+            ->pluck('payload->'.self::PROCESSES_KEY.' as recorded_processes', 'deployment_id');
+
+        $replicas = [];
+
+        foreach ($processesByDeployment as $deploymentId => $processes) {
+            $items = is_string($processes) ? json_decode($processes, true) : null;
+
+            foreach (self::recordedProcesses($items) as $process) {
+                $replicas[mb_strtolower((string) $deploymentId)][$process->name] = $process->replicas;
+            }
+        }
+
+        return $replicas;
+    }
+
     public function hasReleaseCommand(): bool
     {
         return $this->releaseCommand !== null;

@@ -155,6 +155,24 @@ test('the agent worker heartbeat example records the crashing worker without mar
     expect($live->fresh()->crashed_processes)->toBeNull();
 });
 
+test('a worker keeps its samples after its definition is deleted or workers are turned off, until the next deployment', function (): void {
+    ['project' => $project, 'node' => $node, 'live' => $live] = workerLive();
+    $project->processes()->delete();
+    // Defined after the deployment, so no container of it runs yet.
+    addProcess($project, ['name' => 'mailer']);
+    enableWorkersAndSchedules(workers: false);
+
+    $this->withHeaders(workerNodeHeaders($node))->postJson('/api/agent/v1/heartbeat', workerHeartbeat($project, $live, function (array $payload): array {
+        $worker = collect($payload['metadata']['workloads']['metrics'])->firstWhere('process', 'queue');
+        $payload['metadata']['workloads']['metrics'][] = [...$worker, 'process' => 'mailer'];
+        $payload['metadata']['detail_counts']['metrics']++;
+
+        return $payload;
+    }))->assertOk();
+
+    expect(ProjectMetricMinute::query()->where('deployment_id', $live->id)->orderBy('process')->pluck('process')->all())->toBe(['queue', 'web']);
+});
+
 test('a web crash next to a worker crash still marks the project crashed', function (): void {
     ['project' => $project, 'node' => $node, 'live' => $live] = workerLive();
     $project->update(['runtime_status' => RuntimeStatus::Running]);

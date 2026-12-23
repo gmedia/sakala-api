@@ -247,6 +247,8 @@ Rata-rata disimpan sebagai jumlah dan `sample_count`, bukan sebagai rata-rata, s
 
 Sampel worker punya barisnya sendiri dengan nama worker itu di `process`. Nama yang dicadangkan (`web`, `release`, `job`) dibuang: waktu job datang dari `schedule_runs`.
 
+Sampel worker hanya disimpan kalau nama dan indeks replikanya ada di `processes` payload `DeployProject` deployment itu; sisanya dibuang tanpa menolak heartbeat. Karena daftar itu berisi paling banyak lima worker dan tidak berubah setelah deployment berjalan, node yang bermasalah tidak bisa menambah baris dengan nama karangan, dan heartbeat yang bersamaan tidak perlu saling menghitung. Tabel `project_processes` tidak dipakai di sini: definisinya bisa dihapus atau ditambah selagi deployment lama masih berjalan. Payload dibaca dengan satu query lewat index `(deployment_id, status)` di `agent_commands`, dan hanya kalau heartbeat membawa sampel worker.
+
 Penyimpanannya dipasang dalam dua rilis, karena selama rollout dan setelah rollback container rilis lama tetap menulis ke skema yang baru dengan `ON CONFLICT (deployment_id, replica, bucket)`. Statement itu gagal kalau unique lamanya hilang, dan selama unique lama ada, replika 0 worker tidak bisa punya baris di samping replika 0 web. Karena itu urutannya dua rilis:
 
 | | Rilis 1 (`2026_12_22_000002`) | Rilis 2 (`2026_12_22_000003`) |
@@ -257,6 +259,8 @@ Penyimpanannya dipasang dalam dua rilis, karena selama rollout dan setelah rollb
 | Rollback image | Ke rilis sebelumnya: aman. `active_minutes` dilengkapi setelah maju lagi, selama baris menitnya masih ada (24 jam). | Ke rilis 1: aman, sampel worker berhenti disimpan. Lebih jauh dari itu: ikuti langkah di bawah. |
 
 Rilis 2 hanya boleh dipasang setelah rilis 1 berjalan di semua container, termasuk scheduler. Instalasi yang melompati rilis 1 harus menghentikan container API lama sebelum migrasi.
+
+**Migrasi rilis 2 wajib selesai sebelum container rilis 2 menerima heartbeat.** Selama unique lama masih ada, heartbeat yang membawa sampel worker gagal dengan `500` dan seluruh transaksinya batal, termasuk `last_seen_at`, sehingga node terlihat offline sampai migrasinya jalan. Kode sengaja tidak menangkap error itu. Baris worker yang sempat masuk lebih dulu menempati replika dan menit yang sama dengan web, jadi berikutnya baris web yang ditolak; menangkap error unique saja akan menghilangkan metrik web tanpa jejak. Mencegahnya butuh pemeriksaan skema di setiap heartbeat untuk keadaan yang tidak terjadi kalau urutannya benar. Script deploy staging dan production menjalankan `migrate` sebelum mengganti container; instalasi lain harus memakai urutan yang sama.
 
 Rollback dari rilis 2 ke rilis sebelum rilis 1 menghapus baris worker dan butuh urutan ini:
 

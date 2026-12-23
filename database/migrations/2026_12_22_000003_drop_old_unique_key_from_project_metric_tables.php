@@ -17,6 +17,9 @@ use Illuminate\Support\Facades\Schema;
  * DO NOT ship this before the release of step 1 runs everywhere: the release
  * before it upserts on the key dropped here (docs/DATABASE.md#baris-per-proses).
  *
+ * Run it before containers of its own release take heartbeats: worker rows do
+ * not fit next to web rows while the key exists, and the heartbeat fails.
+ *
  * On PostgreSQL the key is a constraint, which cannot be dropped
  * CONCURRENTLY; dropping it only touches the catalogue, under a lock that
  * gives up after 5 seconds of waiting.
