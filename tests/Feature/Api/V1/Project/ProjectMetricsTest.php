@@ -181,11 +181,11 @@ test('worker rows never change the response', function (string $range, bool $per
 
     // Same minute, another minute, and as the newest row without a limit.
     foreach (['10:25', '10:26', '10:29'] as $time) {
-        metricMinuteRow($deployment, "2026-11-18 {$time}:00", ['process' => 'queue', 'replica' => 1, 'cpu_percent_max' => 999.0, 'memory_limit_bytes' => null, 'restart_count' => 40]);
+        metricMinuteRow($deployment, "2026-11-18 {$time}:00", ['process' => 'queue', 'cpu_percent_max' => 999.0, 'memory_limit_bytes' => null, 'restart_count' => 40]);
     }
 
-    metricHourRow($deployment, '2026-11-18 09:00:00', ['process' => 'queue', 'replica' => 1, 'restarts' => 5]);
-    metricHourRow($deployment, '2026-11-18 10:00:00', ['process' => 'queue', 'replica' => 1, 'memory_limit_bytes' => null]);
+    metricHourRow($deployment, '2026-11-18 09:00:00', ['process' => 'queue', 'restarts' => 5]);
+    metricHourRow($deployment, '2026-11-18 10:00:00', ['process' => 'queue', 'memory_limit_bytes' => null]);
 
     expect($before)->toContain('"t":')
         ->and($this->actingAs($owner, 'web')->getJson($url)->assertOk()->getContent())->toBe($before);

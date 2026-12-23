@@ -22,12 +22,10 @@ final readonly class WorkloadMetricsData
     ) {}
 
     /**
-     * Worker containers' samples (`process` set, ADR-022) are dropped here and
-     * kept nowhere else: AgentHeartbeatRequest leaves the whole list out of
-     * the node's metadata. The metric tables have a `process` column, but
-     * until the next release drops their old unique key (which the previous
-     * release still upserts on), a worker's replica 0 has no room next to the
-     * web replica 0. See docs/DATABASE.md#metrik-project.
+     * An item without `process` is a web container; with it, a worker of that
+     * name (ADR-022). A reserved name is no worker and is dropped, so nothing
+     * the node calls `web` can merge into the web rows, and job containers
+     * stay out: their time comes from `schedule_runs`.
      *
      * @param  list<array{project_id: string, deployment_id: string, replica: int|string, sampled_at: string, cpu_percent: float|int|string, memory_bytes: int|string, memory_limit_bytes: int|string|null, restart_count: int|string, process?: string|null}>  $details
      */
@@ -36,14 +34,16 @@ final readonly class WorkloadMetricsData
         $samples = [];
 
         foreach ($details as $detail) {
-            if (($detail['process'] ?? null) !== null) {
+            $worker = $detail['process'] ?? null;
+
+            if ($worker !== null && in_array($worker, ProjectProcess::RESERVED_NAMES, true)) {
                 continue;
             }
 
             $samples[] = [
                 'project_id' => mb_strtolower($detail['project_id']),
                 'deployment_id' => mb_strtolower($detail['deployment_id']),
-                'process' => ProjectProcess::WEB_PROCESS,
+                'process' => $worker ?? ProjectProcess::WEB_PROCESS,
                 'replica' => (int) $detail['replica'],
                 'sampled_at' => CarbonImmutable::parse($detail['sampled_at'])->utc(),
                 'cpu_percent' => (float) $detail['cpu_percent'],
