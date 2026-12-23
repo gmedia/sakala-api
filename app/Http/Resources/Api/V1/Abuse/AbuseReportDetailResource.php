@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Resources\Api\V1\Abuse;
 
 use App\Data\Abuse\AbuseReportDetailData;
-use App\Enums\AbuseReportEventType;
 use App\Models\AbuseReportEvent;
 use App\Models\ManagedBucket;
 use App\Models\ManagedValkey;
@@ -47,15 +46,17 @@ final class AbuseReportDetailResource extends JsonResource
              * @var array<string, mixed>|null
              */
             'evidence' => $report->evidence,
-            /** A draft in Indonesian for the category, to edit before suspending. */
+            /**
+             * A draft in Indonesian for the category, to edit before suspending.
+             *
+             * @var string
+             */
             'reason_template' => $report->category->reasonTemplate(),
             /** The admins' note when it was closed. */
             'resolution' => $report->resolution,
             /** @var array{id: int, name: string}|null */
             'resolved_by' => AbuseReportResource::admin($report->resolver),
-            /** @var array{id: string, reference: string}|null */
             'duplicate_of' => $report->original === null ? null : ['id' => $report->original->id, 'reference' => $report->original->reference],
-            /** @var array{id: string, name: string, type: string}|null */
             'workspace' => $workspace === null ? null : ['id' => $workspace->id, 'name' => $workspace->name, 'type' => $workspace->type->value],
             /**
              * Owners of the project's workspace. `projects` is what `suspend-owner-projects` covers for that account:
@@ -111,9 +112,7 @@ final class AbuseReportDetailResource extends JsonResource
                 'status' => $valkey->status->value,
             ])->values()->all(),
             /**
-             * Oldest first. `type` is an AbuseReportEventType; `actor` is null for the public form.
-             *
-             * @var list<array{id: int, type: AbuseReportEventType, actor: array{id: int, name: string}|null, note: string|null, metadata: array<string, mixed>|null, created_at: string}>
+             * Oldest first. `actor` is null for the public form.
              */
             'events' => $report->events->map(static fn (AbuseReportEvent $event): array => [
                 'id' => $event->id,

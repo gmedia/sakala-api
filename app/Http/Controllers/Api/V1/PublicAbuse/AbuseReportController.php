@@ -21,6 +21,8 @@ final class AbuseReportController extends Controller
      * `ref`, or the form with `error` (`invalid` with `fields`, `captcha`, `rate_limited`, `unavailable`). The answer
      * is the same whether or not the address belongs to a project. `404` while `SAKALA_ABUSE_REPORTS_ENABLED` is off.
      *
+     * @requestMediaType application/x-www-form-urlencoded
+     *
      * @unauthenticated
      */
     #[OpenApiResponse(303, 'Kept (`/lapor/terima-kasih?ref=`), or back to the form (`/lapor?error=`). The English pages are `/en/report/thank-you` and `/en/report`.')]
