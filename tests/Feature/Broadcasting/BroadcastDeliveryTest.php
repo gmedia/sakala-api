@@ -193,19 +193,22 @@ test('an unreachable Reverb costs the worker seconds, not half a minute', functi
         ->and($this->clientOptions['timeout'])->toBe(5);
 });
 
-test('a broadcast queued by the release before this one is still delivered', function (): void {
+test('a broadcast queued by the release before this one is delivered, or dropped while Reverb is down', function (bool $reverbUp, array $sent): void {
+    $this->reverbUp = $reverbUp;
     announceUpdate();
     $row = DB::table('jobs')->first();
     $payload = json_decode($row->payload, true);
-    // That release did not record the time, so the property keeps its default.
+    // That release recorded no time, and set no tries or backoff.
+    $payload['maxTries'] = $payload['backoff'] = null;
     $payload['data']['command'] = preg_replace('/s:14:"\0\*\0announcedAt";i:\d+;/', 's:14:"'."\0*\0".'announcedAt";N;', $payload['data']['command'], count: $replaced);
     expect($replaced)->toBe(1);
     DB::table('jobs')->update(['payload' => json_encode($payload)]);
 
     workQueue();
 
-    expect($this->sent)->toBe(['deployment.updated']);
-});
+    expect($this->sent)->toBe($sent)
+        ->and(queueCounts())->toBe(['waiting' => 0, 'failed' => 0]);
+})->with(['up' => [true, ['deployment.updated']], 'down' => [false, []]]);
 
 test('without Reverb a broadcast is handed to the configured driver', function (): void {
     config(['broadcasting.default' => 'null']);

@@ -13,8 +13,9 @@ final class ReverbAvailability
 {
     /**
      * How long one failure speaks for every other broadcast, so that an
-     * unreachable host costs the queue worker one timeout per interval instead
-     * of one per broadcast.
+     * unreachable host costs the queue worker one failed send and one probe per
+     * interval instead of a failed send per broadcast. The price: a broadcast
+     * announced just after Reverb is back can wait for its next try.
      */
     public const REMEMBER_DOWN_SECONDS = 10;
 

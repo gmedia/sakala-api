@@ -33,9 +33,9 @@ final readonly class DeliverBroadcast
     /** @param  Closure(object): mixed  $next */
     public function handle(object $job, Closure $next): void
     {
-        $age = $this->announcedAt === null ? 0 : now()->getTimestamp() - $this->announcedAt;
+        $age = $this->announcedAt === null ? null : now()->getTimestamp() - $this->announcedAt;
 
-        if ($this->worthlessAfterSeconds !== null && $age > $this->worthlessAfterSeconds) {
+        if ($age !== null && $this->worthlessAfterSeconds !== null && $age > $this->worthlessAfterSeconds) {
             return;
         }
 
@@ -63,7 +63,9 @@ final readonly class DeliverBroadcast
             }
         }
 
-        if ($age < self::RETRY_FOR_SECONDS) {
+        // Without an age it was queued by a release without the backoff either:
+        // its few tries would follow at once and end in a failed job.
+        if ($age !== null && $age < self::RETRY_FOR_SECONDS) {
             throw new ReverbUnavailableException;
         }
     }

@@ -121,7 +121,7 @@ Informasi untuk pemeriksaan sertifikat di host, tidak pernah `problem`. `hostnam
 
 ### `usage_metering`
 
-Apakah [metering pemakaian](USAGE_METERING.md) mengikuti hari. `skipped` selama `SAKALA_USAGE_METERING_ENABLED` mati. `problem` bila ada hari sampai `expected_day` yang datanya terkumpul tetapi belum dihitung. Baris metrik per jam hanya disimpan 30 hari, jadi metering yang berhenti lebih lama dari itu kehilangan data untuk selamanya. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`: pembaca yang tidak mengenalnya mengabaikannya.
+Apakah [metering pemakaian](USAGE_METERING.md) mengikuti hari. `skipped` selama `SAKALA_USAGE_METERING_ENABLED` mati. `problem` bila ada hari sampai `expected_day` yang datanya terkumpul tetapi belum dihitung. Baris metrik per jam hanya disimpan 30 hari, jadi metering yang berhenti lebih lama dari itu kehilangan data untuk selamanya. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`: pembaca yang tidak mengenalnya mengabaikannya. `platform-alerts.sh` mengirim alert untuk `problem` di sini mulai gmedia/sakala-deployment#85; versi sebelumnya hanya untuk `error`.
 
 | Field | Tipe | Arti |
 | --- | --- | --- |
@@ -130,7 +130,7 @@ Apakah [metering pemakaian](USAGE_METERING.md) mengikuti hari. `skipped` selama 
 
 ### `realtime`
 
-Apakah Reverb menjawab `GET /up` di `REVERB_HOST`, ditanya langsung saat pemeriksaan (paling lama 3 detik). `problem` bila tidak menjawab: Console masih jalan karena membaca ulang lewat API setiap beberapa detik, tetapi tanpa pembaruan langsung. `skipped` bila `BROADCAST_CONNECTION` bukan `reverb`. Restart Reverb saat deploy hanya beberapa detik, jadi aturan dua hasil berturut-turut di atas cukup untuk menyaringnya. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`.
+Apakah Reverb menjawab `GET /up` di `REVERB_HOST`, ditanya langsung saat pemeriksaan (paling lama 3 detik). `problem` bila tidak menjawab: Console masih jalan karena membaca ulang lewat API setiap beberapa detik, tetapi tanpa pembaruan langsung. `skipped` bila `BROADCAST_CONNECTION` bukan `reverb`. Restart Reverb saat deploy hanya beberapa detik, jadi aturan dua hasil berturut-turut di atas cukup untuk menyaringnya. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`. Karena broadcast yang dibuang tidak lagi terlihat sebagai job gagal, alert untuk Reverb yang lama mati baru ada setelah `platform-alerts.sh` di host mengenal pemeriksaan ini (gmedia/sakala-deployment#85).
 
 | Field | Tipe | Arti |
 | --- | --- | --- |

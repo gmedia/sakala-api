@@ -289,8 +289,9 @@ semua event turunan `QueuedBroadcast`:
   detik, dan job lain jalan di sela-selanya. Setelah umurnya 60 detik broadcast
   dibuang tanpa menjadi job gagal: browser juga terputus dari Reverb, dan
   Console membaca ulang lewat API begitu tersambung lagi. Satu kegagalan
-  berlaku untuk semua broadcast selama 10 detik, jadi Reverb yang lama mati
-  tidak menahan worker. Gangguan yang lama terlihat di pemeriksaan `realtime`
+  berlaku untuk semua broadcast selama 10 detik. Reverb yang menggantung, bukan
+  menolak koneksi, jadi menahan worker paling lama sekitar 8 detik per jeda itu,
+  bukan per broadcast. Gangguan yang lama terlihat di pemeriksaan `realtime`
   milik [`platform:health`](PLATFORM_HEALTH.md#realtime).
 - **Reverb menjawab tetapi menolak**, misalnya credential salah atau payload
   terlalu besar. Broadcast dicoba dengan jeda yang sama, lalu menjadi job gagal.
