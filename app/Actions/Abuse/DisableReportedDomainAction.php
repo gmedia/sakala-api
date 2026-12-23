@@ -9,6 +9,7 @@ use App\Enums\AbuseReportEventType;
 use App\Enums\CustomDomainStatus;
 use App\Exceptions\Abuse\AbuseReasonNamesReporterException;
 use App\Exceptions\Abuse\AbuseReportClosedException;
+use App\Exceptions\Abuse\AbuseReportMatchChangedException;
 use App\Exceptions\Abuse\AbuseReportNotMatchedException;
 use App\Exceptions\Abuse\AbuseTargetStateException;
 use App\Models\AbuseReport;
@@ -29,6 +30,7 @@ final class DisableReportedDomainAction
     /**
      * @throws AbuseReportClosedException
      * @throws AbuseReportNotMatchedException
+     * @throws AbuseReportMatchChangedException
      * @throws AbuseReasonNamesReporterException
      * @throws AbuseTargetStateException
      * @throws ValidationException when the domain is not one of the project's
@@ -51,7 +53,7 @@ final class DisableReportedDomainAction
 
             $this->disable->handle($admin, $domain, $reason);
 
-            $locked = $this->journal->lockOpen($report);
+            $locked = $this->journal->lockOpenAbout($report, $projectId);
             $this->journal->assertDoesNotNameReporter($locked, $reason);
             $this->journal->startTriage($locked, $admin);
             $locked->save();

@@ -126,7 +126,7 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `TWO_FACTOR_UNAVAILABLE` | `409` | Tim tidak bisa mulai mewajibkannya selama fiturnya mati di instalasi ini. | - |
 | `TWO_FACTOR_SELF_RESET` | `409` | Admin mereset verifikasi dua langkah akunnya sendiri. | - |
 | `TWO_FACTOR_RESET_TARGET_IS_ADMIN` | `409` | Akun yang direset masih admin; cabut perannya dulu. | - |
-| `ABUSE_REPORT_CLOSED`, `ABUSE_REPORT_NOT_MATCHED`, `ABUSE_TARGET_STATE` | `409` | Tindakan admin pada laporan penyalahgunaan yang sudah ditutup, belum terhubung ke project, atau yang sasarannya sudah dikunci. Lihat [ABUSE.md](ABUSE.md#antrean-admin), juga untuk kode berikut. | `status` atau `target_status` |
+| `ABUSE_REPORT_CLOSED`, `ABUSE_REPORT_NOT_MATCHED`, `ABUSE_REPORT_MATCH_CHANGED`, `ABUSE_TARGET_STATE` | `409` | Tindakan admin pada laporan penyalahgunaan yang sudah ditutup, belum terhubung ke project, sudah dihubungkan ke project lain, atau yang sasarannya sudah dikunci. Lihat [ABUSE.md](ABUSE.md#antrean-admin), juga untuk kode berikut. | `status` atau `target_status` |
 | `ABUSE_REASON_NAMES_REPORTER` | `422` | `reason` memuat nama atau email pelapor. | - |
 | `ADMIN_ACCOUNT_CANNOT_BE_DELETED` | `409` | Admin menghapus akunnya sendiri. | - |
 | `ACCOUNT_DELETION_CONFLICT` | `409` | Proyek baru terus muncul selama akun dihapus. Aman diulang. | - |

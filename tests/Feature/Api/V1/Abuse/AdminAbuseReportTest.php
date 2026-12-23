@@ -9,7 +9,9 @@ use App\Enums\AbuseReportStatus;
 use App\Models\AbuseReport;
 use App\Models\AuditEvent;
 use App\Models\Project;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 
@@ -205,4 +207,21 @@ test('with the flag off the queue is not there', function (): void {
     $this->getJson(abuseReportUrl($report))->assertNotFound();
     $this->postJson(abuseReportUrl($report, '/triage'))->assertNotFound();
     $this->getJson('/api/v1/app/pilot-limits')->assertOk()->assertJsonPath('data.abuse_reports.enabled', false);
+});
+
+test('an admin whose double click loses the race gets the report of the first', function (): void {
+    $winner = null;
+    // The other request commits right after this one looked for its key.
+    DB::listen(function (QueryExecuted $query) use (&$winner): void {
+        if ($winner === null && str_starts_with($query->sql, 'select') && str_contains($query->sql, 'submission_key')) {
+            $winner = AbuseReport::factory()->make(['submission_key' => $query->bindings[0]]);
+            $winner->save();
+        }
+    });
+
+    $this->postJson('/api/v1/admin/abuse-reports', ['source' => 'admin', 'category' => 'spam', 'target_url' => 'contoh.example'], ['Idempotency-Key' => 'k1'])
+        ->assertCreated()
+        ->assertJsonPath('data.report.id', $winner->id);
+
+    expect(AbuseReport::query()->count())->toBe(1);
 });

@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $abuse_report_id
  * @property AbuseReportEventType $type
  * @property int|null $actor_id Null for the public form, and for an account that is gone.
- * @property string|null $note For admins only; may name the reporter.
+ * @property string|null $note Encrypted. For admins only; may name the reporter.
  * @property array<string, mixed>|null $metadata
  * @property CarbonImmutable $created_at
  */
@@ -37,6 +37,7 @@ class AbuseReportEvent extends Model
     {
         return [
             'type' => AbuseReportEventType::class,
+            'note' => 'encrypted',
             'metadata' => 'array',
             'created_at' => 'immutable_datetime',
         ];

@@ -6,10 +6,10 @@ Fitur ini mati secara default (`SAKALA_ABUSE_REPORTS_ENABLED`). Selama mati, for
 
 Aturan yang berlaku di semua bagian:
 
-- **Identitas pelapor tidak pernah sampai ke pengelola proyek.** Mereka hanya membaca `reason` yang ditulis admin saat menangguhkan. Nama dan email pelapor disimpan terenkripsi dan hanya muncul di detail laporan untuk admin. Alasan yang memuat nama atau email pelapor ditolak (`ABUSE_REASON_NAMES_REPORTER`); itu hanya jaring pengaman, admin tetap harus membaca ulang teksnya.
+- **Identitas pelapor tidak pernah sampai ke pengelola proyek.** Mereka hanya membaca `reason` yang ditulis admin saat menangguhkan. Nama dan email pelapor hanya muncul di detail laporan untuk admin. Keduanya disimpan terenkripsi, begitu juga URL, isi laporan, dan catatan admin, sehingga query yang gagal tidak menuliskannya ke log. Alasan yang memuat nama atau email pelapor ditolak (`ABUSE_REASON_NAMES_REPORTER`); itu hanya jaring pengaman, admin tetap harus membaca ulang teksnya.
 - **Formulir publik tidak memberi tahu apakah sebuah alamat ada di Sakala.** Jawabannya selalu sama.
 - **API tidak pernah membuka URL yang dilaporkan.** URL dan teks laporan adalah masukan dari orang tak dikenal: tampilkan sebagai teks, bukan HTML atau tautan yang langsung terbuka.
-- **Alamat IP pelapor tidak disimpan**, dan tidak dikirim ke Cloudflare oleh API. Ia hanya dipakai sebagai kunci cache pembatas laju, dalam bentuk hash, selama satu jam.
+- **Alamat IP pelapor tidak disimpan**, tidak ditulis ke access log nginx API, dan tidak dikirim ke Cloudflare oleh API. Proxy di depan API (Caddy di host dan Cloudflare) punya log sendiri di luar repository ini. Ia hanya dipakai sebagai kunci cache pembatas laju, dalam bentuk hash, selama satu jam.
 
 ## Formulir publik
 
@@ -38,11 +38,11 @@ Jawabannya selalu `303` ke `SAKALA_LANDING_URL`:
 | `invalid` | Ada isian yang kosong atau salah. `fields` menyebut nama field-nya, dipisah koma, tanpa isinya. |
 | `captcha` | Pemeriksaan Turnstile tidak ada atau tidak lolos. |
 | `rate_limited` | Sudah lima laporan dalam satu jam dari alamat ini (`SAKALA_ABUSE_REPORT_RATE_LIMIT`). Formulir yang salah isi ikut dihitung. |
-| `unavailable` | Turnstile tidak bisa dihubungi atau `TURNSTILE_SECRET_KEY` belum benar. Halaman formulir sebaiknya menyebut alamat email abuse. |
+| `unavailable` | Turnstile tidak bisa dihubungi, `TURNSTILE_SECRET_KEY` belum benar, atau laporannya gagal disimpan. Halaman formulir sebaiknya menyebut alamat email abuse. |
 
 Token Turnstile sekaligus menjadi kunci idempotency: tombol yang tertekan dua kali menghasilkan satu laporan dengan nomor yang sama. Nomor laporan acak dan tidak bisa dipakai untuk melihat apa pun.
 
-Email tanda terima hanya berisi nomor dan kategori, tanpa apa pun yang diketik di formulir, karena siapa pun bisa mengisi alamat email orang lain. Satu alamat mendapat paling banyak tiga per hari.
+Email tanda terima hanya berisi nomor dan kategori, tanpa apa pun yang diketik di formulir, karena siapa pun bisa mengisi alamat email orang lain. Satu alamat mendapat paling banyak tiga per hari. Email yang ditolak dicoba tiga kali lalu dilepas dengan nomor laporannya saja di log, tidak menjadi job gagal.
 
 Laporan terhubung otomatis ke proyek bila host-nya `<slug>.<domain proyek>` atau custom domain yang terverifikasi. Selain itu, misalnya alamat bucket, admin menghubungkannya sendiri lewat triage.
 
@@ -60,7 +60,7 @@ Semua route ada di bawah `/api/v1/admin/abuse-reports` dan memakai gerbang admin
 | `POST /{report}/resolve` | Body `note`. Menutup sebagai `actioned`. |
 | `POST /{report}/dismiss` | Body `note`. Menutup sebagai `dismissed`. |
 | `POST /{report}/duplicate` | Body `duplicate_of`, opsional `note`. |
-| `POST /{report}/suspend-project` | Body `reason`, `Idempotency-Key`. Sama dengan `admin/projects/{project}/suspend`. |
+| `POST /{report}/suspend-project` | Body `project_id` (proyek yang dilihat admin), `reason`, `Idempotency-Key`. Sama dengan `admin/projects/{project}/suspend`. |
 | `POST /{report}/suspend-owner-projects` | Body `user_id`, `reason`, `Idempotency-Key`. Menangguhkan semua proyek di workspace yang dimiliki akun itu, termasuk tim yang juga punya owner lain. Jawabannya per proyek: `suspended`, `already_suspended`, atau `failed`; ulangi permintaannya untuk yang `failed`. Akunnya sendiri tidak ditangguhkan. |
 | `POST /{report}/disable-domain` | Body `domain_id`, `reason`. Sama dengan `admin/custom-domains/{domain}/disable`; `404` selama custom domain mati. |
 | `POST /{report}/lock-bucket` | Body `bucket_id`, `reason`. Membukanya lagi lewat `buckets:unlock` di server. |
@@ -72,6 +72,7 @@ Tindakan pada laporan `new` otomatis menjadikannya `triaging`. Menangguhkan proy
 | --- | --- | --- | --- |
 | `ABUSE_REPORT_CLOSED` | `409` | Laporan sudah ditutup, misalnya oleh admin lain. | `status` |
 | `ABUSE_REPORT_NOT_MATCHED` | `409` | Laporan belum terhubung ke proyek, atau proyeknya sudah dihapus. | - |
+| `ABUSE_REPORT_MATCH_CHANGED` | `409` | Laporan sudah dihubungkan ke proyek lain sejak dibuka admin. Tidak ada yang dijalankan. | - |
 | `ABUSE_TARGET_STATE` | `409` | Domain, bucket, atau Valkey sudah dikunci atau dinonaktifkan, atau prosesnya masih berjalan. | `target_status` |
 | `ABUSE_REASON_NAMES_REPORTER` | `422` | `reason` memuat nama atau email pelapor. | - |
 
@@ -83,13 +84,13 @@ Laporan `new` berkategori phishing atau malware membuat pemeriksaan `abuse_repor
 
 `abuse_reports` menyimpan laporannya dan `abuse_report_events` riwayatnya. Keputusan dibuat di bawah kunci baris laporan, yang selalu diambil **terakhir**, setelah user, workspace, kelas, node, resource terkelola, proyek, dan custom domain (`App\Services\Abuse\AbuseReportJournal`). Setiap tindakan admin juga menulis audit event `abuse_report.*` berisi ID dan kode saja; catatan admin tidak ikut karena bisa menyebut pelapor.
 
-`abuse:prune` berjalan tiap hari, juga saat fiturnya mati, dan menghapus laporan 12 bulan setelah ditutup beserta riwayatnya. Laporan yang masih terbuka tidak dihapus.
+`abuse:prune` berjalan tiap hari, juga saat fiturnya mati, dan menghapus laporan 12 bulan setelah ditutup beserta riwayatnya. Laporan yang masih terbuka tidak pernah dihapus, jadi setiap laporan perlu ditutup.
 
 Sumber `detector_egress` dan `detector_cpu` sudah disediakan untuk temuan otomatis, dengan indeks unik parsial yang menjaga satu laporan terbuka per proyek dan kategori. Belum ada yang menulisnya.
 
 ## Penghapusan akun dan ekspor data
 
-- **Akun pemilik proyek dihapus.** Laporan tentang proyeknya tetap ada sampai masa simpannya habis, karena itu catatan keamanan platform. Tautan ke proyek menjadi kosong saat proyeknya di-purge; URL yang dilaporkan dan `workspace_id` tetap.
+- **Akun pemilik proyek dihapus.** Laporan tentang proyeknya tetap ada sampai masa simpannya habis, karena itu catatan keamanan platform. Tautan ke proyek menjadi kosong saat proyeknya di-purge; URL yang dilaporkan, `workspace_id`, serta slug proyek, nama domain, dan ID akun di riwayat tindakan tetap ada sampai laporannya dihapus.
 - **Akun admin dihapus.** Laporan dan riwayatnya tetap ada tanpa nama admin itu.
-- **Pelapor** tidak perlu punya akun. Permintaan menghapus nama dan emailnya ditangani lewat email.
+- **Pelapor** tidak perlu punya akun. Permintaan menghapus nama dan emailnya ditangani lewat email dengan menyebut nomor laporannya. Belum ada perintah untuk itu; maintainer mengosongkan `reporter_name` dan `reporter_email` di database.
 - **Ekspor data akun** tidak memuat laporan tentang proyek akun itu, karena keberadaan dan isinya bisa mengungkap pelapor. Alasan penangguhan sudah bisa dibaca pemiliknya di proyek dan di notifikasi.

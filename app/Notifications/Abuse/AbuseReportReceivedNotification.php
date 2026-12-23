@@ -7,7 +7,6 @@ namespace App\Notifications\Abuse;
 use App\Enums\AbuseReportCategory;
 use App\Notifications\Messages\SakalaMailMessage;
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Notifications\Notification;
 
@@ -15,10 +14,9 @@ use Illuminate\Notifications\Notification;
  * Tells someone who left an address that their report arrived. Anyone can
  * type any address in the form, so nothing they typed is in here: not the
  * name, the reported address, or the description. Nor whether the address
- * belongs to a project. Encrypted in the queue, because the payload holds
- * the reporter's address.
+ * belongs to a project. Sent through SendAbuseReportAcknowledgement.
  */
-final class AbuseReportReceivedNotification extends Notification implements ShouldBeEncrypted, ShouldQueueAfterCommit
+final class AbuseReportReceivedNotification extends Notification implements ShouldQueueAfterCommit
 {
     use Queueable;
 

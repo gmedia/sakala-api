@@ -8,6 +8,7 @@ use App\Enums\AbuseReportEventType;
 use App\Enums\AbuseReportStatus;
 use App\Exceptions\Abuse\AbuseReasonNamesReporterException;
 use App\Exceptions\Abuse\AbuseReportClosedException;
+use App\Exceptions\Abuse\AbuseReportMatchChangedException;
 use App\Models\AbuseReport;
 use App\Models\AbuseReportEvent;
 use App\Models\AuditEvent;
@@ -41,6 +42,24 @@ final class AbuseReportJournal
 
         if (! $locked->status->isOpen()) {
             throw new AbuseReportClosedException($locked->status);
+        }
+
+        return $locked;
+    }
+
+    /**
+     * As lockOpen(), and still about the project the caller acts on: another
+     * admin may have matched the report again since it was read.
+     *
+     * @throws AbuseReportClosedException
+     * @throws AbuseReportMatchChangedException
+     */
+    public function lockOpenAbout(AbuseReport $report, string $projectId): AbuseReport
+    {
+        $locked = $this->lockOpen($report);
+
+        if ($locked->project_id !== $projectId) {
+            throw new AbuseReportMatchChangedException;
         }
 
         return $locked;

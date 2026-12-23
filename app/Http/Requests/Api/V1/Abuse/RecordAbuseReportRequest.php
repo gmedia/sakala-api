@@ -34,7 +34,7 @@ final class RecordAbuseReportRequest extends FormRequest
             'project_id' => ['nullable', 'uuid', Rule::exists('projects', 'id')->withoutTrashed()],
             'description' => ['nullable', 'string', 'max:'.AbuseReportRules::MAX_DESCRIPTION_LENGTH, new PlainText],
             /** Never shown to the project's people. No automatic email goes there. */
-            'reporter_email' => ['nullable', 'string', 'max:'.AbuseReportRules::MAX_REPORTER_EMAIL_LENGTH, new PlainText, 'email'],
+            'reporter_email' => ['nullable', 'string', 'max:'.AbuseReportRules::MAX_REPORTER_EMAIL_LENGTH, new PlainText, 'email:strict'],
             'reporter_name' => ['nullable', 'string', 'max:'.AbuseReportRules::MAX_REPORTER_NAME_LENGTH, new PlainText],
         ];
     }

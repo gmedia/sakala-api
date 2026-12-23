@@ -12,6 +12,7 @@ test('reads an address as a browser does', function (string $input, string $host
     ['  http://contoh.sakala.app.  ', 'contoh.sakala.app'],
     'user info is not the host' => ['https://bank.example@contoh.sakala.app/', 'contoh.sakala.app'],
     'a backslash is a slash' => ['https://contoh.sakala.app\@bank.example', 'contoh.sakala.app'],
+    'another address in the query' => ['toko.sakala.app/go?to=https://evil.example', 'toko.sakala.app'],
     'international name' => ['https://bücher.example', 'xn--bcher-kva.example'],
     'number as an address' => ['http://2130706433/', '127.0.0.1'],
 ]);

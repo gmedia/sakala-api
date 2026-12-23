@@ -18,6 +18,9 @@ final readonly class ReportedUrl
     /** Longest DNS name. */
     private const MAX_HOST_LENGTH = 253;
 
+    /** At the start only: a path or query may hold another address. */
+    private const SCHEME = '#^[a-z][a-z0-9+.-]*://#i';
+
     private function __construct(
         /** Normalized and ASCII only. */
         public string $url,
@@ -34,7 +37,7 @@ final readonly class ReportedUrl
             return null;
         }
 
-        $url = Url::parse(str_contains($input, '://') ? $input : 'https://'.$input);
+        $url = Url::parse(preg_match(self::SCHEME, $input) === 1 ? $input : 'https://'.$input);
 
         if ($url === null || ! in_array($url->getScheme(), ['http', 'https'], true)) {
             return null;

@@ -9,6 +9,7 @@ use App\Actions\Valkey\RequestValkeyLockAction;
 use App\Enums\AbuseReportEventType;
 use App\Exceptions\Abuse\AbuseReasonNamesReporterException;
 use App\Exceptions\Abuse\AbuseReportClosedException;
+use App\Exceptions\Abuse\AbuseReportMatchChangedException;
 use App\Exceptions\Abuse\AbuseReportNotMatchedException;
 use App\Exceptions\Abuse\AbuseTargetStateException;
 use App\Models\AbuseReport;
@@ -39,58 +40,60 @@ final class LockReportedResourceAction
     /**
      * @throws AbuseReportClosedException
      * @throws AbuseReportNotMatchedException
+     * @throws AbuseReportMatchChangedException
      * @throws AbuseReasonNamesReporterException
      * @throws AbuseTargetStateException
      * @throws ValidationException when the bucket is not in the project's workspace
      */
     public function bucket(User $admin, AbuseReport $report, string $bucketId, string $reason): AbuseReport
     {
-        $bucket = ManagedBucket::query()->whereKey($bucketId)->where('workspace_id', $this->workspaceId($report))->first()
+        $project = $this->project($report);
+        $bucket = ManagedBucket::query()->whereKey($bucketId)->where('workspace_id', $project->workspace_id)->first()
             ?? throw ValidationException::withMessages(['bucket_id' => ['Bucket ini bukan milik workspace proyek yang dilaporkan.']]);
 
-        return $this->lock($admin, $report, $bucket, AbuseReportEventType::BucketLockRequested, $reason, ['bucket_id' => $bucket->id],
+        return $this->lock($admin, $report, $project, $bucket, AbuseReportEventType::BucketLockRequested, $reason, ['bucket_id' => $bucket->id],
             fn (): AgentCommand => $this->lockBucket->handle($bucket, lock: true, reason: $reason));
     }
 
     /**
      * @throws AbuseReportClosedException
      * @throws AbuseReportNotMatchedException
+     * @throws AbuseReportMatchChangedException
      * @throws AbuseReasonNamesReporterException
      * @throws AbuseTargetStateException
      * @throws ValidationException when the store is not in the project's workspace
      */
     public function valkey(User $admin, AbuseReport $report, string $valkeyId, string $reason): AbuseReport
     {
-        $valkey = ManagedValkey::query()->whereKey($valkeyId)->where('workspace_id', $this->workspaceId($report))->first()
+        $project = $this->project($report);
+        $valkey = ManagedValkey::query()->whereKey($valkeyId)->where('workspace_id', $project->workspace_id)->first()
             ?? throw ValidationException::withMessages(['valkey_id' => ['Valkey ini bukan milik workspace proyek yang dilaporkan.']]);
 
-        return $this->lock($admin, $report, $valkey, AbuseReportEventType::ValkeyLockRequested, $reason, ['valkey_id' => $valkey->id],
+        return $this->lock($admin, $report, $project, $valkey, AbuseReportEventType::ValkeyLockRequested, $reason, ['valkey_id' => $valkey->id],
             fn (): AgentCommand => $this->lockValkey->handle($valkey, lock: true, reason: $reason));
     }
 
     /** @throws AbuseReportNotMatchedException */
-    private function workspaceId(AbuseReport $report): string
+    private function project(AbuseReport $report): Project
     {
-        /** @var Project|null $project */
-        $project = $report->project;
-
-        return $project->workspace_id ?? throw new AbuseReportNotMatchedException;
+        // Without a workspace there is nothing to lock (`workspace_id IS NULL` would match other rows).
+        return $report->project?->workspace_id === null ? throw new AbuseReportNotMatchedException : $report->project;
     }
 
     /**
      * @param  array<string, mixed>  $metadata
      * @param  Closure(): AgentCommand  $request
      */
-    private function lock(User $admin, AbuseReport $report, ManagedBucket|ManagedValkey $target, AbuseReportEventType $type, string $reason, array $metadata, Closure $request): AbuseReport
+    private function lock(User $admin, AbuseReport $report, Project $project, ManagedBucket|ManagedValkey $target, AbuseReportEventType $type, string $reason, array $metadata, Closure $request): AbuseReport
     {
-        return DB::transaction(function () use ($admin, $report, $target, $type, $reason, $metadata, $request): AbuseReport {
+        return DB::transaction(function () use ($admin, $report, $project, $target, $type, $reason, $metadata, $request): AbuseReport {
             try {
                 $command = $request();
             } catch (DomainException) {
                 throw new AbuseTargetStateException($target->refresh()->status->value);
             }
 
-            $locked = $this->journal->lockOpen($report);
+            $locked = $this->journal->lockOpenAbout($report, $project->id);
             $this->journal->assertDoesNotNameReporter($locked, $reason);
             $this->journal->startTriage($locked, $admin);
             $locked->save();

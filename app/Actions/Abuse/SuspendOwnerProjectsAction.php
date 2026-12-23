@@ -10,6 +10,7 @@ use App\Enums\OwnerSuspensionOutcome;
 use App\Enums\ProjectStatus;
 use App\Exceptions\Abuse\AbuseReasonNamesReporterException;
 use App\Exceptions\Abuse\AbuseReportClosedException;
+use App\Exceptions\Abuse\AbuseReportMatchChangedException;
 use App\Exceptions\Abuse\AbuseReportNotMatchedException;
 use App\Models\AbuseReport;
 use App\Models\Project;
@@ -62,13 +63,13 @@ final class SuspendOwnerProjectsAction
         $results = [];
 
         foreach ($this->ownedProjects->of($owner) as $owned) {
-            $results[] = $this->suspendOne($admin, $report, $owner, $owned, $data);
+            $results[] = $this->suspendOne($admin, $report, $project->id, $owner, $owned, $data);
         }
 
         return $results;
     }
 
-    private function suspendOne(User $admin, AbuseReport $report, User $owner, Project $project, ProjectControlData $data): OwnerSuspensionData
+    private function suspendOne(User $admin, AbuseReport $report, string $reportedProjectId, User $owner, Project $project, ProjectControlData $data): OwnerSuspensionData
     {
         if ($project->status === ProjectStatus::Suspended) {
             return new OwnerSuspensionData($project, OwnerSuspensionOutcome::AlreadySuspended);
@@ -78,9 +79,10 @@ final class SuspendOwnerProjectsAction
         $key = $data->idempotencyKey === null ? null : Uuid::uuid5($project->id, $data->idempotencyKey)->toString();
 
         try {
-            $this->suspend->suspendFrom($admin, $report, $project, new ProjectControlData($data->reason, $key), ['owner_id' => $owner->id]);
-        } catch (HttpExceptionInterface|ModelNotFoundException) {
-            // Suspended by someone else, busy, or deleted since the list was read.
+            $this->suspend->suspendFrom($admin, $report, $reportedProjectId, $project, new ProjectControlData($data->reason, $key), ['owner_id' => $owner->id]);
+        } catch (HttpExceptionInterface|ModelNotFoundException|AbuseReportClosedException|AbuseReportMatchChangedException) {
+            // Suspended by someone else, busy, or deleted since the list was read, or the
+            // report was closed or matched again: the admin still gets what was done before.
             return new OwnerSuspensionData($project, $project->fresh()?->status === ProjectStatus::Suspended
                 ? OwnerSuspensionOutcome::AlreadySuspended
                 : OwnerSuspensionOutcome::Failed);

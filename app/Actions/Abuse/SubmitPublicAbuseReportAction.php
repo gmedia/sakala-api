@@ -11,17 +11,18 @@ use App\Enums\AbuseReportFormError;
 use App\Enums\AbuseReportSource;
 use App\Enums\AbuseReportStatus;
 use App\Enums\TurnstileOutcome;
+use App\Jobs\Abuse\SendAbuseReportAcknowledgement;
 use App\Models\AbuseReport;
-use App\Notifications\Abuse\AbuseReportReceivedNotification;
 use App\Services\Abuse\AbuseReportJournal;
 use App\Services\Abuse\AbuseReportRules;
 use App\Services\Abuse\ReportedProjectFinder;
 use App\Services\Abuse\TurnstileVerifier;
 use App\Support\Abuse\AbuseReference;
 use Carbon\CarbonInterface;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Throwable;
 
@@ -40,6 +41,18 @@ final class SubmitPublicAbuseReportAction
     ) {}
 
     public function handle(PublicAbuseReportData $data): PublicAbuseReportResultData
+    {
+        try {
+            return $this->submit($data);
+        } catch (QueryException $exception) {
+            // Its message has the values of the query, so only the code is logged.
+            Log::error('An abuse report could not be stored.', ['sqlstate' => $exception->getCode()]);
+
+            return PublicAbuseReportResultData::refused(AbuseReportFormError::Unavailable);
+        }
+    }
+
+    private function submit(PublicAbuseReportData $data): PublicAbuseReportResultData
     {
         $submissionKey = hash('sha256', $data->turnstileToken);
         $kept = $this->keptWith($submissionKey);
@@ -118,7 +131,7 @@ final class SubmitPublicAbuseReportAction
             RateLimiter::attempt(
                 $key,
                 AbuseReportRules::ACKNOWLEDGEMENTS_PER_DAY,
-                static fn () => Notification::route('mail', $email)->notify(new AbuseReportReceivedNotification($report->reference, $report->category)),
+                static fn () => SendAbuseReportAcknowledgement::dispatch($email, $report->reference, $report->category),
                 CarbonInterface::HOURS_PER_DAY * CarbonInterface::MINUTES_PER_HOUR * CarbonInterface::SECONDS_PER_MINUTE,
             );
         } catch (Throwable $exception) {
