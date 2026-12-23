@@ -148,6 +148,9 @@ Console lalu ganti kata sandimu." Token asli tidak pernah ikut.
   `membership_ended`. Pencabutan akses staf ke ruang peserta tidak mengunci
   workspace ruang itu, jadi token yang dibuat tepat bersamaan bisa tertinggal;
   token itu tetap ditolak saat autentikasi karena keanggotaan dibaca ulang.
+- Selama workspace mewajibkan verifikasi dua langkah dan pemilik token belum
+  memakainya, token ditolak tetapi tidak dicabut
+  ([Wajib di tim](#wajib-di-tim)).
 - Menghapus workspace menghapus tokennya lewat foreign key.
 - Ganti kata sandi, reset kata sandi, mematikan verifikasi dua langkah (alasan
   `two_factor_disabled`), reset oleh admin (`two_factor_reset`), dan hapus akun mencabut semua token
@@ -462,13 +465,14 @@ Selama menunggu, session hanya berisi ID akun, cara masuknya, batas waktu, dan s
 `GET /api/v1/auth/two-factor`:
 
 ```json
-{ "data": { "available": true, "required": false, "enabled": true, "confirmed_at": "2026-12-23T03:00:00+00:00", "recovery_codes_generated_at": "2026-12-23T03:00:00+00:00", "recovery_codes_remaining": 10 } }
+{ "data": { "available": true, "required": false, "required_by": [], "enabled": true, "confirmed_at": "2026-12-23T03:00:00+00:00", "recovery_codes_generated_at": "2026-12-23T03:00:00+00:00", "recovery_codes_remaining": 10 } }
 ```
 
 | Field | Tipe | Arti |
 | --- | --- | --- |
 | `available` | boolean | Apakah instalasi ini membuka pendaftaran (`SAKALA_TWO_FACTOR_ENABLED`). |
-| `required` | boolean | Apakah akun ini wajib memakainya: akun admin selama `available` `true`. Lihat [Wajib untuk admin](#wajib-untuk-admin). |
+| `required` | boolean | Apakah akun ini wajib memakainya, jadi tidak bisa mematikannya. Selalu `false` saat `available` `false`. |
+| `required_by` | array | Alasannya, kosong bila `required` `false`: `admin_role` ([Wajib untuk admin](#wajib-untuk-admin)) dan `team_owner` ([Wajib di tim](#wajib-di-tim)). |
 | `enabled` | boolean | Apakah akun ini memakai verifikasi dua langkah. Bisa `true` saat `available` `false`. |
 | `confirmed_at` | string atau `null` | Sejak kapan (ISO 8601). `null` bila tidak aktif, juga saat secret masih menunggu kode pertama. |
 | `recovery_codes_generated_at` | string atau `null` | Kapan set kode cadangan yang berlaku dibuat. |
@@ -497,7 +501,7 @@ Ketiga response itu membawa `Cache-Control: no-store`. Kode boleh diketik dengan
 | `TWO_FACTOR_NOT_ENABLED` | `409` | Mematikan atau membuat ulang kode cadangan saat tidak aktif. |
 | `REAUTHENTICATION_REQUIRED` | `403` | Butuh konfirmasi baru, dengan `methods` dan `providers`. |
 | `TWO_FACTOR_REQUIRED_FOR_ADMIN` | `403` | Route admin dibuka akun admin yang belum mendaftar. |
-| `TWO_FACTOR_DISABLE_REFUSED` | `409` | Mematikan saat akun ini wajib memakainya. |
+| `TWO_FACTOR_DISABLE_REFUSED` | `409` | Mematikan saat akun ini wajib memakainya. Membawa `required_by` dan `workspaces` (`id`, `name`, `slug` tim miliknya yang mewajibkan). |
 | `TWO_FACTOR_SELF_RESET` | `409` | Admin mereset akunnya sendiri. |
 | `TWO_FACTOR_RESET_TARGET_IS_ADMIN` | `409` | Admin mereset akun admin lain yang perannya belum dicabut. |
 
@@ -569,7 +573,7 @@ Pemilik akun selalu diberi tahu lewat notifikasi in-app kategori `account_securi
 - Admin tidak wajib apa pun, dan reset admin tetap berjalan, karena akun yang sudah mendaftar tetap bisa kehilangan perangkatnya. Admin tanpa verifikasi dua langkah mengonfirmasi reset itu dengan kata sandinya; hanya bagi admin `auth/confirm` terbuka saat flag mati (membuat ulang kode dan mematikan lalu menjawab `409 TWO_FACTOR_NOT_ENABLED`, bukan `404`).
 - Akun yang sudah mendaftar tetap diminta kode, dan tetap bisa menjawabnya. Mematikan flag tidak diam-diam melemahkan akun itu dan tidak menguncinya. Akun itu masih bisa membuat ulang kode cadangan dan mematikannya sendiri (`EnsureTwoFactorManageable`), tetapi setelah itu tidak bisa mendaftar lagi sampai flag menyala.
 
-Kewajiban per tim belum ada.
+- Kewajiban tim tetap tersimpan tetapi tidak ditegakkan: semua anggota masuk seperti biasa, `you_comply` selalu `true`, dan owner bisa mematikan verifikasi dua langkahnya. `requires_two_factor` tetap menunjukkan setelannya. Owner bisa melepas kewajiban, tetapi tidak bisa menyalakannya. **Begitu flag menyala lagi, kewajiban yang tersimpan langsung berlaku, tanpa pemberitahuan baru.**
 
 #### Wajib untuk admin
 
@@ -585,7 +589,55 @@ Semua route `auth/*`, termasuk mendaftar, `auth/confirm`, ganti kata sandi, dan 
 
 Admin tidak bisa mematikannya sendiri. Untuk pindah aplikasi autentikator, pakai fitur transfer di aplikasi lama. Kalau tidak bisa, ikuti [reset untuk admin](#reset-oleh-admin).
 
+Kewajiban ini terpisah dari kewajiban tim: `TwoFactorPolicy::requiredByAdminRole()` hanya melihat peran admin.
+
 Mengangkat akun yang belum mendaftar menjadi admin tetap boleh. Perannya baru berguna setelah ia mendaftar.
+
+#### Wajib di tim
+
+Owner bisa mewajibkan verifikasi dua langkah untuk semua anggota timnya: `PATCH app/workspaces/{workspace}` dengan `require_two_factor`. Berlaku saat itu juga, tanpa masa tenggang, dan hanya untuk tim itu: workspace pribadi dan tim lain anggota yang sama tidak berubah.
+
+Anggota yang belum mendaftar tetap anggota dengan peran yang sama, tetapi semua isi workspace menjawab `403`:
+
+```json
+{ "message": "Tim Kopi mewajibkan verifikasi dua langkah. Aktifkan dulu di pengaturan akun, lalu coba lagi.", "code": "WORKSPACE_TWO_FACTOR_REQUIRED", "workspace_id": "019a...", "workspace_name": "Tim Kopi" }
+```
+
+Begitu pendaftarannya selesai, workspace terbuka lagi di session yang sama. Begitu langkah keduanya hilang, karena dimatikan sendiri atau direset admin, workspace tertutup pada request berikutnya. Orang yang bukan anggota tetap mendapat `403` generik tanpa kode ini.
+
+**Menyalakan dan mematikan.** Hanya owner, hanya di tim. Workspace pribadi menjawab `409 WORKSPACE_IS_PERSONAL` dan ruang peserta kelas `403`.
+
+| Kode | Status | Arti |
+| --- | --- | --- |
+| `TWO_FACTOR_NEEDED_TO_REQUIRE` | `422` | Owner yang menyalakannya belum memakai verifikasi dua langkah sendiri. |
+| `TWO_FACTOR_UNAVAILABLE` | `409` | Menyalakan saat `SAKALA_TWO_FACTOR_ENABLED` mati, karena tidak ada anggota yang bisa mendaftar. |
+| `REAUTHENTICATION_REQUIRED` | `403` | Mematikan butuh [konfirmasi baru](#konfirmasi-baru) dari owner yang memakai verifikasi dua langkah. |
+
+**Aturan tiap bagian:**
+
+| Bagian | Aturan untuk anggota yang belum mendaftar | Alasan |
+| --- | --- | --- |
+| Daftar dan detail workspace | Terbuka, dengan `requires_two_factor` dan `you_comply` `false`. Isinya nama, peran, profil batas, region, serta jumlah proyek dan deployment aktif. | Cukup untuk mengerti dan memutuskan mendaftar atau keluar. |
+| Keluar dari tim, menghapus akun, mencabut token | Terbuka | Hanya melepas akses. |
+| Daftar semua proyek | Proyek tim itu tidak ikut. Dengan `workspace_id` tim itu: `403`. | Workspace lain tetap bisa dipakai. |
+| Channel `deployment.{id}` | Berlangganan ditolak `403`. Langganan yang sudah terbuka baru berakhir saat koneksinya tersambung ulang, sama seperti [anggota yang dikeluarkan](API_CONVENTIONS.md#workspace). | Server realtime hanya memeriksa saat berlangganan. |
+| Notifikasi dan email tentang proyek | Tetap dikirim menurut peran dan preferensinya | Orang yang bertanggung jawab harus tetap tahu aplikasinya mati. Isinya nama proyek dan ringkasan, tidak pernah log atau nilai rahasia, dan tautannya menjawab `403`. |
+| Undangan | Boleh diterima, sebagai owner sekalipun. Tim baru terbuka setelah mendaftar; detail undangan memberi tahu lewat `workspace.requires_two_factor`. Mengundang perlu owner yang sudah mendaftar; undangan yang sudah terkirim tetap berlaku. | Bergabung tidak membuka apa pun. |
+| Kelas yang di-host tim | Pengajar dan mentor kehilangan kelas dan semua ruang pesertanya | Akses mereka ke ruang peserta berasal dari tim host. |
+| Ruang peserta | Peserta tidak pernah diminta, juga kalau ia sekaligus staf kelas itu | Peserta bukan anggota tim host. |
+| Admin Sakala | Admin yang belum mendaftar adalah anggota biasa di sini, karena hak adminnya juga belum ada. Admin yang sudah mendaftar tetap punya semua haknya. | Lihat [Wajib untuk admin](#wajib-untuk-admin). |
+| Token API untuk workspace itu | Ditolak `401 TOKEN_INVALID` selama pemiliknya belum mendaftar, lalu token yang sama jalan lagi. Diperiksa di setiap request, tidak dicabut. Membuat dan membuat ulang dijawab `403 WORKSPACE_TWO_FACTOR_REQUIRED`. | Token adalah jalan masuk pemiliknya. Daftar token menandainya dengan `awaiting_two_factor`. |
+| Ekspor data akun | Tanpa `workspace_usage_days` tim itu | Pemakaian tim adalah data tim. |
+
+**Pekerjaan yang sudah diminta tetap jalan.** Aplikasi yang berjalan, build dan perintah yang sudah antre, jadwal, dan worker tidak membaca siapa yang memintanya. Deployment yang ditunda, yaitu setelah password database atau key bucket diganti dan setelah database baru siap, tetap dijalankan atas nama yang meminta (`ProjectPolicy::continueDeploy`): melewatkannya akan meninggalkan aplikasi dengan password yang sudah tidak berlaku. Auto-deploy dari GitHub juga tetap jalan atas nama pembuat proyek atau owner, karena yang push sudah dibuktikan oleh GitHub, dan akses repository tidak bergantung pada kewajiban ini. Yang menghentikannya tetap hal yang sama seperti sebelumnya: keluar dari tim, turun menjadi viewer, atau tokennya dicabut. Mematikan verifikasi dua langkah dan reset admin mencabut semua token, jadi pekerjaan tertunda yang diminta lewat token dilewati dengan alasan `requester_cannot_deploy`, yang tercatat dan diberitahukan.
+
+**Owner.** Owner tim yang mewajibkannya tidak bisa mematikan verifikasi dua langkahnya sendiri: `409 TWO_FACTOR_DISABLE_REFUSED` dengan `required_by` (`admin_role`, `team_owner`) dan `workspaces`, tim yang harus melepas kewajibannya dulu. Anggota biasa boleh mematikannya, lalu tim itu tertutup baginya.
+
+Reset admin terhadap owner tidak mengubah kewajiban tim. Owner itu, seperti anggota lain, masuk lagi dengan mendaftar ulang sendiri, dan pendaftaran selalu terbuka selama kewajiban ini ditegakkan, karena keduanya mengikuti flag yang sama. Jadi tim tidak pernah kehilangan owner yang bisa dipulihkan. Melepas kewajiban secara otomatis akan membuat reset, yang bisa didapat dengan membujuk support, menjadi jalan untuk melemahkan seluruh tim. Menolak reset akan mengunci owner yang benar-benar kehilangan perangkatnya. Sampai owner itu mendaftar, orang yang hanya tahu kata sandinya tidak bisa membuka tim atau mematikan kewajibannya, tetapi bisa mendaftarkan perangkatnya sendiri; karena itu langkah verifikasi di [Reset oleh admin](#reset-oleh-admin) juga berlaku di sini.
+
+**Pemberitahuan dan audit.** Saat dinyalakan, semua anggota lain mendapat notifikasi in-app kategori `workspace`, apa pun preferensinya. Yang belum mendaftar juga menerima email, paling banyak sekali per jam per tim. Audit mencatat `workspace.two_factor_requirement_enabled` dan `_disabled` dengan owner sebagai pelaku. Owner melihat `two_factor_enabled` setiap anggota di daftar anggota, juga sebelum mewajibkannya; anggota lain tidak.
+
+**Konkurensi.** Menyalakan mengunci akun owner, lalu workspace. Lock akun itu juga dipakai saat mematikan verifikasi dua langkah, reset, dan pembuatan token, dan pembuatan token memeriksa kewajiban setelah memegang lock workspace. `WorkspaceTwoFactorRequirementLockingTest` membuktikannya di PostgreSQL. Semua policy membaca peran lewat `Workspace::authorizedRoleOf()`; `WorkspaceRoleUsageTest` menahan pemakaian `roleOf()` yang baru, dan `WorkspaceTwoFactorRouteSweepTest` memanggil setiap route di bawah workspace.
 
 #### Reset oleh admin
 
@@ -621,7 +673,8 @@ Yang dibutuhkan: Console yang mengenal `202` saat login dan `TWO_FACTOR_REQUIRED
 3. Setiap admin langsung mendaftar di pengaturan akun. Konfirmasinya kata sandi, atau masuk ulang untuk akun GitHub/Google. Simpan sepuluh kode cadangan di password manager, terpisah dari ponsel yang memuat autentikatornya.
 4. Buka halaman admin di session itu, lalu coba masuk dari browser lain dengan kode autentikator, sebelum menutup session yang pertama.
 5. Lihat `two_factor_enabled` semua admin di halaman pengguna. Admin yang belum mendaftar tetap bisa didaftarkan oleh siapa pun yang tahu kata sandinya, jadi jangan biarkan berhari-hari: cabut peran admin yang tidak aktif.
-6. Kalau adminnya baru satu, angkat admin kedua yang juga sudah mendaftar.
+6. Kalau flag ini pernah menyala lalu dimatikan, tim yang mewajibkannya saat itu langsung tertutup lagi bagi anggota yang belum mendaftar ([Wajib di tim](#wajib-di-tim)). Aplikasinya tetap jalan.
+7. Kalau adminnya baru satu, angkat admin kedua yang juga sudah mendaftar.
 
 Membatalkan: set flag ke `false`. Halaman admin terbuka lagi tanpa syarat, dan akun yang sudah mendaftar tetap diminta kode. Jangan kembali ke rilis API sebelum fitur ini setelah ada yang mendaftar.
 

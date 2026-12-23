@@ -180,7 +180,7 @@ Yang perlu dilakukan klien per status:
 
 | Status | `code` | Arti | Yang dilakukan klien |
 | --- | --- | --- | --- |
-| `401` | `TOKEN_INVALID` | Token tidak dikirim, tidak dikenal, kedaluwarsa, dicabut, token lama tanpa workspace, atau pemiliknya sudah keluar dari workspace token. Sengaja tidak dibedakan. | Hentikan, minta pengguna membuat token baru di Console. Jangan diulang. |
+| `401` | `TOKEN_INVALID` | Token tidak dikirim, tidak dikenal, kedaluwarsa, dicabut, token lama tanpa workspace, pemiliknya sudah keluar dari workspace token, atau workspace itu mewajibkan verifikasi dua langkah dan pemiliknya belum mengaktifkannya (token yang sama jalan lagi sesudahnya). Sengaja tidak dibedakan. | Hentikan, minta pengguna memeriksa token itu di Console atau membuat yang baru. Jangan diulang. |
 | `403` | `TOKEN_SCOPE_MISSING` | Token tidak punya scope route itu. `required_scopes` berisi scope yang kurang. | Sebutkan scope yang kurang. Jangan diulang. |
 | `403` | `LEGAL_ACCEPTANCE_REQUIRED` | Pemilik token belum menyetujui Syarat Layanan versi terbaru. Hanya deploy dan rollback. | Minta pengguna membuka Console dan menyetujuinya. |
 | `403` | tidak ada | Peran pemilik tidak mengizinkan, atau project di luar workspace token. | Tampilkan `message`. Jangan diulang. |
