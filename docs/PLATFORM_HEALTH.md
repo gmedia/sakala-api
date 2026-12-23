@@ -1,6 +1,6 @@
 # Kesehatan Platform
 
-`php artisan platform:health` memeriksa bagian platform yang hanya diketahui API: node runtime, Sakala Edge, queue, dan scheduler. Perintah ini tidak mengubah state platform dan tidak mengirim notifikasi. Script timer di host (`platform-alerts.sh` di `sakala-deployment`) yang menjalankannya lalu memutuskan kapan mengirim alert; unit systemd, backup, disk, dan sertifikat diperiksa script itu sendiri.
+`php artisan platform:health` memeriksa bagian platform yang hanya diketahui API: node runtime, Sakala Edge, queue, scheduler, dan metering pemakaian. Perintah ini tidak mengubah state platform dan tidak mengirim notifikasi. Script timer di host (`platform-alerts.sh` di `sakala-deployment`) yang menjalankannya lalu memutuskan kapan mengirim alert; unit systemd, backup, disk, dan sertifikat diperiksa script itu sendiri.
 
 ```bash
 docker compose exec -T api timeout 30 php artisan platform:health --json
@@ -52,7 +52,8 @@ Dengan `--json`, stdout berisi tepat satu baris JSON. Ini kontrak stabil, dikunc
     },
     "queue": { "status": "ok", "oldest_waiting_seconds": 2, "max_waiting_seconds": 600, "failed_last_hour": 0 },
     "scheduler": { "status": "ok", "last_heartbeat_at": "2026-12-22T09:59:30Z", "age_seconds": 30, "stale_after_seconds": 300 },
-    "custom_domains": { "status": "ok", "hostnames": ["www.contoh.ac.id"] }
+    "custom_domains": { "status": "ok", "hostnames": ["www.contoh.ac.id"] },
+    "usage_metering": { "status": "ok", "usage_last_metered_day": "2026-12-21", "expected_day": "2026-12-21" }
   }
 }
 ```
@@ -114,6 +115,15 @@ Instance Edge yang tokennya tidak dicabut dan pernah terlihat, dinilai dengan at
 ### `custom_domains`
 
 Informasi untuk pemeriksaan sertifikat di host, tidak pernah `problem`. `hostnames` adalah custom domain terverifikasi yang harus dilayani Edge, sama dengan `custom_routes` di [tabel route Edge](EDGE_API.md); kosong dan `skipped` selama `SAKALA_CUSTOM_DOMAINS_ENABLED` mati. Sertifikatnya belum tentu ada: domain bisa baru diverifikasi, atau DNS-nya sedang rusak di sisi pemiliknya ([Custom Domains](CUSTOM_DOMAINS.md)). Jadi sertifikat yang tidak ada bukan bukti Edge bermasalah.
+
+### `usage_metering`
+
+Apakah [metering pemakaian](USAGE_METERING.md) mengikuti hari. `skipped` selama `SAKALA_USAGE_METERING_ENABLED` mati. `problem` bila `expected_day` belum dihitung padahal pengumpulan data sudah berjalan saat itu. Baris metrik per jam hanya disimpan 30 hari, jadi metering yang berhenti lebih lama dari itu kehilangan data untuk selamanya. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`: pembaca yang tidak mengenalnya mengabaikannya.
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `usage_last_metered_day` | string \| `null` | Hari WIB terakhir (`YYYY-MM-DD`) yang dihitung setelah harinya selesai; `null` bila belum ada. |
+| `expected_day` | string \| `null` | Hari yang seharusnya sudah dihitung sekarang: kemarin, atau sebelum jam 03.00 WIB dua hari lalu. `null` bila metering mati. |
 
 ## Yang tidak ada di output
 

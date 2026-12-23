@@ -143,7 +143,9 @@ SELECT p.slug FROM projects p JOIN deployments d ON d.id = p.active_deployment_i
 - `SAKALA_USAGE_SIGNALS_RETENTION_DAYS`: umur sinyal penggunaan (usage signals) dalam hari sebelum dihapus (default `30`).
 - `SAKALA_USAGE_SIGNALS_REPEAT_FAILURE_THRESHOLD`: jumlah kegagalan build runtime (`runtime_build_failed`) untuk project yang sama dalam satu jendela pengumpulan sebelum sinyal kegagalan berulang dicatat (default `3`).
 - `SAKALA_METRICS_MINUTE_RETENTION_HOURS`: berapa jam baris metrik project per menit disimpan sebelum `projects:roll-up-metrics` menghapusnya (default `24`, paling kecil `2` karena rollup butuh jam sebelumnya). Range `1h`, `6h`, dan `24h` dibaca dari baris ini, jadi nilai di bawah 24 membuat awal range `24h` kosong. Lihat [Metrik](API_CONVENTIONS.md#metrik).
-- `SAKALA_METRICS_HOURLY_RETENTION_DAYS`: berapa hari rollup metrik per jam disimpan (default `30`, paling kecil `1`). Range `7d` dan `30d` dibaca dari baris ini.
+- `SAKALA_METRICS_HOURLY_RETENTION_DAYS`: berapa hari rollup metrik per jam disimpan (default `30`, paling kecil `1`). Range `7d` dan `30d` dibaca dari baris ini. Metering menghitung ulang sebuah hari sampai tiga hari kemudian dan butuh baris ini, jadi jangan di bawah `5` selama metering menyala.
+- `SAKALA_USAGE_METERING_ENABLED`: menyalakan pencatatan pemakaian harian per project dan workspace (default `false`). Selama mati, heartbeat, `usage:snapshot-storage`, dan `usage:meter` tidak mencatat apa pun, dan hari yang lewat tidak dihitung belakangan. Production tetap mati sampai pemberitahuan privasi yang memuatnya (`privasi-v6`) berlaku. Setel `SAKALA_METRICS_INTERVAL_SECONDS=30` di agent sebelum menyalakannya. Lihat [Metering Pemakaian](USAGE_METERING.md).
+- `SAKALA_USAGE_RETENTION_MONTHS`: berapa bulan pemakaian harian dan sampel di baliknya disimpan sebelum `usage:prune` (harian, juga saat metering mati) menghapusnya (default `13`, paling kecil `1`).
 
 ## Database dan Infrastruktur
 

@@ -62,6 +62,14 @@ Tabel append-only berukuran besar seperti `deployment_events`, `deployment_logs`
 | `legal_change_announcements` | Email pengumuman versi dokumen yang sudah diantrekan untuk tiap user (`document`, `version`, `queued_at`), ditulis `legal:announce-change` di transaction yang sama dengan antreannya. Unik per user, dokumen, dan versi, sehingga tidak ada yang menerima dua kali; index itu juga melayani pencarian akun yang belum menerimanya. Ikut terhapus bersama user. |
 | `project_metric_minutes` | Pemakaian CPU, memory, dan restart satu replika satu proses satu deployment selama satu menit, dari heartbeat. Disimpan `SAKALA_METRICS_MINUTE_RETENTION_HOURS`. Lihat [Metrik Project](#metrik-project). |
 | `project_metric_hours` | Rollup per jam dari `project_metric_minutes`, ditambah `restarts` dan `active_minutes` per jam. Disimpan `SAKALA_METRICS_HOURLY_RETENTION_DAYS`. |
+| `project_usage_days` | Pemakaian satu project selama satu hari WIB: menit container web dan worker, detik job dan build, memory, CPU, dan cakupan. `project_id` tanpa foreign key, jadi hari itu tetap ada setelah project di-purge; `workspace_id` pemilik di akhir hari, cascade. Lihat [Metering Pemakaian](USAGE_METERING.md). |
+| `workspace_usage_days` | Jumlah `project_usage_days` per workspace dan hari, ditambah ukuran database, bucket, dan Valkey. Cascade dari workspace. |
+| `workspace_storage_samples` | Ukuran database, bucket, dan Valkey per workspace per jam; `bytes` `null` berarti tidak diketahui. Cascade dari workspace. |
+| `usage_days` | Jurnal metering: satu baris per hari WIB (`metered`, `closed`, `missed`). Baris ini dikunci selama harinya ditulis. |
+| `usage_storage_snapshots` | Jam yang sampel storage-nya sudah diambil. |
+| `agent_node_capacity_hours` | Kontak, jumlah container, dan menit sampel satu node per jam, dari heartbeat. |
+| `agent_node_storage_samples` | Total ukuran database dan bucket per node per jam: yang dikenal API dan yang dilaporkan node. |
+| `usage_reconciliations` | Perbandingan hasil metering dengan data node per hari, node, dan metrik. Tanpa project atau workspace. |
 | `usage_signal_records` | Sinyal agregat penggunaan dan abuse (deployment attempts, agent failures, rejected limits, dll.) untuk observabilitas pilot. Append-only, diproses secara berkala oleh scheduler. |
 
 Project dimiliki workspace (`projects.workspace_id`), dan `projects.user_id` adalah pembuatnya. Keduanya nullable hanya untuk project yang sudah dihapus dan menunggu purge setelah akun atau timnya hilang; foreign key keduanya `RESTRICT`, jadi project hidup menahan penghapusan workspace dan user. Migrasi `move_projects_into_workspaces` membuat workspace pribadi untuk setiap user yang sudah ada (slug sama dengan username) dalam batch per 500 user, lalu memindahkan project dengan satu `UPDATE`; rollback ditolak setelah ada tim. Project dari GitHub App menyimpan installation UUID dan repository ID; project URL publik tidak memerlukan installation. Lihat [Workspace](API_CONVENTIONS.md#workspace).
@@ -285,6 +293,10 @@ Perkiraan volume untuk 100 container (replika) yang berjalan terus:
 Satu replika worker menambah sebanyak satu replika web: 1.440 baris menit dan 24 baris jam per hari. Dengan retensi yang sama jumlahnya berhenti di 1.440 baris menit dan 720 baris jam, sekitar 0,7 MB per replika worker, jadi retensi tidak perlu diubah.
 
 Ukuran dihitung sekitar 130 byte per baris di heap ditambah sekitar 130 byte untuk empat index (primary key dan tiga index di atas). Dengan heartbeat 10 detik, setiap baris menit ditulis sekali lalu diperbarui sekitar lima kali, jadi 100 container menghasilkan sekitar 10 penulisan baris per detik, ditambah prune sekitar 500 baris menit setiap 5 menit. Kolom yang diperbarui tidak masuk index mana pun, jadi PostgreSQL bisa memakai HOT update bila halaman masih punya ruang. Satu `GET` metrik membaca paling banyak 1.450 baris per replika (24 jam ditambah 10 menit pembanding) atau 720 baris jam per replika.
+
+## Metering Pemakaian
+
+Tabel, aturan hari, cakupan, dan rekonsiliasinya ada di [Metering Pemakaian](USAGE_METERING.md). Migrasi `2026_12_23_000001` hanya membuat tabel baru. `2026_12_23_000002` menambah `deployments.build_started_at` dan `build_finished_at` (nullable, tanpa default, `lock_timeout` 5 detik) dan index parsial `agent_commands_run_job_claimed_at_index` (`claimed_at` untuk `type = 'RunJob'`, dibangun `CONCURRENTLY`), yang dibaca metering untuk waktu job satu hari. Container rilis sebelumnya tetap jalan di skema ini; build yang ditanganinya tidak punya waktu build. Jalankan migrasi sebelum container rilis baru menerima laporan agent, karena perubahan status deployment menulis kedua kolom itu.
 
 ## Admin Console
 

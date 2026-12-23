@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Project;
 
 use App\Actions\Agent\RecordWorkloadMetricsAction;
+use App\Models\AgentNodeCapacityHour;
 use App\Models\ProjectMetricHour;
 use App\Models\ProjectMetricMinute;
 use App\Support\Metrics\RestartCounter;
@@ -39,6 +40,7 @@ final class RollUpProjectMetricsAction
         // the only sign that older hours need a recount.
         $this->recountActiveMinutes($oldestWhole, $start);
         $hours = $this->rollUp($start, $now->startOfHour()->addHour());
+        $this->markRolledUp($start, $now);
 
         return [
             'hours' => $hours,
@@ -154,6 +156,20 @@ final class RollUpProjectMetricsAction
         }
 
         return $written + $this->flush($hours);
+    }
+
+    /**
+     * Tell usage metering which finished hours are in the hourly rows. Hours
+     * lost while the scheduler was down longer than minute rows are kept stay
+     * unmarked, and count as not seen instead of as zero use.
+     */
+    private function markRolledUp(CarbonImmutable $start, CarbonImmutable $now): void
+    {
+        AgentNodeCapacityHour::query()
+            ->whereNull('metrics_rolled_up_at')
+            ->where('hour', '>=', $start)
+            ->where('hour', '<', $now->startOfHour())
+            ->update(['metrics_rolled_up_at' => $now]);
     }
 
     /**

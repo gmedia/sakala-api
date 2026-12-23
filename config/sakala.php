@@ -10,6 +10,7 @@ use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Schedule\SchedulePolicy;
 use App\Services\Uptime\UptimePolicy;
+use App\Services\Usage\UsagePolicy;
 use App\Support\Domains\ProjectDomainGenerator;
 
 $emailDeliveryOverride = env('SAKALA_EMAIL_DELIVERY_ENABLED');
@@ -227,6 +228,17 @@ return [
         'minute_retention_hours' => max(2, (int) env('SAKALA_METRICS_MINUTE_RETENTION_HOURS', 24)),
         // Hourly rows serve the 7d and 30d ranges.
         'hourly_retention_days' => max(1, (int) env('SAKALA_METRICS_HOURLY_RETENTION_DAYS', 30)),
+    ],
+
+    // Usage metering (docs/USAGE_METERING.md): what each project and workspace
+    // used per WIB day. Off by default, so an installation collects nothing
+    // new until an operator turns it on. Production stays off until the
+    // privacy notice that covers it (privasi-v6) is in force.
+    'usage_metering' => [
+        'enabled' => (bool) env('SAKALA_USAGE_METERING_ENABLED', false),
+        // Months the daily usage and the samples behind it are kept
+        // (usage:prune, which runs whether or not metering is on).
+        'retention_months' => env('SAKALA_USAGE_RETENTION_MONTHS', UsagePolicy::DEFAULT_RETENTION_MONTHS),
     ],
 
     'databases' => [
