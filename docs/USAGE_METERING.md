@@ -1,6 +1,6 @@
 # Metering Pemakaian
 
-Metering mencatat berapa lama container, job, dan build setiap project berjalan, dan berapa besar database, bucket, dan Valkey setiap workspace, per hari WIB. Datanya dipakai untuk merencanakan kapasitas, memberi peringatan kuota, dan menyiapkan penagihan. Saat ini baru pengumpulan: belum ada endpoint, tampilan Console, atau email.
+Metering mencatat berapa lama container, job, dan build setiap project berjalan, dan berapa besar database, bucket, dan Valkey setiap workspace, per hari WIB. Datanya dipakai untuk merencanakan kapasitas, memberi peringatan kuota, dan menyiapkan penagihan. Anggota workspace membacanya lewat [endpoint pemakaian](#membaca-pemakaian); tampilan di Console menyusul.
 
 Fitur ini mati secara default (`SAKALA_USAGE_METERING_ENABLED`). Di production ia baru boleh menyala setelah pemberitahuan privasi yang memuatnya (`privasi-v6`) berlaku; lihat [Privasi](#privasi).
 
@@ -102,13 +102,107 @@ Hari dengan cakupan di bawah 0,95 dianggap tidak lengkap dan tidak boleh ditagih
 
 `platform:health` melaporkan hari terakhir yang dihitung; lihat [`usage_metering`](PLATFORM_HEALTH.md#usage_metering).
 
+## Membaca pemakaian
+
+| Endpoint | Isi | Yang boleh |
+| --- | --- | --- |
+| `GET /api/v1/app/workspaces/{workspace}/usage` | Pemakaian workspace per hari, totalnya, dan per project | Semua anggota workspace, termasuk viewer, seperti halaman batas. Di ruang peserta kelas: pesertanya dan staf kelas itu |
+| `GET /api/v1/app/projects/{project}/usage` | Pemakaian satu project per hari | Siapa pun yang boleh melihat project itu, dan admin |
+| `GET /api/v1/admin/workspaces/{workspace}/usage` | Sama dengan yang pertama | Admin, untuk workspace mana pun |
+
+Ketiganya `404` selama `SAKALA_USAGE_METERING_ENABLED` mati. Console membacanya dari `usage_metering` di `GET app/pilot-limits`: `enabled` (boolean), `retention_months` (integer), dan `max_period_days` (integer, 92). Bukan anggota dijawab `403`, tanpa session `401`, workspace atau project yang tidak ada `404`.
+
+Pemakaian saat ini terhadap batas ada di endpoint lain, [`GET .../quotas`](API_CONVENTIONS.md#pemakaian-terhadap-batas), yang tidak bergantung pada metering.
+
+### Rentang
+
+Query `from` dan `to`, keduanya opsional, `YYYY-MM-DD`, hari WIB, dan keduanya ikut dihitung. Tanpa `to`: hari ini. Tanpa `from`: 30 hari yang berakhir di `to`. Dijawab `422` dengan error di field-nya bila bukan tanggal, `from` setelah `to`, `to` setelah hari ini, lebih dari 92 hari, atau `from` lebih tua dari masa simpan.
+
+### Status hari
+
+`days` selalu berisi setiap hari dalam rentang, terlama dulu. `state` harus dibaca sebelum angkanya:
+
+| `state` | Arti | `compute`, `storage`, `computed_at` |
+| --- | --- | --- |
+| `closed` | Sudah dihitung dan final | Terisi |
+| `metered` | Sudah dihitung, masih bisa berubah sampai ditutup | Terisi |
+| `pending` | Belum dihitung: hari ini, atau malam yang terlewat | `null` |
+| `missed` | Tidak bisa dihitung lagi | `null` |
+| `unavailable` | Sebelum metering mulai di instalasi ini | `null` |
+| `moved` | Hanya di endpoint project: hari itu dihitung untuk workspace asal project ini | `null` |
+
+`null` tidak pernah berarti nol. Hari yang dihitung selalu punya angka, dan `0` di sana benar-benar nol sejauh `coverage_ratio`-nya mengizinkan. Hari yang masih berjalan tetapi sudah dihitung lewat `usage:meter --day` tetap `pending`, karena angkanya baru sebagian.
+
+### Bentuk
+
+```json
+{
+  "data": {
+    "workspace_id": "019b4a10-0000-7000-8000-000000000001",
+    "period": {
+      "from": "2026-12-21", "to": "2026-12-22", "timezone": "Asia/Jakarta", "is_final": false,
+      "closed_days": 0, "metered_days": 1, "pending_days": 1, "missed_days": 0, "unavailable_days": 0
+    },
+    "totals": {
+      "compute": {
+        "web_container_minutes": 1440, "worker_container_minutes": 0, "job_seconds": 90, "build_seconds": 61,
+        "memory_mb_minutes": 368640, "cpu_core_minutes": 21.6, "coverage_ratio": 1, "is_complete": true, "incomplete_days": 0
+      },
+      "storage": {
+        "database": { "bytes_max": 9437184, "byte_hours": 226492416 }, "bucket": null, "valkey": null,
+        "coverage_ratio": 1, "is_complete": true, "incomplete_days": 0
+      }
+    },
+    "days": [
+      {
+        "day": "2026-12-21", "state": "metered", "computed_at": "2026-12-21T17:30:00+00:00",
+        "compute": {
+          "web_container_minutes": 1440, "worker_container_minutes": 0, "job_seconds": 90, "build_seconds": 61,
+          "memory_mb_minutes": 368640, "cpu_core_minutes": 21.6, "coverage_ratio": 1, "is_complete": true
+        },
+        "storage": {
+          "database": { "bytes_max": 9437184, "byte_hours": 226492416 }, "bucket": null, "valkey": null,
+          "coverage_ratio": 1, "is_complete": true
+        }
+      },
+      { "day": "2026-12-22", "state": "pending", "computed_at": null, "compute": null, "storage": null }
+    ],
+    "projects": [
+      {
+        "project_id": "019b4a10-0000-7000-8000-000000000002", "state": "present", "name": "Toko Kue", "slug": "toko-kue",
+        "web_container_minutes": 1440, "worker_container_minutes": 0, "job_seconds": 90, "build_seconds": 61,
+        "memory_mb_minutes": 368640, "cpu_core_minutes": 21.6, "coverage_ratio": 1, "is_complete": true, "incomplete_days": 0
+      }
+    ],
+    "projects_count": 1
+  }
+}
+```
+
+Semua field selalu ada. Angka adalah integer, kecuali `cpu_core_minutes` dan `coverage_ratio`.
+
+| Field | Boleh `null` | Isi |
+| --- | --- | --- |
+| `period.is_final` | tidak | `true` bila tidak ada hari `metered` atau `pending`, jadi jawabannya tidak akan berubah |
+| `totals.compute`, `totals.storage` | ya, bila belum ada hari yang dihitung | Jumlah semua hari `closed` dan `metered`. `coverage_ratio` adalah hari yang terendah, `incomplete_days` jumlah hari yang cakupannya di bawah 0,95 |
+| `compute.coverage_ratio`, `compute.is_complete` | ya, bila tidak ada container yang seharusnya berjalan | Lihat [Cakupan](#cakupan). `is_complete` `false` berarti di bawah 0,95: angkanya batas bawah, bukan pemakaian penuh |
+| `storage.database`, `storage.bucket`, `storage.valkey` | ya, bila workspace tidak punya jenis itu di hari itu | Angka di dalamnya `null` bila resource-nya ada tetapi ukurannya tidak pernah diketahui. `0` berarti ada dan kosong |
+| `storage.valkey.used_bytes_max`, `reserved_byte_hours` | ya | Memory terpakai terbesar, dan memory yang dipesan dikali jam |
+| `storage.coverage_ratio`, `storage.is_complete` | tidak | Bagian dari 24 sampel per jam yang ada dan lengkap. Bila rendah, jenis yang `null` pun belum tentu tidak ada |
+| `projects[].state` | tidak | `present` (masih di workspace), `deleted` (dihapus, menunggu purge), atau `gone` (sudah di-purge, atau pindah ke workspace lain) |
+| `projects[].name`, `slug` | ya, bila `gone` | Nama saat ini. Project yang pindah tidak dinamai, karena namanya sekarang milik workspace lain |
+
+`projects` berisi paling banyak 100 project dengan waktu container terbanyak; `projects_count` menyebut jumlah semuanya, dan `totals` selalu menghitung semuanya.
+
+Endpoint project berbentuk sama dengan bedanya: `project_id` sebagai ganti `workspace_id`, `totals` langsung berisi `compute` (atau `null`), hari tanpa `storage`, `period.moved_days` sebagai tambahan, dan tanpa `projects`. Storage tidak ada di sana karena database, bucket, dan Valkey milik workspace.
+
 ## Privasi
 
 Yang baru disimpan: pemakaian per project dan workspace per hari (waktu container, job, dan build, memory, CPU, storage) dan ukuran storage per workspace per jam, selama 13 bulan. Workspace pribadi milik satu orang, jadi pemakaiannya adalah data pribadi orang itu. Tidak ada nama, email, alamat IP, isi, atau jumlah pengunjung.
 
-Ekspor data akun belum memuat pemakaian ini. Tambahkan bersama endpoint pemakaian, sebelum flag dinyalakan di production.
+[Ekspor data akun](AUTHENTICATION.md#ekspor-data) memuatnya di `workspace_usage_days` (workspace pribadi, tim yang diikuti akun itu, dan ruang peserta kelas miliknya sendiri) dan `project_usage_days` (workspace pribadi dan ruang peserta miliknya sendiri). Pengajar tidak mendapat pemakaian ruang peserta di ekspornya, walaupun boleh melihatnya, karena itu data pesertanya. Sampel per jam tidak diekspor; jumlah dan nilai terbesarnya per hari sudah ada di baris harian. Ekspor tetap memuat yang tersimpan walaupun metering dimatikan.
 
-Pemberitahuan privasi harus menyebutkan data ini, masa simpannya, tujuannya, bahwa anggota workspace dan admin bisa melihatnya nanti, dan bahwa pemakaian project yang dihapus tetap disimpan sebagai ID tanpa nama selama workspace-nya masih ada.
+Pemberitahuan privasi harus menyebutkan data ini, masa simpannya, tujuannya, bahwa anggota workspace (di kelas: juga pengajar dan mentornya) dan admin bisa melihatnya, dan bahwa pemakaian project yang dihapus tetap disimpan sebagai ID tanpa nama selama workspace-nya masih ada.
 
 `deployments.build_started_at` dan `build_finished_at` dicatat untuk setiap deployment walaupun metering mati, seperti waktu mulai dan selesai deployment yang sudah ada.
 

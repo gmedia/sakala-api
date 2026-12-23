@@ -20,7 +20,9 @@ use App\Models\LegalAcceptance;
 use App\Models\OAuthAccount;
 use App\Models\PersonalAccessToken;
 use App\Models\Project;
+use App\Models\ProjectUsageDay;
 use App\Models\Workspace;
+use App\Models\WorkspaceUsageDay;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Notifications\DatabaseNotification;
@@ -221,6 +223,52 @@ final class AccountExportResource extends JsonResource
                 'last_used_at' => $token->last_used_at?->toAtomString(),
                 'last_used_ip' => $token->last_used_ip,
                 'last_used_user_agent' => $token->last_used_user_agent,
+            ])->values()->all(),
+            /**
+             * Metered usage per WIB day (`day`), newest first: of the personal workspace, of every team the account is
+             * in, and of its own class seats, never of a seat it only teaches. Bytes are totals of 24 hourly samples
+             * (`*_byte_hours`) or the largest one. A ratio is the share of the day that was seen; below 0.95 the
+             * figures are a lower bound, and a null one means that no container ran or should have run.
+             *
+             * @var list<array{workspace_id: string, day: string, web_container_minutes: int, worker_container_minutes: int, job_seconds: int, build_seconds: int, memory_mb_minutes: int, cpu_core_minutes: float, coverage_ratio: float|null, database_bytes_max: int, database_byte_hours: int, bucket_bytes_max: int, bucket_byte_hours: int, valkey_used_bytes_max: int, valkey_reserved_byte_hours: int, storage_coverage_ratio: float, computed_at: string}>
+             */
+            'workspace_usage_days' => $data->workspaceUsageDays->map(static fn (WorkspaceUsageDay $day): array => [
+                'workspace_id' => $day->workspace_id,
+                'day' => $day->day,
+                'web_container_minutes' => $day->web_container_minutes,
+                'worker_container_minutes' => $day->worker_container_minutes,
+                'job_seconds' => $day->job_seconds,
+                'build_seconds' => $day->build_seconds,
+                'memory_mb_minutes' => $day->memory_mb_minutes,
+                'cpu_core_minutes' => $day->cpu_core_minutes,
+                'coverage_ratio' => $day->coverage_ratio,
+                'database_bytes_max' => $day->database_bytes_max,
+                'database_byte_hours' => $day->database_byte_hours,
+                'bucket_bytes_max' => $day->bucket_bytes_max,
+                'bucket_byte_hours' => $day->bucket_byte_hours,
+                'valkey_used_bytes_max' => $day->valkey_used_bytes_max,
+                'valkey_reserved_byte_hours' => $day->valkey_reserved_byte_hours,
+                'storage_coverage_ratio' => $day->storage_coverage_ratio,
+                'computed_at' => $day->computed_at->toAtomString(),
+            ])->values()->all(),
+            /**
+             * The same per project, of the personal workspace and the account's own class seats. A purged project is
+             * only its ID.
+             *
+             * @var list<array{project_id: string, workspace_id: string, day: string, web_container_minutes: int, worker_container_minutes: int, job_seconds: int, build_seconds: int, memory_mb_minutes: int, cpu_core_minutes: float, coverage_ratio: float|null, computed_at: string}>
+             */
+            'project_usage_days' => $data->projectUsageDays->map(static fn (ProjectUsageDay $day): array => [
+                'project_id' => $day->project_id,
+                'workspace_id' => $day->workspace_id,
+                'day' => $day->day,
+                'web_container_minutes' => $day->web_container_minutes,
+                'worker_container_minutes' => $day->worker_container_minutes,
+                'job_seconds' => $day->job_seconds,
+                'build_seconds' => $day->build_seconds,
+                'memory_mb_minutes' => $day->memory_mb_minutes,
+                'cpu_core_minutes' => $day->cpu_core_minutes,
+                'coverage_ratio' => $day->coverage_ratio,
+                'computed_at' => $day->computed_at->toAtomString(),
             ])->values()->all(),
             'feedback' => $data->feedback->map(static fn (Feedback $feedback): array => [
                 'id' => $feedback->id,

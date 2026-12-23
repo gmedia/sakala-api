@@ -11,6 +11,7 @@ use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Institution\CampusVerificationPolicy;
 use App\Services\Learn\ClassroomRules;
 use App\Services\Uptime\UptimePolicy;
+use App\Services\Usage\UsagePolicy;
 
 /**
  * Feature flags of ADR-022 to ADR-026, off by default so an installation
@@ -21,8 +22,9 @@ use App\Services\Uptime\UptimePolicy;
  * (`SAKALA_RUNTIME_LOG_SEARCH_ENABLED`), uptime alerts
  * (`SAKALA_UPTIME_ALERTS_ENABLED`), static sites without a container
  * (`SAKALA_STATIC_FILES_ENABLED`, no endpoint of its own), personal
- * access tokens (`SAKALA_API_TOKENS_ENABLED`, api #130), and enrolment in
- * two-factor authentication (`SAKALA_TWO_FACTOR_ENABLED`).
+ * access tokens (`SAKALA_API_TOKENS_ENABLED`, api #130), enrolment in
+ * two-factor authentication (`SAKALA_TWO_FACTOR_ENABLED`), and usage metering
+ * (`SAKALA_USAGE_METERING_ENABLED`).
  */
 final class RuntimeFeatures
 {
@@ -55,6 +57,9 @@ final class RuntimeFeatures
 
     /** Route middleware parameter of EnsureRuntimeFeatureEnabled for enrolling in two-factor authentication. */
     public const TWO_FACTOR = 'two-factor';
+
+    /** Route middleware parameter of EnsureRuntimeFeatureEnabled for reading metered usage. */
+    public const USAGE_METERING = 'usage-metering';
 
     public static function workersEnabled(): bool
     {
@@ -111,6 +116,11 @@ final class RuntimeFeatures
         return TwoFactorPolicy::enabled();
     }
 
+    public static function usageMeteringEnabled(): bool
+    {
+        return UsagePolicy::enabled();
+    }
+
     /**
      * Whether DeployProject asks a node with AgentNode::STATIC_FILES_CAPABILITY
      * to serve a static site as files (AgentCommandPayloadMaterializer).
@@ -133,6 +143,7 @@ final class RuntimeFeatures
             self::UPTIME => self::uptimeEnabled(),
             self::API_TOKENS => self::apiTokensEnabled(),
             self::TWO_FACTOR => self::twoFactorEnabled(),
+            self::USAGE_METERING => self::usageMeteringEnabled(),
             default => false,
         };
     }

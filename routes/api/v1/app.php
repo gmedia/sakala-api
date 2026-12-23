@@ -40,11 +40,14 @@ use App\Http\Controllers\Api\V1\Runtime\RegionController;
 use App\Http\Controllers\Api\V1\Schedule\ProjectScheduleController;
 use App\Http\Controllers\Api\V1\Schedule\ScheduleRunController;
 use App\Http\Controllers\Api\V1\Uptime\ProjectUptimeController;
+use App\Http\Controllers\Api\V1\Usage\ProjectUsageController;
+use App\Http\Controllers\Api\V1\Usage\WorkspaceUsageController;
 use App\Http\Controllers\Api\V1\Valkey\ValkeyAttachmentController;
 use App\Http\Controllers\Api\V1\Valkey\ValkeyController;
 use App\Http\Controllers\Api\V1\Workspace\WorkspaceController;
 use App\Http\Controllers\Api\V1\Workspace\WorkspaceInvitationController;
 use App\Http\Controllers\Api\V1\Workspace\WorkspaceMemberController;
+use App\Http\Controllers\Api\V1\Workspace\WorkspaceQuotaController;
 use App\Http\Middleware\EnsureEmailDeliveryAvailable;
 use App\Http\Middleware\EnsureLegalAcceptance;
 use App\Http\Middleware\EnsureRuntimeFeatureEnabled;
@@ -105,6 +108,11 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
     Route::get('projects/{project}/uptime', ProjectUptimeController::class)
         ->middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::UPTIME)
         ->name('api.v1.app.projects.uptime.show');
+
+    // Metered usage of a project; 404 while SAKALA_USAGE_METERING_ENABLED is off.
+    Route::get('projects/{project}/usage', ProjectUsageController::class)
+        ->middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::USAGE_METERING)
+        ->name('api.v1.app.projects.usage.show');
 
     // Environment variable routes
     Route::scopeBindings()->group(function (): void {
@@ -278,6 +286,15 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
     Route::post('/workspaces/{workspace}/leave', [WorkspaceController::class, 'leave'])
         ->whereUuid('workspace')
         ->name('api.v1.app.workspaces.leave');
+    // Current use against each limit, and what metering counted; the latter is
+    // 404 while SAKALA_USAGE_METERING_ENABLED is off.
+    Route::get('/workspaces/{workspace}/quotas', WorkspaceQuotaController::class)
+        ->whereUuid('workspace')
+        ->name('api.v1.app.workspaces.quotas.show');
+    Route::get('/workspaces/{workspace}/usage', WorkspaceUsageController::class)
+        ->whereUuid('workspace')
+        ->middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::USAGE_METERING)
+        ->name('api.v1.app.workspaces.usage.show');
 
     Route::scopeBindings()->whereUuid(['workspace', 'member', 'invitation'])->group(function (): void {
         Route::get('/workspaces/{workspace}/members', [WorkspaceMemberController::class, 'index'])
