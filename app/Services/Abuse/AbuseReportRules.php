@@ -29,6 +29,11 @@ final class AbuseReportRules
 
     public const MAX_NOTE_LENGTH = 2000;
 
+    public const MAX_APPEAL_LENGTH = 2000;
+
+    /** Appeals per hour from one account, whatever the project. */
+    public const DEFAULT_APPEALS_PER_HOUR = 10;
+
     /** As the reason of every project control action. */
     public const MAX_REASON_LENGTH = 500;
 

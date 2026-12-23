@@ -118,6 +118,8 @@ function adminApiRoutes(): array
         'abuse reports suspend-owner-projects' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/suspend-owner-projects"],
         'abuse reports disable-domain' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/disable-domain"],
         'abuse reports lock-bucket' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/lock-bucket"],
+        'abuse reports lift-suspension' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/lift-suspension"],
+        'abuse reports uphold-suspension' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/uphold-suspension"],
         'abuse reports lock-valkey' => ['POST', "/api/v1/admin/abuse-reports/{$report->id}/lock-valkey"],
     ];
 }

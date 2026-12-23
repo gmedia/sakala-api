@@ -127,6 +127,8 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `TWO_FACTOR_SELF_RESET` | `409` | Admin mereset verifikasi dua langkah akunnya sendiri. | - |
 | `TWO_FACTOR_RESET_TARGET_IS_ADMIN` | `409` | Akun yang direset masih admin; cabut perannya dulu. | - |
 | `ABUSE_REPORT_CLOSED`, `ABUSE_REPORT_NOT_MATCHED`, `ABUSE_TARGET_STATE` | `409` | Tindakan admin pada laporan penyalahgunaan yang sudah ditutup, belum terhubung ke project, atau yang sasarannya sudah dikunci. Lihat [ABUSE.md](ABUSE.md#antrean-admin), juga untuk kode berikut. | `status` atau `target_status` |
+| `ABUSE_REPORT_IS_APPEAL`, `ABUSE_REPORT_NOT_APPEAL` | `409` | Admin menutup banding seperti laporan biasa, atau memutuskan laporan yang bukan banding. | - |
+| `APPEAL_ALREADY_OPEN`, `APPEAL_NOT_AVAILABLE` | `409` | Mengajukan banding saat yang sebelumnya belum diputuskan, atau saat tidak ada penangguhan yang bisa dibanding. Lihat [ABUSE.md](ABUSE.md#banding). | - |
 | `ABUSE_REASON_NAMES_REPORTER` | `422` | `reason` memuat nama atau email pelapor. | - |
 | `ADMIN_ACCOUNT_CANNOT_BE_DELETED` | `409` | Admin menghapus akunnya sendiri. | - |
 | `ACCOUNT_DELETION_CONFLICT` | `409` | Proyek baru terus muncul selama akun dihapus. Aman diulang. | - |
@@ -1012,7 +1014,7 @@ Endpoint project control menyediakan kontrol runtime yang hanya dapat digunakan 
 
 ### Pemberitahuan dan Membuka Penangguhan
 
-Suspend baru mengirim notifikasi `project_issue` ke owner dan member workspace project berisi `reason` apa adanya dan kontak `SAKALA_ABUSE_EMAIL`, juga email bila `sakala.email_delivery_enabled` aktif. Notifikasi ini mengabaikan preferensi kategori, dan tidak dikirim ulang saat request diulang dengan `Idempotency-Key` yang sama. Karena `reason` sampai ke mereka, jangan menulis identitas pelapor di dalamnya.
+Suspend baru mengirim notifikasi `project_issue` ke owner dan member workspace project berisi `reason` apa adanya dan kontak `SAKALA_ABUSE_EMAIL`, dan selama `SAKALA_ABUSE_REPORTS_ENABLED` menyala juga ajakan mengajukan [banding](ABUSE.md#banding) dari halaman proyek, juga email bila `sakala.email_delivery_enabled` aktif. Notifikasi ini mengabaikan preferensi kategori, dan tidak dikirim ulang saat request diulang dengan `Idempotency-Key` yang sama. Karena `reason` sampai ke mereka, jangan menulis identitas pelapor di dalamnya.
 
 Selama ditangguhkan, anggota workspace dan admin juga membaca alasannya dari `suspension` di `ProjectResource` dan `GET /api/v1/app/projects`. Pengguna lain tetap menerima `403` pada detail project, dan daftar project hanya berisi project dari workspace-nya.
 

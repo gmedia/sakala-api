@@ -7,6 +7,7 @@ namespace App\Http\Resources\Api\V1\Auth;
 use App\Data\Auth\AccountExportData;
 use App\Enums\ApiTokenScope;
 use App\Http\Resources\Api\V1\Notification\NotificationResource;
+use App\Models\AbuseReport;
 use App\Models\AssignmentCheck;
 use App\Models\AssignmentSubmission;
 use App\Models\ClassroomEnrollment;
@@ -270,6 +271,16 @@ final class AccountExportResource extends JsonResource
                 'cpu_core_minutes' => $day->cpu_core_minutes,
                 'coverage_ratio' => $day->coverage_ratio,
                 'computed_at' => $day->computed_at->toAtomString(),
+            ])->values()->all(),
+            /** Appeals this account sent against a suspension, newest first. `decision` is null while no admin has decided. */
+            'suspension_appeals' => $data->suspensionAppeals->map(static fn (AbuseReport $appeal): array => [
+                'reference' => $appeal->reference,
+                'project_id' => $appeal->project_id,
+                'message' => $appeal->description,
+                'decision' => $appeal->appeal_decision?->value,
+                'decision_message' => $appeal->resolution,
+                'decided_at' => $appeal->resolved_at?->toAtomString(),
+                'created_at' => $appeal->created_at?->toAtomString(),
             ])->values()->all(),
             'feedback' => $data->feedback->map(static fn (Feedback $feedback): array => [
                 'id' => $feedback->id,

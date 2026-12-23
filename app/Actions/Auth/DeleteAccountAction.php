@@ -15,6 +15,7 @@ use App\Exceptions\Auth\AccountDeletionConflictException;
 use App\Exceptions\Auth\AdminAccountDeletionException;
 use App\Exceptions\Classroom\ClassroomLastTeacherException;
 use App\Exceptions\Workspace\LastWorkspaceOwnerException;
+use App\Models\AbuseReport;
 use App\Models\AssignmentSubmission;
 use App\Models\AuditEvent;
 use App\Models\Classroom;
@@ -176,6 +177,14 @@ final class DeleteAccountAction
 
             // Projects it created on teams stay there, without a creator.
             Project::withTrashed()->where('user_id', $user->id)->update(['user_id' => null]);
+
+            // Appeals for its own projects were withdrawn with them, and what it
+            // wrote goes too. One for a team's project stays with the team,
+            // without its author (the foreign key).
+            AbuseReport::query()
+                ->where('appellant_id', $user->id)
+                ->whereIn('workspace_id', $ownedIds)
+                ->update(['description' => null]);
 
             WorkspaceMember::query()->where('user_id', $user->id)->delete();
             WorkspaceOwnership::revokeInvitationsSentBy($user, $user->id, reason: 'account_deleted');

@@ -52,15 +52,15 @@ final class AbuseReportResource extends JsonResource
             /** Whether the reporter left an address or a name; the detail has them. */
             'has_reporter_contact' => $report->reporter_email !== null || $report->reporter_name !== null,
             /** @var array{id: int, name: string}|null */
-            'assigned_to' => self::admin($report->assignee),
+            'assigned_to' => self::person($report->assignee),
             'resolved_at' => $report->resolved_at?->toAtomString(),
             'created_at' => $report->created_at?->toAtomString(),
         ];
     }
 
     /** @return array{id: int, name: string}|null */
-    public static function admin(?User $admin): ?array
+    public static function person(?User $person): ?array
     {
-        return $admin === null ? null : ['id' => $admin->id, 'name' => $admin->name];
+        return $person === null ? null : ['id' => $person->id, 'name' => $person->name];
     }
 }

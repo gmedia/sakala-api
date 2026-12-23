@@ -8,6 +8,7 @@ use App\Data\Runtime\PilotQuotaLimitsData;
 use App\Enums\ApiTokenScope;
 use App\Enums\WorkspaceRole;
 use App\Models\ManagedValkey;
+use App\Services\Abuse\AbuseReportRules;
 use App\Services\ApiToken\ApiTokenPolicy;
 use App\Services\CustomDomain\CustomDomainPolicy;
 use App\Services\Deployment\RuntimeLogPolicy;
@@ -371,12 +372,14 @@ final class PilotLimitsResource extends JsonResource
             ],
             /**
              * Abuse reports on this installation (docs/ABUSE.md). `enabled` follows `SAKALA_ABUSE_REPORTS_ENABLED`;
-             * while it is false `admin/abuse-reports` answers 404 and the Console hides the queue.
+             * while it is false `admin/abuse-reports` and `app/projects/{project}/appeals` answer 404 and the Console hides
+             * the queue and the appeal form.
              *
-             * @var array{enabled: bool}
+             * @var array{enabled: bool, max_appeal_length: int}
              */
             'abuse_reports' => [
                 'enabled' => RuntimeFeatures::abuseReportsEnabled(),
+                'max_appeal_length' => AbuseReportRules::MAX_APPEAL_LENGTH,
             ],
         ];
     }

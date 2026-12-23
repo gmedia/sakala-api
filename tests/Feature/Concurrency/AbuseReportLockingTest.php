@@ -3,20 +3,27 @@
 declare(strict_types=1);
 
 use App\Actions\Abuse\CloseAbuseReportAction;
+use App\Actions\Abuse\DecideSuspensionAppealAction;
 use App\Actions\Abuse\SubmitPublicAbuseReportAction;
+use App\Actions\Abuse\SubmitSuspensionAppealAction;
 use App\Actions\Abuse\SuspendReportedProjectAction;
 use App\Actions\Abuse\TriageAbuseReportAction;
+use App\Actions\Admin\UnsuspendProjectAction;
 use App\Data\Abuse\PublicAbuseReportData;
 use App\Data\Abuse\TriageAbuseReportData;
 use App\Data\Admin\ProjectControlData;
 use App\Enums\AbuseReportCategory;
 use App\Enums\AbuseReportSource;
 use App\Enums\AbuseReportStatus;
+use App\Enums\AppealDecision;
 use App\Enums\ProjectStatus;
 use App\Exceptions\Abuse\AbuseReportClosedException;
+use App\Exceptions\Abuse\AppealAlreadyOpenException;
+use App\Exceptions\Abuse\AppealNotAvailableException;
 use App\Models\AbuseReport;
 use App\Models\Project;
 use App\Models\ProjectControlRequest;
+use App\Models\User;
 use App\Support\Abuse\ReportedUrl;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Notification;
@@ -129,4 +136,63 @@ test('the database keeps one open report per project and category for a detector
     AbuseReport::factory()->about($this->project)->create($detector);
 
     expect(AbuseReport::query()->count())->toBe(5);
+});
+
+test('two people appealing one suspension at once: one appeal', function (): void {
+    ['workspace' => $team, 'owner' => $owner, 'member' => $member] = databaseTeam();
+    $project = suspendedProject($this->admin, Project::factory()->inWorkspace($team, $owner)->create());
+    $action = app(SubmitSuspensionAppealAction::class);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => $action->handle($owner, $project, 'Dari owner.'),
+        fn () => $action->handle($member, $project, 'Dari anggota.'),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('projects')
+        ->and(fn () => $action->handle($member, $project, 'Dari anggota.'))->toThrow(AppealAlreadyOpenException::class)
+        ->and(AbuseReport::query()->count())->toBe(1);
+
+    // Whatever path writes it, the database refuses a second one.
+    expect(fn () => AbuseReport::query()->sole()->replicate()->fill(['reference' => 'LP-LAIN'])->save())->toThrow(UniqueConstraintViolationException::class);
+});
+
+test('lifting a suspension from the project page while an appeal arrives leaves no open appeal', function (): void {
+    $project = suspendedProject($this->admin, $this->project);
+    $appeal = fn () => app(SubmitSuspensionAppealAction::class)->handle($project->user, $project, 'Tolong ditinjau.');
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => app(UnsuspendProjectAction::class)->handle($project, $this->admin, new ProjectControlData('Sudah bersih.', null)),
+        $appeal,
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('projects')
+        ->and($appeal)->toThrow(AppealNotAvailableException::class)
+        ->and(AbuseReport::query()->exists())->toBeFalse();
+});
+
+test('one admin lifting and another upholding an appeal at once: the first decision stands', function (bool $liftFirst): void {
+    $project = suspendedProject($this->admin, $this->project);
+    $appeal = app(SubmitSuspensionAppealAction::class)->handle($project->user, $project, 'Tolong ditinjau.');
+    $lift = fn () => app(DecideSuspensionAppealAction::class)->lift($this->admin, $appeal, new ProjectControlData('Diterima.', null));
+    $uphold = fn () => app(DecideSuspensionAppealAction::class)->uphold($this->second, $appeal, 'Ditolak.');
+    [$first, $second] = $liftFirst ? [$lift, $uphold] : [$uphold, $lift];
+
+    $blocked = whileTransactionHoldsLocks($first, $second);
+    $appeal->refresh();
+
+    expect(lockTimeoutTable($blocked))->toBe('projects')
+        ->and($second)->toThrow(AbuseReportClosedException::class)
+        ->and($appeal->fresh()->appeal_decision)->toBe($liftFirst ? AppealDecision::Lifted : AppealDecision::Upheld)
+        ->and($project->fresh()->status === ProjectStatus::Suspended)->toBe(! $liftFirst);
+})->with(['lift first' => true, 'uphold first' => false]);
+
+test('an appeal waits for the account that sends it, as deleting the account does', function (): void {
+    $project = suspendedProject($this->admin, $this->project);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => User::query()->whereKey($project->user_id)->lockForUpdate()->firstOrFail(),
+        fn () => app(SubmitSuspensionAppealAction::class)->handle($project->user, $project, 'Tolong ditinjau.'),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('users');
 });

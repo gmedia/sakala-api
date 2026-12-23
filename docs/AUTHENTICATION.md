@@ -749,7 +749,7 @@ Pemilik terakhir tim yang masih punya proyek dijawab `409 LAST_WORKSPACE_OWNER` 
 
 Environment variable hanya berisi nama, `is_secret`, dan `project_id`, tidak pernah nilainya, juga untuk variabel non-secret. Token OAuth, secret verifikasi dua langkah, kode cadangan, dan hash kata sandi tidak pernah ikut. Log deployment dan jejak audit tidak termasuk.
 
-Laporan penyalahgunaan tentang proyek akun itu tidak ada di ekspor, karena keberadaannya bisa mengungkap pelapor ([ABUSE.md](ABUSE.md#penghapusan-akun-dan-ekspor-data)).
+`suspension_appeals` memuat banding yang dikirim akun itu. Laporan penyalahgunaan tentang proyeknya tidak ada di ekspor, karena keberadaannya bisa mengungkap pelapor ([ABUSE.md](ABUSE.md#penghapusan-akun-dan-ekspor-data)).
 
 Setiap koleksi dibatasi `SAKALA_ACCOUNT_EXPORT_MAX_ITEMS` item terbaru, dan `truncated` menyebut koleksi yang terpotong. Ekspor dibatasi `SAKALA_ACCOUNT_EXPORT_RATE_LIMIT` per jam per user.
 

@@ -8,6 +8,7 @@ use App\Enums\AbuseReportCategory;
 use App\Enums\AbuseReportSeverity;
 use App\Enums\AbuseReportSource;
 use App\Enums\AbuseReportStatus;
+use App\Enums\AppealDecision;
 use Carbon\CarbonImmutable;
 use Database\Factories\AbuseReportFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -19,8 +20,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * One report of abuse (docs/ABUSE.md). For admins only: the people of the
- * project never learn that a report exists, let alone who wrote it. Rows
+ * One report of abuse, or one appeal against a suspension (docs/ABUSE.md). A
+ * report is for admins only: the people of the project never learn that it
+ * exists, let alone who wrote it. They see their appeals through
+ * SuspensionAppealResource. Rows
  * change under a row lock, taken after every other lock (AbuseReportJournal).
  *
  * @property string $id
@@ -41,11 +44,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable $first_seen_at
  * @property CarbonImmutable $last_seen_at
  * @property int|null $assigned_to
- * @property string|null $resolution
+ * @property int|null $appellant_id Who sent the appeal; null for a report, and once that account is gone.
+ * @property AppealDecision|null $appeal_decision Null for a report, and while the appeal is open.
+ * @property string|null $resolution For admins only; for an appeal, the answer the project's people read.
  * @property int|null $resolved_by
  * @property CarbonImmutable|null $resolved_at Set exactly while the report is closed.
  * @property string|null $duplicate_of
- * @property int|null $project_control_request_id The last suspension of the matched project made from this report.
+ * @property int|null $project_control_request_id The last suspension of the matched project made from this report; for an appeal, the suspension it is against.
  * @property string|null $submission_key
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -74,6 +79,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'duplicate_of',
     'project_control_request_id',
     'submission_key',
+    'appellant_id',
+    'appeal_decision',
 ])]
 class AbuseReport extends Model
 {
@@ -110,6 +117,18 @@ class AbuseReport extends Model
         return $this->belongsTo(self::class, 'duplicate_of');
     }
 
+    /** @return BelongsTo<User, $this> */
+    public function appellant(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'appellant_id');
+    }
+
+    /** @return BelongsTo<ProjectControlRequest, $this> */
+    public function suspension(): BelongsTo
+    {
+        return $this->belongsTo(ProjectControlRequest::class, 'project_control_request_id');
+    }
+
     /** @return HasMany<AbuseReportEvent, $this> */
     public function events(): HasMany
     {
@@ -127,7 +146,7 @@ class AbuseReport extends Model
 
     /**
      * Reports nobody has looked at that maintainers are told about at once:
-     * phishing and malware, and whatever a detector found.
+     * phishing and malware, whatever a detector found, and appeals.
      *
      * @param  Builder<self>  $query
      * @return Builder<self>
@@ -138,7 +157,7 @@ class AbuseReport extends Model
             ->where('status', AbuseReportStatus::New)
             ->where(fn (Builder $query): Builder => $query
                 ->whereIn('category', AbuseReportCategory::urgent())
-                ->orWhereIn('source', AbuseReportSource::detectors()));
+                ->orWhereIn('source', [...AbuseReportSource::detectors(), AbuseReportSource::Appeal]));
     }
 
     /** @return array<string, string> */
@@ -149,6 +168,7 @@ class AbuseReport extends Model
             'category' => AbuseReportCategory::class,
             'status' => AbuseReportStatus::class,
             'severity' => AbuseReportSeverity::class,
+            'appeal_decision' => AppealDecision::class,
             'reporter_email' => 'encrypted',
             'reporter_name' => 'encrypted',
             'evidence' => 'array',

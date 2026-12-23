@@ -1,8 +1,8 @@
-# Laporan Penyalahgunaan
+# Laporan Penyalahgunaan dan Banding
 
-Siapa pun bisa melaporkan situs di Sakala lewat formulir di landing, dan admin menanganinya dari satu antrean. Rancangannya ada di `audit/DESIGN_TAHAP3_2026-12-22.md` bagian 2.
+Siapa pun bisa melaporkan situs di Sakala lewat formulir di landing, dan admin menanganinya dari satu antrean. Pengelola proyek yang ditangguhkan bisa mengajukan banding, yang masuk ke antrean yang sama. Rancangannya ada di `audit/DESIGN_TAHAP3_2026-12-22.md` bagian 2.
 
-Fitur ini mati secara default (`SAKALA_ABUSE_REPORTS_ENABLED`). Selama mati, formulir publik dan semua route `admin/abuse-reports` menjawab `404`, tidak ada yang disimpan, dan penangguhan proyek bekerja seperti biasa. Di production ia baru boleh menyala setelah pemberitahuan privasi dan kebijakan penggunaan yang memuatnya (`privasi-v7` dan `penggunaan-wajar-v2`) berlaku.
+Fitur ini mati secara default (`SAKALA_ABUSE_REPORTS_ENABLED`). Selama mati, formulir publik, route banding, dan semua route `admin/abuse-reports` menjawab `404`, tidak ada yang disimpan, dan penangguhan proyek bekerja seperti biasa. Di production ia baru boleh menyala setelah pemberitahuan privasi dan kebijakan penggunaan yang memuatnya (`privasi-v7` dan `penggunaan-wajar-v2`) berlaku.
 
 Aturan yang berlaku di semua bagian:
 
@@ -46,6 +46,44 @@ Email tanda terima hanya berisi nomor dan kategori, tanpa apa pun yang diketik d
 
 Laporan terhubung otomatis ke proyek bila host-nya `<slug>.<domain proyek>` atau custom domain yang terverifikasi. Selain itu, misalnya alamat bucket, admin menghubungkannya sendiri lewat triage.
 
+## Banding
+
+Owner dan member workspace bisa membandingkan penangguhan proyeknya. Viewer tidak, dan admin tidak bisa mengajukannya untuk orang lain.
+
+| Endpoint | Isi |
+| --- | --- |
+| `POST /api/v1/app/projects/{project}/appeals` | Body `message` (paling panjang 2.000 karakter). `201` dengan banding itu. Paling banyak 10 per jam per akun (`SAKALA_SUSPENSION_APPEAL_RATE_LIMIT`). |
+| `GET /api/v1/app/projects/{project}/appeals` | 20 banding terbaru proyek itu, juga dari penangguhan sebelumnya. |
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `id`, `reference` | string | `reference` bisa disebut di email. |
+| `decision` | `lifted`, `upheld`, `withdrawn`, atau `null` | `null` selama menunggu admin. `withdrawn` berarti proyeknya dihapus lebih dulu. |
+| `message` | string atau `null` | Tulisan pengaju. `null` setelah akunnya dihapus bersama proyeknya. |
+| `appellant` | `{ id, name }` atau `null` | Pengaju. |
+| `decision_message` | string atau `null` | Jawaban admin, apa adanya; tampilkan sebagai teks. `null` bila penangguhan dibuka dari halaman proyek. |
+| `decided_at`, `suspended_at`, `created_at` | string ISO 8601 atau `null` | |
+
+| `code` | Status | Kapan |
+| --- | --- | --- |
+| `APPEAL_ALREADY_OPEN` | `409` | Penangguhan ini sudah punya banding yang belum diputuskan, juga saat permintaan terkirim dua kali. |
+| `APPEAL_NOT_AVAILABLE` | `409` | Proyek tidak (lagi) ditangguhkan, atau penangguhannya tidak punya catatan. |
+
+Satu penangguhan hanya punya satu banding terbuka, dijaga indeks unik parsial di database. Setelah ditolak, pengelola boleh mengajukan lagi.
+
+Admin memutuskan dari antrean, di `admin/abuse-reports/{report}`:
+
+| Endpoint | Isi |
+| --- | --- |
+| `POST /{report}/lift-suspension` | Body `message`, `Idempotency-Key`. Membuka penangguhan seperti `admin/projects/{project}/unsuspend` dan menutup banding dalam satu transaksi. |
+| `POST /{report}/uphold-suspension` | Body `message`. Penangguhan tetap berlaku. |
+
+`message` dibaca pengelola proyek apa adanya, lewat notifikasi dan email yang selalu dikirim. Pesan yang memuat nama atau email pelapor di balik penangguhan itu ditolak. `resolve`, `dismiss`, dan `duplicate` tidak berlaku untuk banding (`409 ABUSE_REPORT_IS_APPEAL`), dan dua endpoint di atas hanya untuk banding (`409 ABUSE_REPORT_NOT_APPEAL`).
+
+Detail banding membawa `appeal`: `appellant`, `decision`, `suspension` (alasan, waktu, dan admin yang menangguhkan), dan `suspended_by_you`. Bila yang terakhir `true`, Console memperingatkan bahwa sebaiknya maintainer lain yang memutuskan. Admin yang sama tetap boleh, karena bisa jadi tidak ada yang lain; audit event-nya mencatat `decider_suspended`.
+
+Membuka penangguhan dari halaman proyek menutup bandingnya sebagai `lifted` tanpa pesan, dan menghapus proyek menutupnya sebagai `withdrawn`. Selama fitur ini menyala, pemberitahuan penangguhan dan pesan `PROJECT_SUSPENDED` menunjuk ke halaman proyek di Console untuk banding, dengan email sebagai cadangan.
+
 ## Antrean admin
 
 Semua route ada di bawah `/api/v1/admin/abuse-reports` dan memakai gerbang admin yang sama dengan route admin lain, termasuk verifikasi dua langkah bila diwajibkan. Selain daftar dan hasil `suspend-owner-projects`, semuanya menjawab detail laporan.
@@ -77,19 +115,20 @@ Tindakan pada laporan `new` otomatis menjadikannya `triaging`. Menangguhkan proy
 
 ## Memberi tahu maintainer
 
-Laporan `new` berkategori phishing atau malware membuat pemeriksaan `abuse_reports` di [`platform:health`](PLATFORM_HEALTH.md#abuse_reports) menjadi `problem` sampai admin mengambilnya. Skrip alert di host membacanya tiap dua menit dan mengirim ke Telegram setelah dua hasil berturut-turut, jadi pesannya datang sekitar empat menit setelah laporan masuk. Yang keluar dari server hanya nomor, ID, kategori, sumber, dan slug proyek.
+Laporan `new` berkategori phishing atau malware, dan banding yang baru masuk, membuat pemeriksaan `abuse_reports` di [`platform:health`](PLATFORM_HEALTH.md#abuse_reports) menjadi `problem` sampai admin mengambilnya. Skrip alert di host membacanya tiap dua menit dan mengirim ke Telegram setelah dua hasil berturut-turut, jadi pesannya datang sekitar empat menit setelah laporan masuk. Yang keluar dari server hanya nomor, ID, kategori, sumber, dan slug proyek.
 
 ## Data dan retensi
 
 `abuse_reports` menyimpan laporannya dan `abuse_report_events` riwayatnya. Keputusan dibuat di bawah kunci baris laporan, yang selalu diambil **terakhir**, setelah user, workspace, kelas, node, resource terkelola, proyek, dan custom domain (`App\Services\Abuse\AbuseReportJournal`). Setiap tindakan admin juga menulis audit event `abuse_report.*` berisi ID dan kode saja; catatan admin tidak ikut karena bisa menyebut pelapor.
 
-`abuse:prune` berjalan tiap hari, juga saat fiturnya mati, dan menghapus laporan 12 bulan setelah ditutup beserta riwayatnya. Laporan yang masih terbuka tidak dihapus.
+`abuse:prune` berjalan tiap hari, juga saat fiturnya mati, dan menghapus laporan 12 bulan setelah ditutup beserta riwayatnya, begitu juga banding 12 bulan setelah diputuskan. Yang masih terbuka tidak dihapus, begitu juga laporan di balik penangguhan yang bandingnya masih terbuka.
 
 Sumber `detector_egress` dan `detector_cpu` sudah disediakan untuk temuan otomatis, dengan indeks unik parsial yang menjaga satu laporan terbuka per proyek dan kategori. Belum ada yang menulisnya.
 
 ## Penghapusan akun dan ekspor data
 
 - **Akun pemilik proyek dihapus.** Laporan tentang proyeknya tetap ada sampai masa simpannya habis, karena itu catatan keamanan platform. Tautan ke proyek menjadi kosong saat proyeknya di-purge; URL yang dilaporkan dan `workspace_id` tetap.
+- **Banding.** Banding untuk proyek workspace pribadi dan ruang kelas ditutup sebagai `withdrawn` saat akunnya dihapus, dan tulisannya dikosongkan. Banding untuk proyek tim tetap milik tim, tanpa nama pengajunya.
 - **Akun admin dihapus.** Laporan dan riwayatnya tetap ada tanpa nama admin itu.
 - **Pelapor** tidak perlu punya akun. Permintaan menghapus nama dan emailnya ditangani lewat email.
-- **Ekspor data akun** tidak memuat laporan tentang proyek akun itu, karena keberadaan dan isinya bisa mengungkap pelapor. Alasan penangguhan sudah bisa dibaca pemiliknya di proyek dan di notifikasi.
+- **Ekspor data akun** memuat `suspension_appeals`: banding yang dikirim akun itu, keputusannya, dan jawaban admin. Ia tidak memuat laporan tentang proyek akun itu, karena keberadaan dan isinya bisa mengungkap pelapor. Alasan penangguhan sudah bisa dibaca pemiliknya di proyek dan di notifikasi.

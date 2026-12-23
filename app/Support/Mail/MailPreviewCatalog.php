@@ -17,6 +17,7 @@ use App\Enums\UptimeFailureReason;
 use App\Enums\WorkspaceQuota;
 use App\Models\User;
 use App\Notifications\Abuse\AbuseReportReceivedNotification;
+use App\Notifications\Abuse\SuspensionAppealDecidedNotification;
 use App\Notifications\Account\AccountDeletedNotification;
 use App\Notifications\Account\ApiTokenCreatedNotification;
 use App\Notifications\Account\TwoFactorNotification;
@@ -172,6 +173,16 @@ final class MailPreviewCatalog
                     'toko-saya',
                     'Halaman login yang meniru situs bank.',
                 ),
+                'notifiable' => $user,
+            ],
+            'suspension-appeal-lifted' => [
+                'trigger' => 'Admin menerima banding dan membuka penangguhan',
+                'notification' => new SuspensionAppealDecidedNotification('019a0000-0000-7000-8000-000000000002', 'toko-saya', true, 'Halaman itu ternyata contoh untuk tugas kuliah.'),
+                'notifiable' => $user,
+            ],
+            'suspension-appeal-upheld' => [
+                'trigger' => 'Admin menolak banding dan penangguhan tetap berlaku',
+                'notification' => new SuspensionAppealDecidedNotification('019a0000-0000-7000-8000-000000000002', 'toko-saya', false, 'Halaman login tiruannya masih ada di repository.'),
                 'notifiable' => $user,
             ],
             'abuse-report-received' => [
