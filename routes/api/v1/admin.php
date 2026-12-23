@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\V1\Admin\ProjectController;
 use App\Http\Controllers\Api\V1\Admin\UsageSignalsController;
 use App\Http\Controllers\Api\V1\Admin\UserController;
 use App\Http\Controllers\Api\V1\Admin\WorkspaceController;
+use App\Http\Middleware\EnsureAdminHasTwoFactor;
 use App\Http\Middleware\EnsureRuntimeFeatureEnabled;
 use App\Support\Runtime\RuntimeFeatures;
 use Illuminate\Support\Facades\Route;
@@ -31,10 +32,11 @@ use Illuminate\Support\Facades\Route;
 |
 | Every route here is for Sakala admins only. `can:admin` answers 403 to any
 | other signed-in user before a controller runs; the console hiding its admin
-| menu is not the boundary.
+| menu is not the boundary. EnsureAdminHasTwoFactor answers an admin who still
+| has to enrol in two-factor authentication first, with a code of its own.
 |
 */
-Route::prefix('admin')->middleware(['auth:web', 'can:admin'])->group(function (): void {
+Route::prefix('admin')->middleware(['auth:web', EnsureAdminHasTwoFactor::class, 'can:admin'])->group(function (): void {
 
     // Dashboard
     Route::get('overview', OverviewController::class);
@@ -53,6 +55,9 @@ Route::prefix('admin')->middleware(['auth:web', 'can:admin'])->group(function ()
     Route::patch('users/{user}/role', [UserController::class, 'updateRole'])->whereNumber('user');
     Route::patch('users/{user}/team-limit', [UserController::class, 'updateTeamLimit'])->whereNumber('user');
     Route::put('users/{user}/limit-profile', [UserController::class, 'assignLimitProfile'])->whereNumber('user');
+
+    // For an owner who lost the device; works whatever SAKALA_TWO_FACTOR_ENABLED says, like the login challenge.
+    Route::post('users/{user}/two-factor/reset', [UserController::class, 'resetTwoFactor'])->whereNumber('user');
 
     // Workspaces and limit profiles
     Route::get('workspaces', [WorkspaceController::class, 'index']);

@@ -50,6 +50,8 @@ return [
         // Wrong codes per hour per account, at login and when confirming again.
         'two_factor_failures' => (int) env('SAKALA_TWO_FACTOR_FAILURE_LIMIT', 30),
         'two_factor_enrol' => (int) env('SAKALA_TWO_FACTOR_ENROL_RATE_LIMIT', 10),
+        // Enrolling, renewing recovery codes, and turning it off, per minute per account.
+        'two_factor_settings' => (int) env('SAKALA_TWO_FACTOR_SETTINGS_RATE_LIMIT', 10),
         'inspection' => (int) env('SAKALA_INSPECTION_RATE_LIMIT', 5),
         // Per hour, unlike the others: an export is the heaviest read a user can ask for.
         'account_export' => (int) env('SAKALA_ACCOUNT_EXPORT_RATE_LIMIT', 3),

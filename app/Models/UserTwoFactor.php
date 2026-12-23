@@ -30,6 +30,9 @@ final class UserTwoFactor extends Model
 {
     use MassPrunable;
 
+    /** Eager load of User::twoFactor() for showing only whether it is on and since when, without the secret. */
+    public const string STATUS_RELATION = 'twoFactor:user_id,confirmed_at';
+
     protected $table = 'user_two_factor';
 
     protected $primaryKey = 'user_id';

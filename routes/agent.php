@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Agent\AgentController;
 use App\Http\Controllers\Api\V1\Agent\AgentNodeControlController;
+use App\Http\Middleware\EnsureAdminHasTwoFactor;
 use App\Http\Middleware\EnsureAgentToken;
 use App\Http\Middleware\LimitAgentHeartbeatPayload;
 use App\Http\Middleware\LimitAgentReportPayload;
@@ -17,7 +18,7 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('agent/v1')->group(function (): void {
     // Admin routes for agent provisioning: the Console session only, never a
     // personal access token (`auth:sanctum` would accept one).
-    Route::middleware('auth:web')->group(function (): void {
+    Route::middleware(['auth:web', EnsureAdminHasTwoFactor::class])->group(function (): void {
         Route::get('agents', [AgentController::class, 'index']);
         Route::post('agents', [AgentController::class, 'store']);
         Route::get('agents/{agent}', [AgentController::class, 'show'])->whereUuid('agent');

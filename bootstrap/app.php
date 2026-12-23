@@ -6,6 +6,7 @@ use App\Exceptions\ApiToken\TokenInvalidException;
 use App\Exceptions\ApiToken\TokenScopeMissingException;
 use App\Exceptions\GitHub\GithubRateLimitedException;
 use App\Http\Middleware\EndSupersededSession;
+use App\Http\Middleware\EnsureAdminHasTwoFactor;
 use App\Http\Middleware\EnsureFirstPartyOrigin;
 use App\Http\Middleware\EnsurePersonalAccessToken;
 use App\Http\Middleware\EnsureTokenApiEnabled;
@@ -55,6 +56,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(before: AuthenticatesRequests::class, prepend: EnsureTokenApiEnabled::class);
         $middleware->appendToPriorityList(after: AuthenticatesRequests::class, append: EnsurePersonalAccessToken::class);
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: CheckAbilities::class);
+
+        // Before the models of the route, so every admin route gives an admin
+        // who still has to enrol the same answer.
+        $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: EnsureAdminHasTwoFactor::class);
 
         // Before authentication, which would refuse a login that still waits
         // for its second factor.

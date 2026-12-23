@@ -12,12 +12,14 @@ use App\Actions\ApiToken\RevokeApiTokenAction;
 use App\Data\ApiToken\NewApiTokenData;
 use App\Exceptions\ApiToken\ApiTokenLimitExceededException;
 use App\Exceptions\ApiToken\ApiTokenScopeNotAllowedException;
+use App\Exceptions\TwoFactor\RecentAuthenticationRequiredException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\ApiToken\RegenerateApiTokenRequest;
 use App\Http\Requests\Api\V1\ApiToken\StoreApiTokenRequest;
 use App\Http\Resources\Api\V1\ApiToken\ApiTokenCollectionResource;
 use App\Http\Resources\Api\V1\ApiToken\NewApiTokenResource;
 use App\Models\User;
+use App\Services\Auth\RecentAuthentication;
 use App\Support\ApiToken\ApiTokenAudit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,6 +35,10 @@ use Illuminate\Http\Response;
  */
 final class ApiTokenController extends Controller
 {
+    public function __construct(
+        private readonly RecentAuthentication $recentAuthentication,
+    ) {}
+
     /** The account's tokens, newest first, expired ones included until they are pruned 30 days after expiry. */
     public function index(Request $request, GetApiTokenCollectionAction $action): ApiTokenCollectionResource
     {
@@ -41,14 +47,17 @@ final class ApiTokenController extends Controller
 
     /**
      * Create a token bound to one workspace. The response carries the plaintext once; it cannot be read again. The
-     * account is told in-app, and by email while email delivery is on.
+     * account is told in-app, and by email while email delivery is on. An account with two-factor authentication needs a
+     * recent login or confirmation.
      *
+     * @throws RecentAuthenticationRequiredException
      * @throws ApiTokenScopeNotAllowedException
      * @throws ApiTokenLimitExceededException
      */
     public function store(StoreApiTokenRequest $request, CreateApiTokenAction $action): JsonResponse
     {
         $user = $this->user($request);
+        $this->recentAuthentication->ensureWithTwoFactor($request, $user);
 
         return $this->newToken($user, $action->handle($user, $request->toData()))
             ->response()
@@ -57,13 +66,16 @@ final class ApiTokenController extends Controller
 
     /**
      * Give the token a new plaintext; the old one stops working at once. Name, scopes, and workspace stay, and the
-     * expiry restarts from now. The response carries the new plaintext once.
+     * expiry restarts from now. The response carries the new plaintext once. An account with two-factor authentication
+     * needs a recent login or confirmation.
      *
+     * @throws RecentAuthenticationRequiredException
      * @throws ApiTokenLimitExceededException
      */
     public function regenerate(RegenerateApiTokenRequest $request, int $apiToken, RegenerateApiTokenAction $action): NewApiTokenResource
     {
         $user = $this->user($request);
+        $this->recentAuthentication->ensureWithTwoFactor($request, $user);
 
         return $this->newToken($user, $action->handle($user, $apiToken, $request->expiresInDays()));
     }
@@ -79,7 +91,8 @@ final class ApiTokenController extends Controller
     /** Revoke every token of the account, in every workspace. */
     public function destroyAll(Request $request, RevokeAllApiTokensAction $action): Response
     {
-        $action->handle($this->user($request), ApiTokenAudit::REASON_USER);
+        $user = $this->user($request);
+        $action->handle($user, ApiTokenAudit::REASON_USER, $user);
 
         return response()->noContent();
     }

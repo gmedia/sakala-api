@@ -8,6 +8,7 @@ use App\Enums\ApiTokenScope;
 use App\Models\AuditEvent;
 use App\Models\PersonalAccessToken;
 use App\Models\User;
+use App\Support\Admin\AdminAudit;
 
 /**
  * Personal access token lifecycle in `audit_events` (api #130). Metadata
@@ -51,6 +52,9 @@ final class ApiTokenAudit
 
     /** `reason` of REVOKED_ALL after two-factor authentication was turned off. */
     public const REASON_TWO_FACTOR_DISABLED = 'two_factor_disabled';
+
+    /** `reason` of REVOKED_ALL after an admin, or an operator on the server, reset two-factor authentication. */
+    public const REASON_TWO_FACTOR_RESET = 'two_factor_reset';
 
     /** `reason` of REVOKED_ALL when the account is deleted. */
     public const REASON_ACCOUNT_DELETED = 'account_deleted';
@@ -98,11 +102,12 @@ final class ApiTokenAudit
         ]);
     }
 
-    public static function recordRevokedAll(User $actor, User $owner, int $count, string $reason): void
+    /** @param  User|null  $actor  null for an operator's Artisan command, as in AdminAudit::recordFromConsole() */
+    public static function recordRevokedAll(?User $actor, User $owner, int $count, string $reason): void
     {
         AuditEvent::query()->create([
-            'actor_type' => User::class,
-            'actor_id' => (string) $actor->id,
+            'actor_type' => $actor !== null ? User::class : AuditEvent::SYSTEM_ACTOR_TYPE,
+            'actor_id' => $actor !== null ? (string) $actor->id : AdminAudit::CONSOLE_ACTOR_ID,
             'action' => self::REVOKED_ALL,
             'subject_type' => User::class,
             'subject_id' => (string) $owner->id,

@@ -21,6 +21,8 @@ final class TwoFactorStatusResource extends JsonResource
         return [
             /** @var bool Whether an account may enrol here (SAKALA_TWO_FACTOR_ENABLED). */
             'available' => $this->available,
+            /** @var bool Whether this account must have it: an admin, while `available` is true. It then cannot be turned off, and admin routes answer `403 TWO_FACTOR_REQUIRED_FOR_ADMIN` until `enabled` is true. */
+            'required' => $this->required,
             /** @var bool Whether this account signs in with a second factor, also while `available` is false. */
             'enabled' => $this->confirmedAt !== null,
             'confirmed_at' => $this->confirmedAt?->toAtomString(),

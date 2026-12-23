@@ -13,6 +13,7 @@ use App\Actions\Auth\RegenerateRecoveryCodesAction;
 use App\Exceptions\TwoFactor\RecentAuthenticationRequiredException;
 use App\Exceptions\TwoFactor\TwoFactorAlreadyEnabledException;
 use App\Exceptions\TwoFactor\TwoFactorCodeInvalidException;
+use App\Exceptions\TwoFactor\TwoFactorDisableRefusedException;
 use App\Exceptions\TwoFactor\TwoFactorEnrolmentExpiredException;
 use App\Exceptions\TwoFactor\TwoFactorNotEnabledException;
 use App\Http\Controllers\Controller;
@@ -113,9 +114,10 @@ final class TwoFactorController extends Controller
      * Turn two-factor authentication off.
      *
      * Ends every session of the account, this one included, and revokes all of its API tokens: sign in again
-     * afterwards. Needs a recent login or confirmation.
+     * afterwards. Needs a recent login or confirmation. Refused for an account that must have it (`required`).
      *
      * @throws RecentAuthenticationRequiredException
+     * @throws TwoFactorDisableRefusedException
      * @throws TwoFactorNotEnabledException
      */
     public function destroy(Request $request, DisableTwoFactorAction $action, LogoutCurrentUserAction $logout): Response
