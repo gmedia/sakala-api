@@ -64,6 +64,7 @@ Tabel append-only berukuran besar seperti `deployment_events`, `deployment_logs`
 | `project_metric_hours` | Rollup per jam dari `project_metric_minutes`, ditambah `restarts` dan `active_minutes` per jam. Disimpan `SAKALA_METRICS_HOURLY_RETENTION_DAYS`. |
 | `project_usage_days` | Pemakaian satu project selama satu hari WIB: menit container web dan worker, detik job dan build, memory, CPU, dan cakupan. `project_id` tanpa foreign key, jadi hari itu tetap ada setelah project di-purge; `workspace_id` pemilik di akhir hari, cascade. Lihat [Metering Pemakaian](USAGE_METERING.md). |
 | `workspace_usage_days` | Jumlah `project_usage_days` per workspace dan hari, ditambah ukuran database, bucket, dan Valkey. Cascade dari workspace. |
+| `workspace_quota_states` | Setiap kuota workspace seperti terakhir dilihat `quotas:check`: pemakaian, batas, tingkat, dan apa yang sudah diberitahukan. Unik per `(workspace_id, quota, resource_id)`, jadi satu lintasan hanya punya satu keadaan; `resource_id` kosong untuk kuota workspace sendiri. Pemeriksaan mengunci baris workspace (`FOR NO KEY UPDATE`) sebelum mengubahnya. Cascade dari workspace. |
 | `workspace_storage_samples` | Ukuran database, bucket, dan Valkey per workspace per jam; `bytes` `null` berarti tidak diketahui. Cascade dari workspace. |
 | `usage_days` | Jurnal metering: satu baris per hari WIB (`metered`, `closed`, `missed`). Baris ini dikunci selama harinya ditulis. |
 | `usage_storage_snapshots` | Jam yang sampel storage-nya sudah diambil. |
