@@ -21,6 +21,8 @@ Fitur ini mati secara default (`SAKALA_USAGE_METERING_ENABLED`). Di production i
 
 Waktu job tidak dibaca dari `schedule_runs`, karena tabel itu hanya menyimpan 100 run terbaru per jadwal (`SAKALA_SCHEDULE_RUNS_KEPT`), sedangkan jadwal per menit punya 1.440 run sehari, dan isinya hilang begitu jadwal atau project dihapus. Command-nya bertahan sampai project di-purge, dan waktu mulai serta selesainya sama dengan milik run. Deployment yang memakai ulang image tidak masuk fase `building`, jadi tidak punya waktu build. Release command berjalan di dalam fase itu dan ikut terhitung.
 
+Waktu job dan build di jam ketika tidak ada satu pun node yang mengirim heartbeat, misalnya karena API mati lebih dari satu jam penuh, tidak dihitung.
+
 Situs statis yang dilayani tanpa container tidak pernah punya sampel, jadi menit containernya nol.
 
 `workspace_usage_days`, satu baris per workspace dan hari, berisi jumlah kolom di atas ditambah storage dari sampel per jam (`usage:snapshot-storage`, menit ke-5):
