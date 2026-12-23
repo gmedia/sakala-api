@@ -39,6 +39,7 @@ test('the figures are those of the limits page', function (): void {
         'worker_containers' => ['current_worker_containers_count', 'max_worker_containers', 1],
         'schedules' => ['current_schedules_count', 'max_schedules', 1],
         'custom_domains' => ['current_custom_domains_count', 'max_custom_domains', 1],
+        'active_deployments' => ['current_active_deployments_count', 'max_active_deployments_per_user', 1],
         'databases' => ['current_databases_count', 'max_databases', 1],
         'buckets' => ['current_buckets_count', 'max_buckets', 1],
         'bucket_allocation' => ['current_bucket_storage_mb', 'max_bucket_storage_mb', 1024 * 1024],

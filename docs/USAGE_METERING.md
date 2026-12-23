@@ -116,7 +116,7 @@ Pemakaian saat ini terhadap batas ada di endpoint lain, [`GET .../quotas`](API_C
 
 ### Rentang
 
-Query `from` dan `to`, keduanya opsional, `YYYY-MM-DD`, hari WIB, dan keduanya ikut dihitung. Tanpa `to`: hari ini. Tanpa `from`: 30 hari yang berakhir di `to`. Dijawab `422` dengan error di field-nya bila bukan tanggal, `from` setelah `to`, `to` setelah hari ini, lebih dari 92 hari, atau `from` lebih tua dari masa simpan.
+Query `from` dan `to`, keduanya opsional, `YYYY-MM-DD`, hari WIB, dan keduanya ikut dihitung. Tanpa `to`: hari ini. Tanpa `from`: 30 hari yang berakhir di `to`, dipotong di hari tertua yang masih disimpan. Dijawab `422` dengan error di field-nya bila bukan tanggal, `from` setelah `to`, `to` setelah hari ini, lebih dari 92 hari, atau `from` maupun `to` lebih tua dari masa simpan.
 
 ### Status hari
 
@@ -129,7 +129,7 @@ Query `from` dan `to`, keduanya opsional, `YYYY-MM-DD`, hari WIB, dan keduanya i
 | `pending` | Belum dihitung: hari ini, atau malam yang terlewat | `null` |
 | `missed` | Tidak bisa dihitung lagi | `null` |
 | `unavailable` | Sebelum metering mulai di instalasi ini | `null` |
-| `moved` | Hanya di endpoint project: hari itu dihitung untuk workspace asal project ini | `null` |
+| `moved` | Hanya di endpoint project: hari itu milik workspace asal project ini, juga setelah workspace itu dihapus | `null` |
 
 `null` tidak pernah berarti nol. Hari yang dihitung selalu punya angka, dan `0` di sana benar-benar nol sejauh `coverage_ratio`-nya mengizinkan. Hari yang masih berjalan tetapi sudah dihitung lewat `usage:meter --day` tetap `pending`, karena angkanya baru sebagian.
 
@@ -200,7 +200,7 @@ Endpoint project berbentuk sama dengan bedanya: `project_id` sebagai ganti `work
 
 Yang baru disimpan: pemakaian per project dan workspace per hari (waktu container, job, dan build, memory, CPU, storage) dan ukuran storage per workspace per jam, selama 13 bulan. Workspace pribadi milik satu orang, jadi pemakaiannya adalah data pribadi orang itu. Tidak ada nama, email, alamat IP, isi, atau jumlah pengunjung.
 
-[Ekspor data akun](AUTHENTICATION.md#ekspor-data) memuatnya di `workspace_usage_days` (workspace pribadi, tim yang diikuti akun itu, dan ruang peserta kelas miliknya sendiri) dan `project_usage_days` (workspace pribadi dan ruang peserta miliknya sendiri). Pengajar tidak mendapat pemakaian ruang peserta di ekspornya, walaupun boleh melihatnya, karena itu data pesertanya. Sampel per jam tidak diekspor; jumlah dan nilai terbesarnya per hari sudah ada di baris harian. Ekspor tetap memuat yang tersimpan walaupun metering dimatikan.
+[Ekspor data akun](AUTHENTICATION.md#ekspor-data) memuatnya di `workspace_usage_days` (workspace pribadi, tim yang diikuti akun itu, dan ruang peserta kelas miliknya sendiri) dan `project_usage_days` (workspace pribadi dan ruang peserta miliknya sendiri). Pengajar tidak mendapat pemakaian ruang peserta di ekspornya, walaupun boleh melihatnya, karena itu data pesertanya. Sampel per jam tidak diekspor; jumlah dan nilai terbesarnya per hari sudah ada di baris harian. Ukuran `0` di sana bisa berarti tidak diketahui selama `storage_coverage_ratio` di bawah 1. Ekspor tetap memuat yang tersimpan walaupun metering dimatikan.
 
 Pemberitahuan privasi harus menyebutkan data ini, masa simpannya, tujuannya, bahwa anggota workspace (di kelas: juga pengajar dan mentornya) dan admin bisa melihatnya, dan bahwa pemakaian project yang dihapus tetap disimpan sebagai ID tanpa nama selama workspace-nya masih ada.
 

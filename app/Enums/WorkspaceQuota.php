@@ -18,6 +18,9 @@ enum WorkspaceQuota: string
 
     case CustomDomains = 'custom_domains';
 
+    /** Deployments queued or running at once. */
+    case ActiveDeployments = 'active_deployments';
+
     /** Deployments that built an image in the last 60 minutes. */
     case BuildsPerHour = 'builds_per_hour';
 

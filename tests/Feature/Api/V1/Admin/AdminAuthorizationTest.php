@@ -61,6 +61,8 @@ function adminApiRoutes(): array
         'users limit profile' => ['PUT', "/api/v1/admin/users/{$user->id}/limit-profile"],
         'workspaces index' => ['GET', '/api/v1/admin/workspaces'],
         'workspaces show' => ['GET', "/api/v1/admin/workspaces/{$workspace->id}"],
+        'workspaces usage' => ['GET', "/api/v1/admin/workspaces/{$workspace->id}/usage"],
+        'workspaces quotas' => ['GET', "/api/v1/admin/workspaces/{$workspace->id}/quotas"],
         'workspaces limit profile' => ['PUT', "/api/v1/admin/workspaces/{$workspace->id}/limit-profile"],
         'limit profiles index' => ['GET', '/api/v1/admin/limit-profiles'],
         'limit profiles store' => ['POST', '/api/v1/admin/limit-profiles'],
