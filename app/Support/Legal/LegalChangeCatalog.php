@@ -75,6 +75,21 @@ final class LegalChangeCatalog
                     'Perbaikan: nilai variabel yang bukan secret terlihat oleh semua anggota workspace, termasuk pengamat. Nilai secret hanya bisa dibuka pemilik dan anggota workspace, bukan pengamat, serta admin Sakala.',
                 ],
             ),
+            'privasi-v6' => new LegalChangeData(
+                document: LegalDocument::PrivacyNotice,
+                version: 'privasi-v6',
+                previousVersion: 'privasi-v5',
+                changes: [
+                    'Ada bagian baru tentang token API, yaitu kunci yang kamu buat supaya CLI, CI, atau agent AI bisa membuka satu workspace. Token disimpan sebagai hash bersama nama, izin, masa berlaku, serta waktu, alamat IP, dan user agent pemakaian terakhirnya. API tidak pernah mengirim nilai secret ke token. Token yang berakhir dihapus 30 hari kemudian.',
+                    'Ada bagian baru tentang verifikasi dua langkah, yaitu kode dari aplikasi autentikator saat masuk. Secret-nya disimpan terenkripsi dan kode cadangannya sebagai hash, sampai kamu mematikannya, admin meresetnya, atau akunmu dihapus. Admin Sakala bisa melihat apakah fitur ini menyala dan bisa meresetnya setelah memastikan identitasmu.',
+                    'Sakala akan mencatat pemakaian setiap proyek dan workspace per hari: lama container, job, dan build berjalan, batas memory, pemakaian CPU, dan ukuran penyimpanan. Data ini disimpan 13 bulan untuk merencanakan kapasitas, memberi peringatan kuota, dan menyiapkan penagihan. Kalau proyek dihapus, catatannya tersisa sebagai ID tanpa nama sampai workspace-nya dihapus atau masa simpannya habis.',
+                    'Alert operasional dikirim ke grup Telegram privat pengelola Sakala. Isinya nama server dan layanan yang bermasalah, dan bisa memuat nama custom domain yang sertifikatnya bermasalah, tetapi tidak memuat data akun atau log aplikasi. Telegram masuk ke daftar pihak lain.',
+                    'Halaman status Sakala dan pemeriksaannya berjalan di GitHub, jadi GitHub mencatat alamat IP pengunjung halaman itu.',
+                    'Pelengkap: server mencatat sebagian koneksi keluar dari container proyek yang diblokir atau melewati batas jumlah koneksi, termasuk alamat IP dan port tujuannya, tetapi tidak isi koneksinya. Log ini disimpan paling lama 14 hari.',
+                    'Perbaikan: jejak audit juga mencatat alamat IP dan user agent untuk beberapa tindakanmu di Console, yaitu rollback, deploy commit tertentu, restart, perubahan proses worker dan jadwal, menjalankan atau menghentikan jadwal secara manual, dan verifikasi email kampus. Sebelumnya tertulis hanya untuk tindakan admin. Jejak audit belum punya batas waktu simpan.',
+                    'Pelengkap: tabel data kini menyebut metrik CPU, memory, dan restart proyek, yang disimpan 24 jam untuk data per menit dan 30 hari untuk data per jam. Daftar catatan yang disimpan Console di browser juga dilengkapi.',
+                ],
+            ),
         ];
     }
 }

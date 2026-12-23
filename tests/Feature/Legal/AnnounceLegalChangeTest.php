@@ -314,3 +314,42 @@ test('privasi-v5 is announced before 29 December 2026 WIB, and refused from then
     Notification::assertNothingSent();
     expect(LegalChangeAnnouncement::query()->count())->toBe(0);
 });
+
+// ─── privasi-v6 ──────────────────────────────────────────────────────────────
+
+test('privasi-v6 has a summary that follows privasi-v5', function (): void {
+    $change = app(LegalChangeCatalog::class)->find('privasi-v6');
+
+    expect($change)->not->toBeNull()
+        ->and($change->document)->toBe(LegalDocument::PrivacyNotice)
+        ->and($change->version)->toBe('privasi-v6')
+        ->and($change->previousVersion)->toBe('privasi-v5')
+        ->and($change->changes)->toHaveCount(8)
+        ->and(collect($change->changes)->every(fn (string $line): bool => trim($line) !== ''))->toBeTrue()
+        ->and(app(LegalChangeCatalog::class)->find('privasi-v5'))->not->toBeNull();
+});
+
+test('privasi-v6 is announced before 5 January 2027 WIB, and refused from then', function (): void {
+    config()->set('sakala.legal.versions.privacy_notice', 'privasi-v6');
+    config()->set('sakala.legal.effective_at.privacy_notice', '2027-01-05T00:00:00+07:00');
+    config()->set('sakala.legal.previous_versions.privacy_notice', 'privasi-v5');
+    User::factory()->create();
+
+    $this->travelTo(CarbonImmutable::parse('2027-01-04 23:59:59', 'Asia/Jakarta'));
+
+    $this->artisan('legal:announce-change', ['version' => 'privasi-v6', '--dry-run' => true])
+        ->expectsTable(
+            ['Version', 'Effective', 'Already announced', 'Waiting', 'Would queue'],
+            [['privasi-v6', '5 Januari 2027 pukul 00.00 WIB', '0', '1', '1']],
+        )
+        ->assertSuccessful();
+
+    $this->travelTo(CarbonImmutable::parse('2027-01-05 00:00:00', 'Asia/Jakarta'));
+
+    $this->artisan('legal:announce-change', ['version' => 'privasi-v6', '--dry-run' => true])
+        ->expectsOutputToContain('Changes are announced before they take effect.')
+        ->assertFailed();
+
+    Notification::assertNothingSent();
+    expect(LegalChangeAnnouncement::query()->count())->toBe(0);
+});
