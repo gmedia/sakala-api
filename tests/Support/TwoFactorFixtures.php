@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
 use App\Models\User;
 use App\Models\UserRecoveryCode;
 use App\Models\UserTwoFactor;
+use App\Models\Workspace;
 use App\Services\Auth\RecoveryCodes;
 use App\Services\Auth\Totp;
 use Illuminate\Support\Facades\DB;
@@ -85,4 +87,30 @@ function consoleBrowser(): ConsoleBrowser
     $test = test()->target ?? test();
 
     return new ConsoleBrowser($test);
+}
+
+/**
+ * A team that requires two-factor authentication, owned by an account that has
+ * it on; the flag is on too.
+ *
+ * @param  array<int, array{0: User, 1: WorkspaceRole}>  $members
+ */
+function requiringTeam(User $owner, array $members = [], array $attributes = []): Workspace
+{
+    enableTwoFactor();
+
+    if (! $owner->hasTwoFactorEnabled()) {
+        enrolInTwoFactor($owner);
+    }
+
+    $team = teamWorkspace($owner, $members, $attributes);
+    requireTwoFactorOf($team);
+
+    return $team;
+}
+
+/** Turns the requirement on without going through the endpoint. */
+function requireTwoFactorOf(Workspace $workspace): void
+{
+    $workspace->forceFill(['two_factor_required_at' => now()])->save();
 }
