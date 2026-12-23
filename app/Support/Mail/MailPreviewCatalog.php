@@ -391,8 +391,18 @@ final class MailPreviewCatalog
             'legal-document-changed' => [
                 'trigger' => 'Maintainer menjalankan legal:announce-change untuk versi dokumen hukum yang baru',
                 'notification' => new LegalDocumentChangedNotification(
-                    change: app(LegalChangeCatalog::class)->find('privasi-v6') ?? throw new LogicException('privasi-v6 has no summary.'),
-                    effectiveAt: CarbonImmutable::parse('2027-01-05 00:00:00', SakalaMailMessage::TIMEZONE),
+                    change: app(LegalChangeCatalog::class)->find('privasi-v7') ?? throw new LogicException('privasi-v7 has no summary.'),
+                    // PLACEHOLDER: the date is not decided.
+                    effectiveAt: CarbonImmutable::parse('2099-01-01 00:00:00', SakalaMailMessage::TIMEZONE),
+                ),
+                'notifiable' => $user,
+            ],
+            'legal-document-changed-asks-again' => [
+                'trigger' => 'Maintainer menjalankan legal:announce-change untuk versi baru Syarat Layanan atau Kebijakan Penggunaan Wajar',
+                'notification' => new LegalDocumentChangedNotification(
+                    change: app(LegalChangeCatalog::class)->find('penggunaan-wajar-v2') ?? throw new LogicException('penggunaan-wajar-v2 has no summary.'),
+                    // PLACEHOLDER: the date is not decided.
+                    effectiveAt: CarbonImmutable::parse('2099-01-01 00:00:00', SakalaMailMessage::TIMEZONE),
                 ),
                 'notifiable' => $user,
             ],

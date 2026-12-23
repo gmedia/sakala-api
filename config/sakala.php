@@ -102,23 +102,28 @@ return [
     // Current versions of the published documents, stored per user on acceptance.
     // A new terms or acceptable use version asks every user to accept again; a new
     // privacy notice does not, because it is a notice and not what processing rests on.
-    // A version can be published before it takes effect, as the privacy notice
-    // promises for meaningful changes: until `effective_at`, the document's entry
+    // A version can be published before it takes effect, as the documents
+    // promise for meaningful changes: until `effective_at`, the document's entry
     // in `previous_versions` stays the current one, so what the API records and
     // reports is the version in force. An empty `effective_at` means at once.
     'legal' => [
         'versions' => [
-            'terms' => env('SAKALA_LEGAL_TERMS_VERSION', 'syarat-v1'),
-            'acceptable_use' => env('SAKALA_LEGAL_ACCEPTABLE_USE_VERSION', 'penggunaan-wajar-v1'),
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_VERSION', 'privasi-v6'),
+            'terms' => env('SAKALA_LEGAL_TERMS_VERSION', 'syarat-v2'),
+            'acceptable_use' => env('SAKALA_LEGAL_ACCEPTABLE_USE_VERSION', 'penggunaan-wajar-v2'),
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_VERSION', 'privasi-v7'),
         ],
         'effective_at' => [
-            // privasi-v6 is announced on 29 December 2026 and in force from
-            // 5 January 2027 00:00 WIB; privasi-v5 applies until then.
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_EFFECTIVE_AT', '2027-01-05T00:00:00+07:00'),
+            // PLACEHOLDER: the date is not decided. All three take effect at the
+            // same moment, so every user accepts once; the versions in
+            // `previous_versions` apply until then.
+            'terms' => env('SAKALA_LEGAL_TERMS_EFFECTIVE_AT', '2099-01-01T00:00:00+07:00'),
+            'acceptable_use' => env('SAKALA_LEGAL_ACCEPTABLE_USE_EFFECTIVE_AT', '2099-01-01T00:00:00+07:00'),
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_EFFECTIVE_AT', '2099-01-01T00:00:00+07:00'),
         ],
         'previous_versions' => [
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_PREVIOUS_VERSION', 'privasi-v5'),
+            'terms' => env('SAKALA_LEGAL_TERMS_PREVIOUS_VERSION', 'syarat-v1'),
+            'acceptable_use' => env('SAKALA_LEGAL_ACCEPTABLE_USE_PREVIOUS_VERSION', 'penggunaan-wajar-v1'),
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_PREVIOUS_VERSION', 'privasi-v6'),
         ],
     ],
 

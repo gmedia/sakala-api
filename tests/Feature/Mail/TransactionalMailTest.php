@@ -543,23 +543,23 @@ test('deleting the account confirms it to the old address, with nothing to click
 });
 
 test('a legal change reaches every verified account once, with the date, the changes, and the page', function (): void {
-    // The announcement day of privasi-v6, with the shipped configuration.
-    $this->travelTo(CarbonImmutable::parse('2026-12-29 10:00:00', 'Asia/Jakarta'));
+    config()->set('sakala.legal.effective_at.privacy_notice', '2027-03-01T00:00:00+07:00');
+    $this->travelTo(CarbonImmutable::parse('2027-02-20 10:00:00', 'Asia/Jakarta'));
     $user = User::factory()->create(['email' => 'rani@example.test', 'name' => 'Rani Lestari']);
 
-    $this->artisan('legal:announce-change', ['version' => 'privasi-v6', '--interval' => 0])->assertSuccessful();
+    $this->artisan('legal:announce-change', ['version' => 'privasi-v7', '--interval' => 0])->assertSuccessful();
 
     $email = onlyMailTo('rani@example.test');
     $html = (string) $email->getHtmlBody();
     $text = (string) $email->getTextBody();
 
-    expect($email->getSubject())->toBe('Pemberitahuan Privasi Sakala berubah mulai 5 Januari 2027')
+    expect($email->getSubject())->toBe('Pemberitahuan Privasi Sakala berubah mulai 1 Maret 2027')
         ->and(primaryLink($email))->toBe(MAIL_SITE.'/privasi')
         ->and($text)->toContain('Halo Rani Lestari,')
-        ->and($text)->toContain('Versi baru, privasi-v6, berlaku mulai 5 Januari 2027. Sampai tanggal itu, yang berlaku masih privasi-v5.')
-        ->and($text)->toContain('- Halaman status Sakala dan pemeriksaannya berjalan di GitHub, jadi GitHub mencatat alamat IP pengunjung halaman itu.')
+        ->and($text)->toContain('Versi baru, privasi-v7, berlaku mulai 1 Maret 2027. Sampai tanggal itu, yang berlaku masih privasi-v6.')
+        ->and($text)->toContain('- Alert di Telegram bisa memuat nomor laporan, kategori, sumber, dan slug proyek, tetapi tidak memuat isi laporan atau identitas pelapor.')
         ->and($text)->toContain('tidak meminta persetujuanmu')
-        ->and(substr_count($html, '<li'))->toBe(10);
+        ->and(substr_count($html, '<li'))->toBe(8);
 
     expectAddressLink($email, (string) config('sakala.contact.privacy_email'));
 
@@ -567,10 +567,29 @@ test('a legal change reaches every verified account once, with the date, the cha
     // gets no single link to count.
     expectWellFormedMail($email, null, [(string) $user->password]);
 
-    $this->artisan('legal:announce-change', ['version' => 'privasi-v6', '--interval' => 0])->assertSuccessful();
+    $this->artisan('legal:announce-change', ['version' => 'privasi-v7', '--interval' => 0])->assertSuccessful();
 
     expect(deliveredMail())->toHaveCount(1);
 });
+
+test('a change of the terms or the acceptable use policy says that the Console asks for agreement again', function (string $version, string $key, string $page): void {
+    config()->set("sakala.legal.effective_at.{$key}", '2027-03-01T00:00:00+07:00');
+    $this->travelTo(CarbonImmutable::parse('2027-02-20 10:00:00', 'Asia/Jakarta'));
+    User::factory()->create(['email' => 'rani@example.test']);
+
+    $this->artisan('legal:announce-change', ['version' => $version, '--interval' => 0])->assertSuccessful();
+
+    $email = onlyMailTo('rani@example.test');
+    $text = (string) $email->getTextBody();
+
+    expect(primaryLink($email))->toBe(MAIL_SITE.$page)
+        ->and($text)->toContain('Mulai tanggal itu, Console meminta persetujuanmu lagi.')
+        ->and($text)->not->toContain('tidak meminta persetujuanmu')
+        ->and((string) $email->getHtmlBody())->not->toContain('tidak perlu melakukan apa pun');
+})->with([
+    ['syarat-v2', 'terms', '/syarat'],
+    ['penggunaan-wajar-v2', 'acceptable_use', '/penggunaan-wajar'],
+]);
 
 test('every notification with a mail version is in the preview catalog', function (): void {
     $withMail = [];
@@ -603,7 +622,7 @@ const MAIL_NAMES = [
     'account-deleted', 'api-token-created',
     'two-factor-enabled', 'two-factor-disabled', 'two-factor-reset', 'two-factor-codes-regenerated', 'two-factor-code-used', 'two-factor-failures', 'workspace-two-factor-required',
     'campus-verification-code', 'campus-email-in-use', 'campus-verification-reminder', 'campus-verification-grace',
-    'campus-verification-released', 'campus-verification-expired', 'campus-verification-revoked', 'legal-document-changed',
+    'campus-verification-released', 'campus-verification-expired', 'campus-verification-revoked', 'legal-document-changed', 'legal-document-changed-asks-again',
     'classroom-invitation', 'classroom-ending-soon', 'classroom-ended', 'classroom-purge-soon', 'classroom-participant-removed',
 ];
 

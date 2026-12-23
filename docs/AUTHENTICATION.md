@@ -693,10 +693,10 @@ Perintah ini tidak perlu membaca secret, jadi tetap jalan ketika `APP_KEY` lama 
 Versi yang berlaku ada di `config/sakala.php`, dan `GET /api/v1/auth/options` mengirimnya:
 
 ```json
-{ "data": { "legal": { "terms_version": "syarat-v1", "acceptable_use_version": "penggunaan-wajar-v1", "privacy_notice_version": "privasi-v5" } } }
+{ "data": { "legal": { "terms_version": "syarat-v1", "acceptable_use_version": "penggunaan-wajar-v1", "privacy_notice_version": "privasi-v6" } } }
 ```
 
-Yang dikirim dan dicatat selalu versi yang sedang berlaku. Contoh di atas adalah jawaban sebelum 5 Januari 2027, saat `privasi-v6` sudah terbit tetapi belum berlaku.
+Yang dikirim dan dicatat selalu versi yang sedang berlaku. Contoh di atas adalah jawaban sebelum [TANGGAL BERLAKU], saat `syarat-v2`, `penggunaan-wajar-v2`, dan `privasi-v7` sudah terbit tetapi belum berlaku.
 
 Formulir punya satu kotak centang wajib, yaitu `accept_terms`, untuk satu pernyataan: "Saya berusia minimal 18 tahun atau sudah mendapat persetujuan orang tua atau wali, dan menyetujui Syarat Layanan dan Kebijakan Penggunaan Wajar." Bersamanya Console mengirim `terms_version` dan `acceptable_use_version` yang ditampilkannya, supaya persetujuan tidak tercatat untuk versi yang tidak pernah dilihat orang itu. Versi lama dijawab `422`.
 
@@ -711,17 +711,17 @@ Tabel `legal_acceptances` menyimpan satu baris per user, dokumen, dan versi, den
 
 #### Versi yang terbit sebelum berlaku
 
-Pemberitahuan privasi berjanji mengumumkan perubahan yang berarti lewat situs dan email akun sebelum perubahan itu berlaku. Karena itu sebuah versi bisa terbit lebih dulu: `sakala.legal.versions` memegang versi terbaru, `sakala.legal.effective_at` kapan versi itu berlaku, dan `sakala.legal.previous_versions` versi yang berlaku sampai saat itu. `LegalDocument::currentVersion()` memilih di antara keduanya menurut waktu sekarang, jadi `auth/options` dan catatan `legal_acceptances` tidak pernah menyebut versi yang belum berlaku, dan pergantiannya tidak butuh deploy. Saat ini hanya pemberitahuan privasi yang punya kedua kunci itu; dokumen tanpa `effective_at` berganti versi begitu konfigurasinya berubah.
+Pemberitahuan privasi berjanji mengumumkan perubahan yang berarti lewat situs dan email akun sebelum perubahan itu berlaku. Karena itu sebuah versi bisa terbit lebih dulu: `sakala.legal.versions` memegang versi terbaru, `sakala.legal.effective_at` kapan versi itu berlaku, dan `sakala.legal.previous_versions` versi yang berlaku sampai saat itu. `LegalDocument::currentVersion()` memilih di antara keduanya menurut waktu sekarang, jadi `auth/options` dan catatan `legal_acceptances` tidak pernah menyebut versi yang belum berlaku, dan pergantiannya tidak butuh deploy. Ketiga dokumen punya kedua kunci itu; dokumen yang `effective_at`-nya kosong berganti versi begitu konfigurasinya berubah. Setiap dokumen hanya bisa punya satu versi yang menunggu, jadi versi berikutnya baru boleh dipasang setelah yang sebelumnya berlaku. Syarat Layanan dan Kebijakan Penggunaan Wajar yang berganti di waktu yang sama cukup disetujui sekali.
 
 #### Mengumumkan versi baru
 
-`php artisan legal:announce-change <versi>` mengantrekan email pengumuman ke setiap akun yang emailnya sudah terverifikasi, apa pun pengaturan notifikasinya. Ringkasan perubahannya diambil dari `App\Support\Legal\LegalChangeCatalog`, jadi versi tanpa ringkasan ditolak. Perintah ini juga menolak versi yang belum menjadi versi terbaru di konfigurasi, `--effective` yang berbeda dari `effective_at`, waktu yang sudah lewat dari tanggal berlaku, dan email yang dimatikan (`sakala.email_delivery_enabled`).
+`php artisan legal:announce-change <versi>` mengantrekan email pengumuman ke setiap akun yang emailnya sudah terverifikasi, apa pun pengaturan notifikasinya. Satu perintah mengumumkan satu dokumen, jadi tiga dokumen yang berganti bersamaan berarti tiga perintah dan tiga email. Email untuk Syarat Layanan dan Kebijakan Penggunaan Wajar menyebut bahwa Console akan meminta persetujuan lagi. Ringkasan perubahannya diambil dari `App\Support\Legal\LegalChangeCatalog`, jadi versi tanpa ringkasan ditolak. Perintah ini juga menolak versi yang belum menjadi versi terbaru di konfigurasi, `--effective` yang berbeda dari `effective_at`, waktu yang sudah lewat dari tanggal berlaku, dan email yang dimatikan (`sakala.email_delivery_enabled`).
 
 ```bash
-php artisan legal:announce-change privasi-v6 --dry-run        # hitung saja: sudah diumumkan, menunggu, akan diantrekan
-php artisan legal:announce-change privasi-v6 --effective=2027-01-05
-php artisan legal:announce-change privasi-v6 --limit=250      # sebagian dulu, misalnya karena kuota harian penyedia email
-php artisan legal:announce-change privasi-v6 --interval=2     # jeda antaremail dalam detik (default 1)
+php artisan legal:announce-change privasi-v7 --dry-run        # hitung saja: sudah diumumkan, menunggu, akan diantrekan
+php artisan legal:announce-change privasi-v7 --effective=[TANGGAL BERLAKU]
+php artisan legal:announce-change privasi-v7 --limit=250      # sebagian dulu, misalnya karena kuota harian penyedia email
+php artisan legal:announce-change privasi-v7 --interval=2     # jeda antaremail dalam detik (default 1)
 ```
 
 Setiap akun mendapat satu baris di `legal_change_announcements` dan emailnya di satu transaction, jadi menjalankan ulang, atau dua run bersamaan, tidak pernah mengirim dua kali. Email yang gagal masuk antrean membatalkan barisnya, dan run berikutnya mencobanya lagi. Email dikirim queue worker dengan jeda `--interval`; email yang gagal di worker ada di `failed_jobs` seperti job lain. Akun yang terverifikasi setelah sebuah run mendapat emailnya di run berikutnya. Output hanya berisi angka, tidak pernah alamat email.
