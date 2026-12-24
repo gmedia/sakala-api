@@ -12,8 +12,9 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Guards what starts using the service: creating a project or a managed
- * database, bucket, or Valkey store, inspecting a project, and deploying. Reading, deleting, stopping work, exporting, and leaving stay open,
- * so nobody needs to accept anything to take their data out.
+ * database, bucket, or Valkey store, inspecting a project, and deploying.
+ * Reading, deleting, stopping work, exporting, and leaving stay open, so nobody
+ * needs to accept anything to take their data out.
  */
 final class EnsureLegalAcceptance
 {
