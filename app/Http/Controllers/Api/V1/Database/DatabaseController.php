@@ -56,7 +56,8 @@ final class DatabaseController extends Controller
     /**
      * Create a database. It is `provisioning` until the database node of its region creates it. With `project_id` it is
      * attached to that project in the same step, and with `deploy_when_ready` the project is deployed once the
-     * database is ready (`databases[].deploy_when_ready` on the project).
+     * database is ready (`databases[].deploy_when_ready` on the project). Needs the current legal terms accepted
+     * (`LEGAL_ACCEPTANCE_REQUIRED`).
      *
      * @throws DatabaseUnavailableException
      * @throws ProjectDatabaseAlreadyAttachedException

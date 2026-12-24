@@ -322,11 +322,13 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
             ->name('api.v1.app.workspaces.invitations.destroy');
     });
 
-    // Managed databases of a workspace (ADR-020)
+    // Managed databases of a workspace (ADR-020). Creating one starts using the
+    // service, so it needs the current legal terms like a project.
     Route::scopeBindings()->whereUuid(['workspace', 'database'])->group(function (): void {
         Route::get('/workspaces/{workspace}/databases', [DatabaseController::class, 'index'])
             ->name('api.v1.app.workspaces.databases.index');
         Route::post('/workspaces/{workspace}/databases', [DatabaseController::class, 'store'])
+            ->middleware(EnsureLegalAcceptance::class)
             ->name('api.v1.app.workspaces.databases.store');
         Route::get('/workspaces/{workspace}/databases/{database}', [DatabaseController::class, 'show'])
             ->name('api.v1.app.workspaces.databases.show');

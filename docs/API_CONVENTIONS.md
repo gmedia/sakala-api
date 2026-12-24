@@ -111,7 +111,7 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `LOG_SEARCH_TOO_BROAD` | `422` | Pencarian log runtime berjalan lebih lama dari `SAKALA_LOG_SEARCH_TIMEOUT_MS` dan dihentikan. Persempit rentang waktu atau pakai `q` yang lebih khas. Lihat [Log Runtime](#log-runtime). | `suggested_window_hours` (integer, 24) |
 | `invalid_reset_token` | `422` | Token reset kata sandi salah atau kedaluwarsa, atau emailnya tidak dikenal. | - |
 | `email_not_verified` | `403` | Login dengan kata sandi benar, tetapi email belum diverifikasi. Lihat [Autentikasi](AUTHENTICATION.md). | - |
-| `LEGAL_ACCEPTANCE_REQUIRED` | `403` | Membuat proyek, membuat bucket atau Valkey, inspeksi ulang, deploy, rollback, atau restart sebelum menyetujui versi terbaru. Lihat [Persetujuan Dokumen](AUTHENTICATION.md#persetujuan-dokumen). | - |
+| `LEGAL_ACCEPTANCE_REQUIRED` | `403` | Membuat proyek, membuat database, bucket, atau Valkey, inspeksi ulang, deploy, rollback, atau restart sebelum menyetujui versi terbaru. Lihat [Persetujuan Dokumen](AUTHENTICATION.md#persetujuan-dokumen). | - |
 | `REAUTHENTICATION_REQUIRED` | `403` | Akun tanpa kata sandi menghapus akun tanpa login baru di provider. Lihat [Menghapus Akun](AUTHENTICATION.md#menghapus-akun). | - |
 | `REAUTHENTICATION_REQUIRED` | `403` | Mendaftar, mematikan, atau membuat ulang kode cadangan verifikasi dua langkah tanpa login atau konfirmasi baru, atau mengirim bukti yang salah jenisnya ke `auth/confirm`. Lihat [Konfirmasi baru](AUTHENTICATION.md#konfirmasi-baru). | `methods` (`password`, `totp`, `recovery_code`, atau `login`) |
 | `TWO_FACTOR_CODE_INVALID` | `422` | Kode autentikator atau kode cadangan salah, terlalu lama, atau sudah pernah dipakai. Lihat [Verifikasi Dua Langkah](AUTHENTICATION.md#verifikasi-dua-langkah), juga untuk kode berikut. | - |
@@ -1303,7 +1303,7 @@ Semua endpoint berada di `/api/v1/app/workspaces/{workspace}/databases` dan mema
 | Endpoint | Owner | Member | Viewer | Admin | Hasil |
 | --- | --- | --- | --- | --- | --- |
 | `GET .../databases` | ya | ya | ya | ya | Database workspace, terbaru dulu, tanpa pagination (jumlahnya dibatasi kuota). |
-| `POST .../databases` | ya | ya | `403` | ya | `201`. Body `name` (wajib tanpa `project_id`, paling panjang 100, unik di antara database workspace yang masih ada), `region` opsional (format region, `null` memakai `default_region` profil workspace, atau region mana pun bila kosong), `project_id` opsional (uuid atau `null`), dan `deploy_when_ready` opsional (boolean; `true` hanya bersama `project_id`). Status awal `provisioning`. Lihat "Membuat Database untuk Proyek". |
+| `POST .../databases` | ya | ya | `403` | ya | `201`. Body `name` (wajib tanpa `project_id`, paling panjang 100, unik di antara database workspace yang masih ada), `region` opsional (format region, `null` memakai `default_region` profil workspace, atau region mana pun bila kosong), `project_id` opsional (uuid atau `null`), dan `deploy_when_ready` opsional (boolean; `true` hanya bersama `project_id`). Status awal `provisioning`. Lihat "Membuat Database untuk Proyek". Butuh persetujuan dokumen terbaru (`403 LEGAL_ACCEPTANCE_REQUIRED`). |
 | `GET .../databases/{database}` | ya | ya | ya | ya | Satu database. |
 | `PATCH .../databases/{database}` | ya | ya | `403` | ya | Body `name`. Nama di node tidak pernah berubah. |
 | `DELETE .../databases/{database}` | ya | ya | `403` | ya | `202` dengan status `deleting`, lalu hilang dari API setelah node menghapusnya. Lihat "Menghapus". |
