@@ -38,7 +38,7 @@ final class AbuseReportReceivedNotification extends Notification implements Shou
             ->preheader('Maintainer Sakala akan memeriksanya.')
             ->headline('Laporanmu sudah diterima')
             ->line("Terima kasih sudah melapor. Laporanmu tercatat dengan nomor {$this->reference}, kategori {$this->category->label()}.")
-            ->line('Maintainer Sakala akan memeriksanya. Identitasmu tidak pernah diberitahukan ke pemilik proyek yang dilaporkan.')
+            ->line('Maintainer Sakala akan memeriksanya. Identitasmu tidak kami berikan ke pengelola proyek yang dilaporkan, kecuali hukum mewajibkannya.')
             ->lineWithAddress('Kalau ada bukti tambahan, kirim ke :address dan sebut nomor itu.', (string) config('sakala.contact.abuse_email'))
             ->reason('Kamu menerima email ini karena alamat ini diisi di formulir laporan penyalahgunaan Sakala. Kalau bukan kamu yang mengisinya, abaikan saja.');
     }

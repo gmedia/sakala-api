@@ -14,6 +14,10 @@ All notable changes to Sakala API will be documented in this file. The format fo
   - `SAKALA_ABUSE_CPU_DETECTION_ENABLED` reports containers that spend an hour at their CPU limit (`abuse:detect-cpu`, every 10 minutes) as `detector_cpu`. It never suspends.
   - One report per ongoing problem, with its numbers in `evidence`. `appeal.suspension` gains `automatic`, and `control_requests[].actor_id` of the admin project detail can be `null`.
   - Migration `2026_12_24_000003` creates the table and makes `project_control_requests.actor_id` nullable. Run it before the new containers start.
+- **One announcement email for several legal documents.** `legal:announce-change <version> --with=<version>` announces documents that take effect at the same moment together (`legal-documents-changed`). Each account is told only about the versions it has not been told about, also after an interrupted run or an earlier email about one of them. Without `--with` nothing changes.
+- **What changed, for the acceptance screen.** `GET auth/legal-acceptance` returns the three legal documents as they stand with the account: version, `status` (`needs_agreement`, `changed`, `current`), and the summary of changes. `GET auth/options` is unchanged.
+- `SAKALA_CONTACT_EMAIL` (`info@sakala.dev`): emails about a change of the terms or the acceptable use policy give this address for questions, as the documents do. They also say that the Console asks for agreement again. The email about the privacy notice is unchanged.
+- The receipt of an abuse report says that the reporter's identity is not given to the project's people unless the law requires it, as the policy does.
 
 ## [0.17.0] - 2026-12-23
 

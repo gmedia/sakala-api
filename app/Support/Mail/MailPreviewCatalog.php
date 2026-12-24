@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Mail;
 
 use App\Actions\Abuse\SuspendScanningProjectAction;
+use App\Data\Legal\LegalChangeData;
 use App\Data\Notification\ProjectAlertMailData;
 use App\Data\Notification\UptimeAlertMailData;
 use App\Data\Workspace\QuotaGaugeData;
@@ -12,6 +13,7 @@ use App\Enums\AbuseReportCategory;
 use App\Enums\ClassroomNotice;
 use App\Enums\DeploymentStatus;
 use App\Enums\EdgeHealthReason;
+use App\Enums\LegalDocument;
 use App\Enums\ProjectAlert;
 use App\Enums\TwoFactorNotice;
 use App\Enums\UptimeFailureReason;
@@ -37,6 +39,7 @@ use App\Notifications\Institution\CampusVerificationEndedNotification;
 use App\Notifications\Institution\CampusVerificationGraceNotification;
 use App\Notifications\Institution\CampusVerificationReminderNotification;
 use App\Notifications\Legal\LegalDocumentChangedNotification;
+use App\Notifications\Legal\LegalDocumentsChangedNotification;
 use App\Notifications\Messages\SakalaMailMessage;
 use App\Notifications\Project\ProjectAlertMailNotification;
 use App\Notifications\Project\ProjectSuspendedNotification;
@@ -449,6 +452,19 @@ final class MailPreviewCatalog
             'classroom-participant-removed' => [
                 'trigger' => 'Pengajar mengeluarkan peserta dari kelas (ADR-026)',
                 'notification' => new ClassroomLifecycleNotification(ClassroomNotice::Removed, '01938a6e-0000-7000-8000-000000000001', 'Pemrograman Web A', $classEnd->subDays(ClassroomRules::DEFAULT_ARCHIVE_DAYS)->addDays(ClassroomRules::REMOVED_SEAT_RETENTION_DAYS)),
+                'notifiable' => $user,
+            ],
+            'legal-documents-changed' => [
+                'trigger' => 'Maintainer menjalankan legal:announce-change dengan --with untuk beberapa dokumen yang berlaku di waktu yang sama',
+                'notification' => new LegalDocumentsChangedNotification(
+                    changes: [
+                        // Made up: neither document has had a second version yet.
+                        new LegalChangeData(LegalDocument::Terms, 'syarat-v2', 'syarat-v1', ['Contoh perubahan Syarat Layanan.', 'Contoh perubahan kedua.']),
+                        new LegalChangeData(LegalDocument::AcceptableUse, 'penggunaan-wajar-v2', 'penggunaan-wajar-v1', ['Contoh perubahan Kebijakan Penggunaan Wajar.']),
+                        new LegalChangeData(LegalDocument::PrivacyNotice, 'privasi-v3', 'privasi-v2', app(LegalChangeCatalog::class)->find('privasi-v3')->changes ?? throw new LogicException('privasi-v3 has no summary.')),
+                    ],
+                    effectiveAt: CarbonImmutable::parse('2027-03-01 00:00:00', SakalaMailMessage::TIMEZONE),
+                ),
                 'notifiable' => $user,
             ],
         ];
