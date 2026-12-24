@@ -756,7 +756,7 @@ Setiap versi harus lolos pemeriksaan yang sama seperti di atas, dan tanggal berl
 | `document` | `terms`, `acceptable_use`, atau `privacy_notice` | |
 | `title`, `url` | string | Judul dalam bahasa Indonesia dan halamannya di situs. |
 | `version` | string | Versi yang berlaku sekarang. Kirim `version` dari `terms` dan `acceptable_use` di jawaban ini saat menyetujui, supaya yang dicatat sama dengan yang ditampilkan. |
-| `status` | `needs_agreement`, `changed`, atau `current` | `needs_agreement`: menunggu persetujuan akun ini. `changed`: lebih baru dari catatan akun ini, tetapi tidak meminta apa pun; hanya pemberitahuan privasi. `current`: sudah tercatat. |
+| `status` | `needs_agreement`, `changed`, atau `current` | `needs_agreement`: menunggu persetujuan akun ini. `changed`: lebih baru dari catatan akun ini, tetapi tidak meminta apa pun; hanya pemberitahuan privasi. Bila `recorded_version` `null`, dokumen itu baru bagi akun ini, jadi jangan ditampilkan sebagai perubahan. `current`: sudah tercatat. |
 | `recorded_version` | string atau `null` | Versi terakhir yang disetujui atau diketahui akun ini. `null` untuk akun yang belum punya catatan, misalnya login pertama lewat GitHub. |
 | `changes_since` | string atau `null` | Versi awal perbandingan `changes`. `null` bila `changes` kosong. |
 | `changes` | array string | Teks biasa berbahasa Indonesia, terlama dulu, dari `LegalChangeCatalog`. Untuk dokumen yang butuh persetujuan, isinya semua perubahan sejak versi yang disetujui. Untuk pemberitahuan privasi, hanya perubahan versi terakhir, karena setiap perubahannya sudah diumumkan lewat email. Kosong bila tidak ada yang baru, akunnya belum punya catatan, atau ringkasannya tidak lengkap; tampilkan tautannya saja. |

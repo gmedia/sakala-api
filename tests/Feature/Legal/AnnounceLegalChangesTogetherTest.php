@@ -174,6 +174,11 @@ test('every document is linked in the HTML part and spelled out in the text part
 
     expect($html)->toMatch('#Baca Kebijakan Penggunaan Wajar: <a href="https://site\.example\.test/penggunaan-wajar"[^>]*>https://site\.example\.test/penggunaan-wajar</a>#')
         ->and($text)->toContain('Baca Kebijakan Penggunaan Wajar: https://site.example.test/penggunaan-wajar')
+        // Each link ends its own paragraph, so the next document starts a new one.
+        ->and(substr_count($html, 'https://site.example.test/syarat</a></p>'))->toBe(1)
+        ->and(substr_count($html, 'https://site.example.test/penggunaan-wajar</a></p>'))->toBe(1)
+        ->and($text)->toContain("https://site.example.test/syarat\n\nYang berubah di Kebijakan Penggunaan Wajar")
+        ->and($text)->toContain("https://site.example.test/penggunaan-wajar\n\n")
         ->and($text)->not->toContain('<')
         ->and($text)->not->toContain('](');
 });
