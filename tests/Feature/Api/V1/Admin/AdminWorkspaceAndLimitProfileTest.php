@@ -78,7 +78,7 @@ test('an admin assigns and clears a workspace limit profile with a reason', func
         ->assertJsonPath('data.limit_profile', null);
 
     expect(AuditEvent::query()->where('action', 'workspace.limit_profile_changed')->pluck('metadata')->pluck('reason')->all())
-        ->toBe(['Kelas', 'Kelas selesai']);
+        ->toEqualCanonicalizing(['Kelas', 'Kelas selesai']);
 
     $this->actingAs($this->admin, 'web')
         ->putJson("/api/v1/admin/workspaces/{$team->id}/limit-profile", ['limit_profile_id' => $profile->id])

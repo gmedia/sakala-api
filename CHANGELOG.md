@@ -27,6 +27,7 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ### Security
 
+- The access log of `api-web` leaves out the signed links of emails (verify an address, change it, unsubscribe): whoever could read the log could use a verification or email change link until it expired, and an unsubscribe link at any time.
 - Updated nesbot/carbon from 3.15.2 to 3.17.0 for the two Carbon advisories published on 26 December 2026: quadratic time in `Carbon::translateTimeString()` with a long localized date or duration (GHSA-5cvh-686p-h46c), and in `CarbonInterval::createFromFormat()` with a long format and interval (GHSA-3hfg-7jjg-93f8). The API calls neither.
 
 ## [0.17.0] - 2026-12-23
