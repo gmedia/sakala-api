@@ -52,7 +52,9 @@ jobs:
 
   quality-pgsql:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Two suites run here, about 16 minutes on a normal runner. A slow runner
+    # needs more than 20, so the limit leaves room for that.
+    timeout-minutes: 30
 
     services:
       pgsql:
