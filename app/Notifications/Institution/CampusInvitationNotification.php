@@ -26,7 +26,7 @@ final class CampusInvitationNotification extends Notification implements ShouldQ
 {
     use Queueable;
 
-    /** Never retried: a worker that died after the mail server took the email would send it again. */
+    /** One attempt. A later `queue:retry` sends nothing either, because the sending was claimed (markSent). */
     public int $tries = 1;
 
     /** An account deleted before its turn is simply skipped. */
@@ -42,19 +42,18 @@ final class CampusInvitationNotification extends Notification implements ShouldQ
         return ['mail'];
     }
 
-    /** Objections, claims, and changes since the email was queued still count. */
+    /** Objections, claims, and changes since the email was queued still count. Saying yes claims the one sending. */
     public function shouldSend(object $notifiable, string $channel): bool
     {
-        if ($notifiable instanceof User
-            && ! CampusInvitationRules::optedOut($notifiable)
-            && app(CampusInvitationRules::class)->eligible($notifiable)
-            && app(CampusLoginEmailOffer::class)->current() !== null) {
-            return true;
+        if (! $notifiable instanceof User) {
+            return false;
         }
 
-        if ($notifiable instanceof User) {
-            CampusInvitation::query()->whereKey($notifiable->id)->update(['sent_at' => null]);
+        if (app(CampusInvitationRules::class)->eligible($notifiable) && app(CampusLoginEmailOffer::class)->current() !== null) {
+            return CampusInvitation::markSent($notifiable->id);
         }
+
+        CampusInvitation::forgetUnsent($notifiable->id);
 
         return false;
     }

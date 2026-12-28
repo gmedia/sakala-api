@@ -27,6 +27,7 @@ final class CampusLoginEmailOffer
         private readonly CampusProfileGrant $grant,
         private readonly CampusVerificationPolicy $policy,
         private readonly PilotRuntimeLimitService $limits,
+        private readonly CampusProfileDefaultsCheck $defaults,
     ) {}
 
     /**
@@ -64,7 +65,7 @@ final class CampusLoginEmailOffer
         return $this->current();
     }
 
-    /** What a verification started now would give; null when none can start or it would give no more than an ordinary account has. */
+    /** What a verification started now would give; null when none can start, or it would give no more than an ordinary account has or lower any of its limits. */
     public function current(): ?CampusOfferData
     {
         if (! CampusVerificationPolicy::enabled() || ! config('sakala.email_delivery_enabled')) {
@@ -82,7 +83,7 @@ final class CampusLoginEmailOffer
         $usable = $campus->max_databases > 0 && $campus->max_database_storage_mb > 0;
         $gains = $campus->max_databases > $ordinary->max_databases || $campus->max_database_storage_mb > $ordinary->max_database_storage_mb;
 
-        return $usable && $gains ? new CampusOfferData($campus->max_databases, $campus->max_database_storage_mb) : null;
+        return $usable && $gains && $this->defaults->lowered($profile) === [] ? new CampusOfferData($campus->max_databases, $campus->max_database_storage_mb) : null;
     }
 
     /** The address as a campus address, or null when the feature is off or it is not accepted. */

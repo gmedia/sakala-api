@@ -121,8 +121,8 @@ Proyek yang memakai database tetap berjalan setelah database dikunci; aplikasiny
 
 - Penerima: email akunnya sendiri berada di bawah `.ac.id` dan sudah terverifikasi sebagai email akun, dan akunnya belum pernah memakai verifikasi kampus. Klaim dengan status apa pun dihitung pernah, termasuk `pending` selama barisnya masih ada. Akun yang hanya pernah meminta kode dan klaimnya sudah dihapus penyapu dihitung belum pernah.
 - Dilewati juga: domain institusi yang diblokir, alamat yang sedang dipegang akun lain, akun yang workspace pribadinya memakai profil batas apa pun, dan akun yang proyek pribadinya sedang ditangguhkan.
-- Paling banyak satu email per akun. Barisnya di `campus_invitations` ditulis sebelum email diantrekan, dan email-nya tidak pernah dicoba ulang. Kalau worker atau server email gagal di tengah jalan, akun itu tidak menerima ajakan, bukan menerima dua.
-- Ditolak sebelum 5 Januari 2027 00.00 WIB, dan selama pemberitahuan privasi yang berlaku masih `privasi-v5` atau lebih lama. Ditolak juga saat pengiriman email mati, dan saat verifikasi kampus mati, profilnya tidak terpasang, atau batas totalnya penuh. Bila batas itu penuh di tengah jalan, pengiriman berhenti.
+- Paling banyak satu email per akun. Barisnya di `campus_invitations` ditulis sebelum email diantrekan (`queued_at`), dan `sent_at` diisi sekali tepat sebelum email diserahkan ke server email. Job yang diulang, juga lewat `queue:retry`, tidak mengirim apa pun bila `sent_at` sudah terisi. Kalau worker atau server email gagal di tengah jalan, akun itu tidak menerima ajakan, bukan menerima dua.
+- Ditolak sebelum 5 Januari 2027 00.00 WIB, dan selama pemberitahuan privasi yang berlaku masih `privasi-v5` atau lebih lama. Ditolak juga saat pengiriman email mati, dan saat verifikasi kampus mati, profilnya tidak terpasang, atau batas totalnya penuh. Bila batas itu penuh di tengah jalan, pengiriman berhenti. Email yang ditahan di antrean karena alasan sementara, misalnya batas penuh, menghapus barisnya, jadi perintah berikutnya bisa mengajak akun itu.
 - Email ini tidak termasuk kategori di pengaturan notifikasi. Keberatan dikirim pengguna ke `SAKALA_PRIVACY_EMAIL` dan dicatat dengan `--leave-out`, kapan saja, juga sebelum 5 Januari. Email yang masih di antrean ikut ditahan, karena semua syarat di atas diperiksa lagi tepat sebelum dikirim.
 
 ```bash
@@ -131,7 +131,7 @@ php artisan institutions:invite-campus-accounts --dry-run        # hitung saja, 
 php artisan institutions:invite-campus-accounts --limit=20       # kirim sebagian, misalnya sebanyak "Places left"
 ```
 
-Kolom `Places left` adalah sisa batas total. Mengajak jauh lebih banyak akun daripada sisa itu membuat sebagian orang mendapat jawaban `CAMPUS_VERIFICATION_FULL`. Baca kotak masuk `SAKALA_PRIVACY_EMAIL` dan catat keberatan yang ada sebelum mengirim.
+Kolom `Not sent yet` adalah akun yang emailnya sudah diantrekan tetapi belum keluar. Angka yang tidak turun setelah antrean kosong berarti emailnya hilang bersama job-nya, dan akun itu tidak diajak lagi. Kolom `Places left` adalah sisa batas total. Mengajak jauh lebih banyak akun daripada sisa itu membuat sebagian orang mendapat jawaban `CAMPUS_VERIFICATION_FULL`. Baca kotak masuk `SAKALA_PRIVACY_EMAIL` dan catat keberatan yang ada sebelum mengirim.
 
 ## Admin
 

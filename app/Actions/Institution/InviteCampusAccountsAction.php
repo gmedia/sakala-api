@@ -17,8 +17,9 @@ use Carbon\CarbonImmutable;
 /**
  * Queues the campus invitation to every eligible account that never had it
  * (CampusInvitationRules). The account's row is committed before its email is
- * queued and is never taken back, so a crash, a repeated run, or two runs at
- * once can lose an email but never send it twice. Stops when no verification
+ * queued, and the email claims `sent_at` right before it goes out, so a
+ * crash, a repeated run, two runs at once, or a retried job can lose an email
+ * but never send it twice. Stops when no verification
  * can be started any more, such as when the total limit is reached.
  */
 final class InviteCampusAccountsAction
@@ -34,6 +35,7 @@ final class InviteCampusAccountsAction
     public function handle(bool $dryRun = false, ?int $limit = null, int $intervalSeconds = 1): CampusInvitationResult
     {
         $alreadyInvited = CampusInvitation::query()->whereNotNull('sent_at')->count();
+        $notSentYet = CampusInvitation::query()->whereNotNull('queued_at')->whereNull('sent_at')->whereNull('opted_out_at')->count();
         $waiting = 0;
         $queued = 0;
         $open = ! $dryRun;
@@ -60,7 +62,7 @@ final class InviteCampusAccountsAction
 
             $sendAt = $start->addSeconds($queued * $intervalSeconds);
 
-            if (CampusInvitation::query()->insertOrIgnore(['user_id' => $user->id, 'sent_at' => $sendAt]) === 1) {
+            if (CampusInvitation::query()->insertOrIgnore(['user_id' => $user->id, 'queued_at' => now()]) === 1) {
                 $user->notify((new CampusInvitationNotification($offer))->delay($sendAt));
                 $queued++;
             }
@@ -70,6 +72,7 @@ final class InviteCampusAccountsAction
             waiting: $waiting,
             queued: $queued,
             alreadyInvited: $alreadyInvited,
+            notSentYet: $notSentYet,
             optedOut: CampusInvitation::query()->whereNotNull('opted_out_at')->count(),
             placesLeft: max(0, $this->policy->maxActive() - InstitutionVerification::query()->active()->count()),
         );

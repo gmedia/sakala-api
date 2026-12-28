@@ -6,7 +6,6 @@ namespace App\Services\Institution;
 
 use App\Enums\LegalDocument;
 use App\Enums\ProjectStatus;
-use App\Models\CampusInvitation;
 use App\Models\InstitutionVerification;
 use App\Models\Project;
 use App\Models\User;
@@ -83,11 +82,6 @@ final class CampusInvitationRules
             && ! $this->offer->heldElsewhere($user, $match)
             && ! $this->everUsed($user)
             && ! $this->limitedOtherwise($user);
-    }
-
-    public static function optedOut(User $user): bool
-    {
-        return CampusInvitation::query()->whereKey($user->id)->whereNotNull('opted_out_at')->exists();
     }
 
     /**

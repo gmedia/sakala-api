@@ -56,8 +56,9 @@ final class InviteCampusAccountsCommand extends Command
 
         $result = $action->handle($dryRun, $limit, $interval);
 
-        $this->table(['Already invited', 'Objected', 'Waiting', $dryRun ? 'Would queue' : 'Queued', 'Places left'], [[
+        $this->table(['Already invited', 'Not sent yet', 'Objected', 'Waiting', $dryRun ? 'Would queue' : 'Queued', 'Places left'], [[
             (string) $result->alreadyInvited,
+            (string) $result->notSentYet,
             (string) $result->optedOut,
             (string) $result->waiting,
             (string) ($dryRun ? min($limit ?? $result->waiting, $result->waiting) : $result->queued),
@@ -110,7 +111,7 @@ final class InviteCampusAccountsCommand extends Command
 
             $sentAt = $action->leaveOut($user);
 
-            $this->info("Account {$user->id} is left out.".($sentAt === null ? '' : ' Its invitation was queued for '.SakalaMailMessage::wib($sentAt).'; it is held back only if it has not gone out yet.'));
+            $this->info("Account {$user->id} is left out.".($sentAt === null ? '' : ' Its invitation already went out on '.SakalaMailMessage::wib($sentAt).'.'));
         }
 
         return $status;

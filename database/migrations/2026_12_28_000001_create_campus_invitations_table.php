@@ -8,8 +8,9 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * One row per account the campus invitation email concerns (ADR-025): it was
- * handed to the mail queue, or the account objected to it. The primary key is
- * what keeps `institutions:invite-campus-accounts` from mailing anyone twice.
+ * queued, it was sent, or the account objected to it. The primary key keeps
+ * an account from being queued twice, and `sent_at`, set once right before
+ * sending, keeps any job from mailing it twice.
  * It goes when the account goes.
  */
 return new class extends Migration
@@ -18,6 +19,7 @@ return new class extends Migration
     {
         Schema::create('campus_invitations', function (Blueprint $table): void {
             $table->foreignId('user_id')->primary()->constrained()->cascadeOnDelete();
+            $table->timestampTz('queued_at')->nullable();
             $table->timestampTz('sent_at')->nullable();
             $table->timestampTz('opted_out_at')->nullable();
         });

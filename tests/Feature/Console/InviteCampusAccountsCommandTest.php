@@ -86,7 +86,7 @@ test('a dry run prints counts, no address, and queues nothing', function (): voi
     User::factory()->create(['email' => 'orang@example.test']);
 
     inviteCampus(['--dry-run' => true])
-        ->expectsTable(['Already invited', 'Objected', 'Waiting', 'Would queue', 'Places left'], [['0', '0', '2', '2', '20']])
+        ->expectsTable(['Already invited', 'Not sent yet', 'Objected', 'Waiting', 'Would queue', 'Places left'], [['0', '0', '0', '2', '2', '20']])
         ->doesntExpectOutputToContain('kampus.ac.id')
         ->assertSuccessful();
 
@@ -174,7 +174,7 @@ test('an account that objected before the date never gets the email', function (
 
     $this->travelTo(CarbonImmutable::parse('2027-01-05 09:00:00', 'Asia/Jakarta'));
     inviteCampus()
-        ->expectsTable(['Already invited', 'Objected', 'Waiting', 'Queued', 'Places left'], [['0', '1', '0', '0', '20']])
+        ->expectsTable(['Already invited', 'Not sent yet', 'Objected', 'Waiting', 'Queued', 'Places left'], [['0', '0', '1', '0', '0', '20']])
         ->assertSuccessful();
 
     expect(invitedMailCount())->toBe(0);
@@ -189,7 +189,7 @@ test('an email still in the queue is held back after an objection or a verificat
     Queue::pushed(SendQueuedNotifications::class)->sole()->handle(app(ChannelManager::class));
 
     expect(invitedMailCount())->toBe(0)
-        ->and(CampusInvitation::query()->sole()->sent_at)->toBeNull();
+        ->and(CampusInvitation::query()->whereNotNull('sent_at')->exists())->toBeFalse();
 
     inviteCampus()->assertSuccessful();
     Queue::assertPushed(SendQueuedNotifications::class, 1);
@@ -198,12 +198,43 @@ test('an email still in the queue is held back after an objection or a verificat
     'verification' => [fn (User $user) => InstitutionVerification::factory()->create(['user_id' => $user->id])],
 ]);
 
-test('the email is never retried, so a worker that dies after sending cannot send it twice', function (): void {
+test('an email that failed after the mail server took it is not sent again by queue:retry', function (): void {
+    Queue::fake();
+    $user = User::factory()->create(['email' => 'rani@kampus.ac.id']);
+    inviteCampus()->assertSuccessful();
+    $job = Queue::pushed(SendQueuedNotifications::class)->sole();
+
+    expect($job->tries)->toBe(1)
+        ->and(CampusInvitation::query()->sole()->sent_at)->toBeNull();
+
+    // The same payload twice is what queue:retry does to a job whose worker died after the send.
+    $job->handle(app(ChannelManager::class));
+    $sentAt = CampusInvitation::query()->sole()->sent_at;
+    $this->travel(1)->hours();
+    $job->handle(app(ChannelManager::class));
+
+    // Also when the account verified in between: the record of the sent email stays.
+    InstitutionVerification::factory()->create(['user_id' => $user->id]);
+    $job->handle(app(ChannelManager::class));
+
+    expect(invitedMailCount())->toBe(1)
+        ->and($sentAt)->not->toBeNull()
+        ->and(CampusInvitation::query()->sole()->sent_at?->equalTo($sentAt))->toBeTrue();
+});
+
+test('an account held back because the limit filled up is invited by a later run', function (): void {
     Queue::fake();
     User::factory()->create(['email' => 'rani@kampus.ac.id']);
     inviteCampus()->assertSuccessful();
+    config(['sakala.campus_verification.max_active' => 0]);
+    Queue::pushed(SendQueuedNotifications::class)->sole()->handle(app(ChannelManager::class));
 
-    Queue::assertPushed(SendQueuedNotifications::class, fn (SendQueuedNotifications $job): bool => $job->tries === 1);
+    expect(invitedMailCount())->toBe(0);
+
+    config(['sakala.campus_verification.max_active' => 20]);
+    inviteCampus()
+        ->expectsTable(['Already invited', 'Not sent yet', 'Objected', 'Waiting', 'Queued', 'Places left'], [['0', '0', '0', '1', '1', '20']])
+        ->assertSuccessful();
 });
 
 test('a run that dies between the record and the queue loses the email instead of repeating it', function (): void {
@@ -231,7 +262,6 @@ test('limit and interval spread a run', function (): void {
 });
 
 test('the send time is directly under account in the export and goes with the account', function (): void {
-    Notification::fake();
     $user = User::factory()->create(['email' => 'rani@kampus.ac.id']);
     $this->actingAs($user, 'web')->getJson('/api/v1/auth/account/export')->assertOk()
         ->assertJsonPath('data.account.campus_invitation_sent_at', null)
