@@ -9,9 +9,10 @@ use App\Models\Project;
 use App\Models\User;
 
 /**
- * Changes to a project's worker processes and schedules in `audit_events`
- * (ADR-022), with the project as subject. Metadata holds IDs, names, and the
- * changed fields; never the project's variables.
+ * Changes to a project's worker processes and schedules (ADR-022), and to
+ * whether search engines may show it, in `audit_events` with the project as
+ * subject. Metadata holds IDs, names, and the changed fields; never the
+ * project's variables.
  */
 final class WorkloadAudit
 {
@@ -38,6 +39,9 @@ final class WorkloadAudit
 
     /** `actor_id` of what `schedules:dispatch` and run outcomes record. */
     public const SCHEDULER_ACTOR = 'schedules:dispatch';
+
+    /** Hidden from search engines or shown again; `metadata.search_hidden` is the new value. */
+    public const SEARCH_HIDDEN_UPDATED = 'project.search_hidden_updated';
 
     /**
      * @param  array<string, mixed>  $metadata

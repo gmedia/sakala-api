@@ -11,10 +11,12 @@ use App\Enums\RuntimeStatus;
 use App\Enums\WorkspaceRole;
 use App\Models\AgentCommand;
 use App\Models\AgentNode;
+use App\Models\AuditEvent;
 use App\Models\Deployment;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\Project\SearchHiddenRouteSync;
+use App\Support\Project\WorkloadAudit;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
@@ -250,7 +252,7 @@ test('of two overlapping changes the last one wins', function (): void {
     setSearchHidden($this, true)->assertOk();
 
     // Loaded while the value was still false.
-    app(UpdateProjectAction::class)->handle($stale, new UpdateProjectData(searchHidden: false));
+    app(UpdateProjectAction::class)->handle($stale, new UpdateProjectData(searchHidden: false), $this->user);
 
     expect($this->project->refresh()->search_hidden)->toBeFalse();
 });
@@ -306,4 +308,57 @@ test('the migration hides the projects of existing class seats and no others', f
 
     expect($inSeat->refresh()->search_hidden)->toBeTrue()
         ->and($this->project->refresh()->search_hidden)->toBeFalse();
+});
+
+test('resending many projects spaces them out per node, and a change made meanwhile does not wait its turn', function (): void {
+    $this->freezeSecond();
+    $projects = collect([$this->project]);
+    servedOn($this);
+    foreach ([1, 2] as $_) {
+        $this->project = Project::factory()->for($this->user)->create();
+        servedOn($this);
+        $projects->push($this->project);
+    }
+    Project::query()->update(['search_hidden' => true]);
+    $offsets = fn () => AgentCommand::query()->where('type', AgentCommandType::UpdateProjectSearchHidden)
+        ->orderBy('available_at')->get()->map(fn (AgentCommand $command): int => (int) now()->diffInSeconds($command->available_at))->all();
+
+    $this->artisan('projects:resend-search-hidden')->expectsOutputToContain('about 1 minute')->assertSuccessful();
+    $spacing = SearchHiddenRouteSync::BULK_SPACING_SECONDS;
+    expect($offsets())->toBe([0, $spacing, 2 * $spacing]);
+
+    $last = AgentCommand::query()->where('type', AgentCommandType::UpdateProjectSearchHidden)->orderByDesc('available_at')->firstOrFail();
+    $this->project = $projects->firstOrFail(fn (Project $project): bool => $project->id === $last->project_id);
+    setSearchHidden($this, false)->assertOk();
+    expect($offsets())->toBe([0, 0, $spacing]);
+});
+
+test('resending can name projects or take all, also ones that are shown again', function (): void {
+    servedOn($this);
+    $sent = fn (): int => AgentCommand::query()->where('type', AgentCommandType::UpdateProjectSearchHidden)->count();
+
+    $this->artisan('projects:resend-search-hidden')->assertSuccessful();
+    $this->artisan('projects:resend-search-hidden', ['--project' => ['bukan-proyek-ini']])->assertSuccessful();
+    expect($sent())->toBe(0);
+
+    $this->artisan('projects:resend-search-hidden', ['--project' => [$this->project->slug]])->assertSuccessful();
+    expect(polledCommand($this->node, searchHiddenCommands($this->project)->sole())['payload'])->toBe(['search_hidden' => false]);
+
+    AgentCommand::query()->delete();
+    $this->artisan('projects:resend-search-hidden', ['--project' => [$this->project->id]])->assertSuccessful();
+    expect($sent())->toBe(1);
+
+    AgentCommand::query()->delete();
+    $this->artisan('projects:resend-search-hidden', ['--all' => true])->assertSuccessful();
+    expect($sent())->toBe(1);
+});
+
+test('each change is recorded with who made it, and other settings are not', function (): void {
+    setSearchHidden($this, true)->assertOk();
+    setSearchHidden($this, true)->assertOk();
+
+    $event = AuditEvent::query()->where('action', WorkloadAudit::SEARCH_HIDDEN_UPDATED)->sole();
+    expect($event->actor_id)->toBe((string) $this->user->id)
+        ->and($event->subject_id)->toBe($this->project->id)
+        ->and($event->metadata['search_hidden'])->toBeTrue();
 });

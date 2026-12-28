@@ -752,7 +752,11 @@ Perubahan dikirim ke node yang menyimpan route project lewat `UpdateProjectSearc
 
 Node dengan agent lama tidak menerima field atau command ini. Selama `search_hiding_supported` `false`, `search_hidden` hanya berarti apa yang diminta: situsnya belum disembunyikan. Penempatan project tidak memperhitungkan kemampuan ini.
 
-Setelah agent sebuah node di-upgrade, project yang sudah tersembunyi sebelumnya baru mendapat header itu saat route-nya ditulis lagi, dan situs statis atau project yang tidak pernah tidur bisa lama tidak mengalaminya. Karena itu jalankan `php artisan projects:resend-search-hidden` sekali setelah upgrade. Perintah ini mengirim `UpdateProjectSearchHidden` untuk semua project yang tersembunyi dan aman diulang.
+Setelah agent sebuah node di-upgrade, project yang sudah tersembunyi sebelumnya baru mendapat header itu saat route-nya ditulis lagi, dan situs statis atau project yang tidak pernah tidur bisa lama tidak mengalaminya. Karena itu jalankan `php artisan projects:resend-search-hidden` sekali setelah upgrade. Perintah ini mengirim `UpdateProjectSearchHidden` untuk semua project yang tersembunyi dan aman diulang. `--project=<slug atau id>` memilih project tertentu, tersembunyi atau tidak, dan `--all` mengirim semuanya, misalnya kalau ada situs yang masih mengirim header padahal pilihannya sudah dimatikan.
+
+Pengirimannya dicicil: satu project per node setiap 10 detik, supaya wake dan deploy tidak ikut mengantre. Jadi 60 project di satu node butuh sekitar 10 menit, dan 360 project sekitar 1 jam; perintahnya mencetak perkiraannya. Setiap route yang berubah me-reload router node, dan itu memutus WebSocket yang terbuka di semua project node tersebut, termasuk project yang tidak disembunyikan. Jalankan di jam sepi. Route yang isinya sudah benar tidak ditulis dan router tidak di-reload. Mengubah pilihan satu project lewat Console berakibat sama, sekali saja.
+
+Setiap perubahan `search_hidden` dicatat sebagai audit event `project.search_hidden_updated` dengan nilai barunya.
 
 Halaman yang dibuat Sakala sendiri (halaman tidur, tidak tersedia, alamat tanpa aplikasi, dan error router) selalu memakai `noindex`, apa pun nilai `search_hidden`.
 

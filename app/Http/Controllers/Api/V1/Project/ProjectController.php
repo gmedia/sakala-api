@@ -95,7 +95,7 @@ final class ProjectController extends Controller
         Project $project,
         UpdateProjectAction $updateProject,
     ): ProjectResource {
-        $updatedProject = $updateProject->handle($project, $request->toData());
+        $updatedProject = $updateProject->handle($project, $request->toData(), $request->user());
 
         return ProjectResource::make($updatedProject);
     }

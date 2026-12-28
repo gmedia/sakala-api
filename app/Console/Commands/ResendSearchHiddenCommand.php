@@ -8,35 +8,57 @@ use App\Models\Project;
 use App\Services\Project\SearchHiddenRouteSync;
 use App\Support\Database\TransactionRetry;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
- * Tells the nodes about every project that is hidden from search engines.
- * Run once after agents gained `search-hidden`: a project hidden before that
- * may have a route that no deploy, sleep, or wake writes again soon, such as
- * a site served as files. Safe to repeat. See docs/API_CONVENTIONS.md.
+ * Tells the nodes about projects that are hidden from search engines. Run
+ * once after agents gained `search-hidden`: a project hidden before that may
+ * have a route that no deploy, sleep, or wake writes again soon, such as a
+ * site served as files. One project per node every BULK_SPACING_SECONDS.
+ * Safe to repeat: a route that is already right is not written, and the
+ * router not reloaded. See docs/API_CONVENTIONS.md.
  */
 final class ResendSearchHiddenCommand extends Command
 {
-    protected $signature = 'projects:resend-search-hidden';
+    protected $signature = 'projects:resend-search-hidden
+                            {--all : Also the projects that are not hidden}
+                            {--project=* : Only these projects, hidden or not, by ID or slug (repeatable)}';
 
-    protected $description = 'Send the search engine setting of every hidden project to its node again';
+    protected $description = 'Send the search engine setting of hidden projects to their nodes again';
 
     public function handle(SearchHiddenRouteSync $routes): int
     {
-        $sent = 0;
+        /** @var list<string> $only */
+        $only = array_values(array_filter((array) $this->option('project'), static fn (mixed $value): bool => is_string($value) && $value !== ''));
+        $projects = Project::query()
+            ->when($only !== [], fn (Builder $query) => $query->where(fn (Builder $named) => $named
+                ->whereIn('slug', $only)
+                ->orWhereIn('id', array_values(array_filter($only, Str::isUuid(...))))))
+            ->when($only === [] && ! $this->option('all'), fn (Builder $query) => $query->where('search_hidden', true));
 
-        foreach (Project::query()->where('search_hidden', true)->select('id')->lazyById() as $project) {
-            $command = DB::transaction(function () use ($routes, $project) {
+        /** @var array<string, int> $perNode */
+        $perNode = [];
+
+        foreach ($projects->select('id')->lazyById() as $project) {
+            DB::transaction(function () use ($routes, $project, &$perNode): void {
                 $locked = Project::query()->lockForUpdate()->find($project->id);
+                $node = $locked === null ? null : $routes->updatableNode($locked);
 
-                return $locked?->search_hidden === true ? $routes->sync($locked) : null;
+                if ($locked === null || $node === null) {
+                    return;
+                }
+
+                $turn = $perNode[$node->id] ?? 0;
+                $routes->sync($locked, delaySeconds: $turn * SearchHiddenRouteSync::BULK_SPACING_SECONDS);
+                $perNode[$node->id] = $turn + 1;
             }, TransactionRetry::ATTEMPTS);
-
-            $sent += $command === null ? 0 : 1;
         }
 
-        $this->components->info("Sent {$sent} hidden project(s) to their nodes. Projects without a workload, or on an older agent, are left out.");
+        $sent = array_sum($perNode);
+        $minutes = $perNode === [] ? 0 : (int) ceil(max($perNode) * SearchHiddenRouteSync::BULK_SPACING_SECONDS / 60);
+        $this->components->info("Sent {$sent} project(s) to their nodes, one per node every ".SearchHiddenRouteSync::BULK_SPACING_SECONDS." seconds: about {$minutes} minute(s). Projects without a workload, or on an older agent, are left out.");
 
         return self::SUCCESS;
     }

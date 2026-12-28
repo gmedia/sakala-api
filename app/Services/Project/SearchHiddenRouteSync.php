@@ -35,6 +35,13 @@ final class SearchHiddenRouteSync
     /** Seconds before a failed update is sent again. */
     public const RETRY_DELAY_SECONDS = 60;
 
+    /**
+     * Seconds between two updates of one node when many are sent at once. The
+     * node polls its oldest commands ten at a time, so a pile of them would
+     * keep wakes and deployments waiting.
+     */
+    public const BULK_SPACING_SECONDS = 10;
+
     /** Result `status` of a node that keeps no route for the project. */
     private const NO_ROUTE_STATUS = 'no_route';
 
@@ -69,6 +76,15 @@ final class SearchHiddenRouteSync
                 && $node->hasCapability(AgentCommandType::SEARCH_HIDDEN_CAPABILITY));
     }
 
+    /** The node that keeps or is getting the project's route, when it can be told. */
+    public function updatableNode(Project $project): ?AgentNode
+    {
+        $nodeId = $this->routeNodeId($project);
+        $node = $nodeId === null ? null : AgentNode::query()->find($nodeId);
+
+        return $node?->hasCapability(AgentCommandType::SEARCH_HIDDEN_CAPABILITY) === true ? $node : null;
+    }
+
     /**
      * Sends UpdateProjectSearchHidden to the node that keeps the project's
      * route. A deployment in progress counts too: its command may already
@@ -76,21 +92,26 @@ final class SearchHiddenRouteSync
      */
     public function sync(Project $project, int $attempt = 1, int $delaySeconds = 0): ?AgentCommand
     {
-        $nodeId = $this->routeNodeId($project);
-        $node = $nodeId === null ? null : AgentNode::query()->find($nodeId);
+        $node = $this->updatableNode($project);
 
-        if ($node === null || ! $node->hasCapability(AgentCommandType::SEARCH_HIDDEN_CAPABILITY)) {
+        if ($node === null) {
             return null;
         }
 
+        $availableAt = now()->addSeconds($delaySeconds);
         $pending = AgentCommand::query()
             ->where('project_id', $project->id)
             ->where('agent_node_id', $node->id)
             ->where('type', AgentCommandType::UpdateProjectSearchHidden)
             ->where('status', AgentCommandStatus::Pending)
-            ->exists();
+            ->first();
 
-        if ($pending) {
+        if ($pending !== null) {
+            // One that waits its turn does not hold up a change made now.
+            if ($pending->available_at->greaterThan($availableAt)) {
+                $pending->update(['available_at' => $availableAt]);
+            }
+
             return null;
         }
 
@@ -105,7 +126,7 @@ final class SearchHiddenRouteSync
             'payload' => [AgentCommandPayloadMaterializer::SEARCH_HIDDEN_KEY => $project->search_hidden],
             'request_context' => [self::ATTEMPT_KEY => $attempt],
             'idempotency_key' => "project-search-hidden:{$project->id}:".Str::uuid()->toString(),
-            'available_at' => now()->addSeconds($delaySeconds),
+            'available_at' => $availableAt,
         ]);
     }
 

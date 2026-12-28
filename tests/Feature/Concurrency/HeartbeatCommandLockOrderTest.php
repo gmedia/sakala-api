@@ -174,7 +174,8 @@ test('a restart chosen as a deadlock victim runs again instead of failing', func
 test('hiding a site from search engines survives being chosen as a deadlock victim', function (): void {
     $node = idleSleepNode();
     $node->update(['capabilities' => [...$node->capabilities, AgentCommandType::SEARCH_HIDDEN_CAPABILITY]]);
-    [$project] = idleSleepProject($node);
+    $owner = User::factory()->create();
+    [$project] = idleSleepProject($node, owner: $owner);
     $inserts = 0;
 
     // The node's claim holds the node row and waits for the project.
@@ -189,7 +190,7 @@ test('hiding a site from search engines survives being chosen as a deadlock vict
         }
     });
 
-    $updated = app(UpdateProjectAction::class)->handle($project, new UpdateProjectData(searchHidden: true));
+    $updated = app(UpdateProjectAction::class)->handle($project, new UpdateProjectData(searchHidden: true), $owner);
 
     // The first attempt was rolled back, so the second must save the value again.
     expect($inserts)->toBe(2)
