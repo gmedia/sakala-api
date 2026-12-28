@@ -13,6 +13,8 @@ use App\Exceptions\Institution\InstitutionVerificationRuleException;
 use App\Models\InstitutionVerification;
 use App\Models\User;
 use App\Services\Institution\CampusSignupVerification;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
 use Throwable;
 
 /**
@@ -26,6 +28,10 @@ use Throwable;
  */
 final class ConfirmEmailVerificationAction
 {
+    private const LOCK_SECONDS = 15;
+
+    private const LOCK_WAIT_SECONDS = 5;
+
     public function __construct(
         private readonly VerifyEmailAction $verify,
         private readonly ConfirmCampusVerificationAction $campus,
@@ -39,6 +45,24 @@ final class ConfirmEmailVerificationAction
      */
     public function handle(int $userId, string $hash, bool $campusAnnounced): ?CampusSignupResult
     {
+        try {
+            // Only for the answer: a second click that lands between the two
+            // commits would find no claim yet and answer `refused`.
+            return Cache::lock(self::lockKey($userId), self::LOCK_SECONDS)
+                ->block(self::LOCK_WAIT_SECONDS, fn (): ?CampusSignupResult => $this->confirm($userId, $hash, $campusAnnounced));
+        } catch (LockTimeoutException) {
+            return $this->confirm($userId, $hash, $campusAnnounced);
+        }
+    }
+
+    public static function lockKey(int $userId): string
+    {
+        return "email-verification-confirm:{$userId}";
+    }
+
+    /** @throws EmailLinkInvalidException */
+    private function confirm(int $userId, string $hash, bool $campusAnnounced): ?CampusSignupResult
+    {
         $outcome = $this->verify->handle($userId, $hash);
 
         if ($outcome === EmailVerificationOutcome::Invalid) {
@@ -49,17 +73,24 @@ final class ConfirmEmailVerificationAction
             return null;
         }
 
-        $user = User::query()->find($userId);
+        try {
+            if ($outcome === EmailVerificationOutcome::Verified) {
+                $this->claim(User::query()->findOrFail($userId), $hash);
+            }
 
-        if ($user instanceof User && $outcome === EmailVerificationOutcome::Verified) {
-            $this->claim($user, $hash);
+            return InstitutionVerification::query()->where('user_id', $userId)->where('status', InstitutionVerificationStatus::Verified)->exists()
+                ? CampusSignupResult::Verified
+                : CampusSignupResult::Refused;
+        } catch (InstitutionVerificationRuleException) {
+            // Full, taken, blocked, or revoked: the Kampus tab gives the reason when the account asks for a code.
+        } catch (Throwable $exception) {
+            report($exception);
         }
 
-        return InstitutionVerification::query()->where('user_id', $userId)->where('status', InstitutionVerificationStatus::Verified)->exists()
-            ? CampusSignupResult::Verified
-            : CampusSignupResult::Refused;
+        return CampusSignupResult::Refused;
     }
 
+    /** @throws InstitutionVerificationRuleException */
     private function claim(User $user, string $hash): void
     {
         // The hash is of the address whose mailbox pressed the button.
@@ -69,12 +100,6 @@ final class ConfirmEmailVerificationAction
             return;
         }
 
-        try {
-            $this->campus->handleLoginEmail($user, $user->email);
-        } catch (InstitutionVerificationRuleException) {
-            // Full, taken, blocked, or revoked: the Kampus tab gives the reason when the account asks for a code.
-        } catch (Throwable $exception) {
-            report($exception);
-        }
+        $this->campus->handleLoginEmail($user, $user->email);
     }
 }

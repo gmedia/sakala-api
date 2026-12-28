@@ -72,9 +72,9 @@ return [
         // Per minute per Edge address: GET edge/v1/routes, polled every few
         // seconds by each Edge instance.
         'edge' => (int) env('SAKALA_EDGE_RATE_LIMIT', 120),
-        // Per minute per IP: the signed one-click unsubscribe link in alert emails.
         // Per minute per IP: the button after a verification or email change link.
         'email_link' => (int) env('SAKALA_EMAIL_LINK_RATE_LIMIT', 60),
+        // Per minute per IP: the signed one-click unsubscribe link in alert emails.
         'notification_unsubscribe' => (int) env('SAKALA_NOTIFICATION_UNSUBSCRIBE_RATE_LIMIT', 10),
         // Per hour per IP: the public abuse report form.
         'abuse_report' => (int) env('SAKALA_ABUSE_REPORT_RATE_LIMIT', AbuseReportRules::DEFAULT_REPORTS_PER_HOUR),

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\Auth\ConfirmEmailVerificationAction;
 use App\Actions\Auth\ResetPasswordAction;
 use App\Actions\Institution\ConfirmCampusVerificationAction;
 use App\Actions\Institution\InstallCampusProfileAction;
@@ -19,7 +20,10 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Notifications\Auth\VerifyEmailNotification;
 use App\Services\Institution\CampusVerificationCode;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Schema;
@@ -239,5 +243,29 @@ test('a failed campus lookup leaves the confirmation page and the button working
 
     expect($query)->not->toContain('campus');
     pressSignupButton($this, $query)->assertOk()->assertJsonPath('data.campus_verification', null);
+    expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
+});
+
+test('a click that overlaps another waits for it, so it cannot answer before the claim is there', function (): void {
+    $user = newCampusAccount();
+    $query = signupPageQuery($this, $user);
+    $free = null;
+    // Runs between the commit of the email and the claim.
+    Event::listen(Verified::class, function () use ($user, &$free): void {
+        $free = Cache::lock(ConfirmEmailVerificationAction::lockKey($user->id), 1)->get();
+    });
+
+    pressSignupButton($this, $query)->assertOk()->assertJsonPath('data.campus_verification', 'verified');
+
+    expect($free)->toBeFalse()
+        ->and(Cache::lock(ConfirmEmailVerificationAction::lockKey($user->id), 1)->get())->toBeTrue();
+});
+
+test('a campus table that cannot be read at the click still leaves the email verified and answers', function (): void {
+    $user = newCampusAccount();
+    $query = signupPageQuery($this, $user);
+    Schema::rename('institution_verifications', 'institution_verifications_away');
+
+    pressSignupButton($this, $query)->assertOk()->assertJsonPath('data.campus_verification', 'refused');
     expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
 });

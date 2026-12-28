@@ -381,7 +381,8 @@ punya kedua halamannya; tanpa halaman itu pendaftaran tidak bisa diselesaikan.
 Halaman dibuka dengan query `user`, `hash`, `expires`, `signature`, dan kadang
 `campus=1`. Yang wajib dilakukan Console:
 
-1. Jangan mengirim `POST` saat halaman dimuat, hanya saat tombol ditekan.
+1. Jangan mengirim `POST` saat halaman dimuat, hanya saat tombol ditekan, dan
+   matikan tombolnya selama request berjalan.
 2. Kirim query itu apa adanya, tanpa body, session, atau CSRF token. Urutan dan
    encoding-nya ikut ditandatangani.
 3. Beri tahu orang yang tidak mendaftar atau tidak meminta ganti email untuk
