@@ -39,3 +39,16 @@ test('the abuse report form is left out of the access log', function (): void {
         ->toMatch('#^\s*~\^/api/v1/public/abuse-reports 0;$#m')
         ->toContain('if=$sakala_access_loggable;');
 });
+
+test('the signed links of emails are left out of the access log', function (string $uri): void {
+    preg_match_all('/^\s*~(\S+) 0;$/m', (string) file_get_contents(base_path('docker/nginx/default.conf')), $patterns);
+
+    $matching = array_filter($patterns[1], fn (string $pattern): bool => preg_match('#'.$pattern.'#', $uri) === 1);
+
+    expect($matching)->not->toBeEmpty();
+})->with([
+    'verify an address' => '/auth/email/verify/1/abc?expires=1&signature=x',
+    'change an address' => '/auth/email/change/1/abc?expires=1&signature=x',
+    'the button of either' => '/api/v1/public/email/verify?expires=1&signature=x',
+    'end a subscription' => '/api/v1/public/notifications/unsubscribe?signature=x',
+]);
