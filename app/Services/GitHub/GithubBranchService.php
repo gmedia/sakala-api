@@ -6,7 +6,6 @@ namespace App\Services\GitHub;
 
 use App\Exceptions\GitHub\GithubRateLimitedException;
 use App\Exceptions\GitHub\GithubUnavailableException;
-use App\Models\GithubInstallation;
 use App\Models\Project;
 use App\Models\User;
 use App\Rules\GitBranchName;
@@ -15,6 +14,7 @@ use App\Support\GitHub\RepositoryParser;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use SensitiveParameter;
 
 final class GithubBranchService
 {
@@ -127,12 +127,14 @@ final class GithubBranchService
     }
 
     /**
+     * The head of `$branch`, only when a branch of exactly that name exists.
+     *
      * @param  bool  $revalidate  Ask GitHub even within the cache window, because a
      *                            deployment right after a push must get that push.
      * @return array{sha: string, message: string}
      *
      * @throws GithubRateLimitedException when limited and no earlier head is cached
-     * @throws ValidationException when the branch is missing or has no commits
+     * @throws ValidationException on `branch` when the branch is missing or its name is not valid
      * @throws HttpResponseException when the GitHub App lost access
      * @throws GithubUnavailableException when GitHub fails
      */
@@ -141,84 +143,49 @@ final class GithubBranchService
         string $branch,
         bool $revalidate = false,
     ): array {
-        $installation = $project->github_installation_id === null ? null : $project->githubInstallation;
-        if ($project->github_installation_id !== null && $installation === null) {
-            $this->throwRepositoryAccessRemoved();
-        }
+        $this->ensureValidBranchName($branch);
 
-        $commits = $installation === null
-            ? $this->publicBranchCommits($project, $branch, $revalidate)
-            : $this->installationBranchCommits($project, $installation, $branch);
-
-        if (! is_array($commits) || $commits === []) {
-            throw ValidationException::withMessages([
-                'branch' => [
-                    'Branch yang dipilih belum punya commit. Push minimal satu commit, lalu coba lagi.',
-                ],
-            ]);
-        }
-
-        return [
-            'sha' => $commits[0]['sha'],
-            // The subject line, read like a pushed commit's (`\r\n`, control characters, broken UTF-8).
-            'message' => CommitMessage::subject((string) $commits[0]['commit']['message']) ?? '',
-        ];
+        return $this->branchHead($project, $this->installationToken($project), $branch, $revalidate);
     }
 
     /**
      * A commit a member named, full or abbreviated, checked to be in the
-     * history of `$branch`: GitHub compares the branch with it, and only
-     * `identical` (the head) or `behind` (an ancestor) pass. That keeps out a
-     * commit that exists in the repository but was never on the branch, such
-     * as a pull request from a fork, which `git fetch` by SHA would still find.
+     * history of `$branch`: GitHub compares the branch's head with it, and
+     * only `identical` (the head) or `behind` (an ancestor) pass. That keeps
+     * out a commit that exists in the repository but was never on the branch,
+     * such as a pull request from a fork, which `git fetch` by SHA would
+     * still find. The comparison starts from the SHA of the head, because
+     * GitHub would resolve a name there that is no branch.
      *
      * @return array{sha: string, message: string}
      *
      * @throws GithubRateLimitedException when limited and nothing is cached
      * @throws ValidationException on `commit_sha` when the commit is unknown or not on the branch, on `branch`
-     *                             when the project's branch is no valid Git branch name
+     *                             when the branch is missing or its name is not valid
      * @throws HttpResponseException when the GitHub App lost access
      * @throws GithubUnavailableException when GitHub fails
      */
     public function getCommitOnBranch(Project $project, string $branch, string $commit): array
     {
-        // A branch saved before GitBranchName could hold `..` or `.` segments, which must not reach the URL path.
-        if (! GitBranchName::isValid($branch)) {
-            throw ValidationException::withMessages([
-                'branch' => ['Nama branch proyek ini tidak sah untuk Git, jadi commit-nya tidak bisa diperiksa. Ganti branch di Pengaturan proyek.'],
-            ]);
+        $this->ensureValidBranchName($branch);
+
+        $token = $this->installationToken($project);
+        // Asked again every time: a force push can take a commit off the branch.
+        $head = $this->branchHead($project, $token, $branch, revalidate: true);
+
+        if (strtolower($commit) === $head['sha']) {
+            return $head;
         }
 
-        $installation = $project->github_installation_id === null ? null : $project->githubInstallation;
-        if ($project->github_installation_id !== null && $installation === null) {
-            $this->throwRepositoryAccessRemoved();
-        }
+        // Between two fixed commits the answer does not change, so a cached one is as good as a new one.
+        [$status, $json] = $this->read(
+            "/repos/{$project->repository_full_name}/compare/{$head['sha']}...{$commit}",
+            $token,
+            revalidate: false,
+        );
 
-        $uri = "/repos/{$project->repository_full_name}/compare/".self::compareRef($branch)."...{$commit}";
-
-        if ($installation === null) {
-            if (! $this->publicRepositoryIsReadable((string) $project->repository_full_name)) {
-                $this->throwBranchNotFound();
-            }
-
-            // Asked again every time, like a branch head: a force push can take a commit off the branch.
-            $response = $this->publicReader->get($uri, [], GithubPublicReader::TTL_BRANCH_HEAD_SECONDS, revalidate: true);
-            $status = $response->status;
-            $json = $response->json;
-        } else {
-            $token = $this->installationTokens->for($installation);
-            $raw = $this->githubClient->get($uri, $token);
-            $status = $raw->status();
-            $json = $raw->json();
-
-            // GitHub answers 404 both for an unknown commit and for a repository the App can no longer
-            // read. Only then is the repository asked for, to tell the two apart like a branch head does.
-            if ($status === 404 && $this->githubClient->get("/repos/{$project->repository_full_name}", $token)->status() === 404) {
-                $this->throwRepositoryAccessRemoved();
-            }
-        }
-
-        // GitHub answers an unknown commit (or a branch gone meanwhile) with 404, and some malformed ones with 422.
+        // GitHub answers an unknown commit with 404, and some malformed ones with 422. The repository
+        // itself was readable a moment ago, when the head was read.
         if (in_array($status, [404, 422], true)) {
             throw ValidationException::withMessages([
                 'commit_sha' => ["Commit {$commit} tidak ditemukan di repository. Periksa lagi SHA-nya."],
@@ -241,69 +208,120 @@ final class GithubBranchService
             ]);
         }
 
+        return $this->commit($sha, $json['merge_base_commit']['commit']['message'] ?? null);
+    }
+
+    /**
+     * Name, SHA, and message come from one answer, so nothing can change
+     * between the check and the read. `branches/{branch}` finds branches
+     * only, but it follows a rename to the new name and ignores a leading
+     * `refs/heads/`, so the name it answers with has to be the one asked for.
+     *
+     * @return array{sha: string, message: string}
+     */
+    private function branchHead(Project $project, #[SensitiveParameter] ?string $token, string $branch, bool $revalidate): array
+    {
+        $repositoryUri = "/repos/{$project->repository_full_name}";
+
+        if ($token === null && ! $this->publicRepositoryIsReadable((string) $project->repository_full_name)) {
+            $this->throwBranchNotFound();
+        }
+
+        [$status, $json] = $this->read("{$repositoryUri}/branches/".self::pathSegments($branch), $token, $revalidate);
+
+        // GitHub answers 404 both for a missing branch and for a repository the App can no longer
+        // read. Only then is the repository asked for, to tell the two apart.
+        if ($status === 404 && $token !== null) {
+            $repositoryStatus = $this->githubClient->get($repositoryUri, $token)->status();
+
+            if ($repositoryStatus === 404) {
+                $this->throwRepositoryAccessRemoved();
+            }
+
+            if ($repositoryStatus >= 400) {
+                $this->throwBranchHeadUnavailable();
+            }
+        }
+
+        if ($status === 404) {
+            $this->throwBranchNotFound();
+        }
+
+        $name = $json['name'] ?? null;
+        $sha = $json['commit']['sha'] ?? null;
+
+        if ($status >= 400 || ! is_string($name) || ! is_string($sha)) {
+            $this->throwBranchHeadUnavailable();
+        }
+
+        if ($name !== $branch) {
+            $this->throwBranchNotFound();
+        }
+
+        return $this->commit($sha, $json['commit']['commit']['message'] ?? null);
+    }
+
+    /** @return array{sha: string, message: string} */
+    private function commit(string $sha, mixed $message): array
+    {
         return [
             'sha' => strtolower($sha),
-            'message' => CommitMessage::subject((string) ($json['merge_base_commit']['commit']['message'] ?? '')) ?? '',
+            // The subject line, read like a pushed commit's (`\r\n`, control characters, broken UTF-8).
+            'message' => CommitMessage::subject(is_string($message) ? $message : '') ?? '',
         ];
     }
 
     /**
-     * A branch name in a compare path: every character escaped except the `/` GitHub expects as is.
-     * GitBranchName, checked before, keeps out `.` and `..` segments.
+     * With the GitHub App's token when the project has one, else through the shared public cache.
+     *
+     * @return array{int, mixed}
      */
-    private static function compareRef(string $branch): string
+    private function read(string $uri, #[SensitiveParameter] ?string $token, bool $revalidate): array
     {
-        return str_replace('%2F', '/', rawurlencode($branch));
+        if ($token !== null) {
+            $response = $this->githubClient->get($uri, $token);
+
+            return [$response->status(), $response->json()];
+        }
+
+        $response = $this->publicReader->get($uri, [], GithubPublicReader::TTL_BRANCH_HEAD_SECONDS, $revalidate);
+
+        return [$response->status, $response->json];
     }
 
-    private function publicBranchCommits(Project $project, string $branch, bool $revalidate): mixed
+    /** The token of the project's GitHub App installation, or null for a public repository. */
+    private function installationToken(Project $project): ?string
     {
-        if (! $this->publicRepositoryIsReadable((string) $project->repository_full_name)) {
-            $this->throwBranchNotFound();
+        if ($project->github_installation_id === null) {
+            return null;
         }
 
-        $response = $this->publicReader->get(
-            "/repos/{$project->repository_full_name}/commits",
-            ['sha' => $branch, 'per_page' => 1],
-            GithubPublicReader::TTL_BRANCH_HEAD_SECONDS,
-            $revalidate,
-        );
+        $installation = $project->githubInstallation;
 
-        if ($response->notFound()) {
-            $this->throwBranchNotFound();
-        }
-
-        if ($response->failed()) {
-            throw new GithubUnavailableException(
-                'Sakala belum bisa mengambil commit terbaru dari GitHub. Coba lagi beberapa saat lagi.',
-            );
-        }
-
-        return $response->json;
-    }
-
-    private function installationBranchCommits(Project $project, GithubInstallation $installation, string $branch): mixed
-    {
-        $response = $this->githubClient->get(
-            "/repos/{$project->repository_full_name}/commits",
-            $this->installationTokens->for($installation),
-            [
-                'sha' => $branch,
-                'per_page' => 1,
-            ]
-        );
-
-        if ($response->status() === 404) {
+        if ($installation === null) {
             $this->throwRepositoryAccessRemoved();
         }
 
-        if ($response->failed()) {
-            throw new GithubUnavailableException(
-                'Sakala belum bisa mengambil commit terbaru dari GitHub. Coba lagi beberapa saat lagi.',
-            );
-        }
+        return $this->installationTokens->for($installation);
+    }
 
-        return $response->json();
+    /** A branch saved before GitBranchName could hold `..` or `.` segments, which must not reach the URL path. */
+    private function ensureValidBranchName(string $branch): void
+    {
+        if (! GitBranchName::isValid($branch)) {
+            throw ValidationException::withMessages([
+                'branch' => ['Nama branch proyek ini tidak sah untuk Git, jadi commit-nya tidak bisa diperiksa. Ganti branch di Pengaturan proyek.'],
+            ]);
+        }
+    }
+
+    /**
+     * A branch name in a URL path: every character escaped except the `/` GitHub expects as is.
+     * GitBranchName, checked before, keeps out `.` and `..` segments.
+     */
+    private static function pathSegments(string $branch): string
+    {
+        return str_replace('%2F', '/', rawurlencode($branch));
     }
 
     private function throwRepositoryNotFound(): never
@@ -322,6 +340,13 @@ final class GithubBranchService
                 'Branch yang dipilih tidak ditemukan di repository. Periksa nama branch-nya atau pilih branch lain.',
             ],
         ]);
+    }
+
+    private function throwBranchHeadUnavailable(): never
+    {
+        throw new GithubUnavailableException(
+            'Sakala belum bisa mengambil commit terbaru dari GitHub. Coba lagi beberapa saat lagi.',
+        );
     }
 
     private function throwRepositoryAccessRemoved(): never

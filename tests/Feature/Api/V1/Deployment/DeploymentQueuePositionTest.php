@@ -122,9 +122,7 @@ test('creating a deployment answers with its position', function (): void {
     $this->node->update(['capabilities' => ['docker-runtime', 'dockerfile-build', 'railpack-build', 'caddy-file-routing']]);
     queueDeployment($this->node, DeploymentStatus::Building, 2);
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => '0123456789abcdef0123456789abcdef01234567', 'commit' => ['message' => 'feat: antre']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('0123456789abcdef0123456789abcdef01234567', 'feat: antre'),
         '*' => Http::response([], 404),
     ]);
     $this->actingAs($this->owner, 'web')

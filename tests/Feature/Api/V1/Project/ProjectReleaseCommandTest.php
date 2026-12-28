@@ -28,9 +28,7 @@ const RELEASE_COMMAND = 'php artisan migrate --force';
 
 beforeEach(function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => '9c1f0e2d3b4a5968778695a4b3c2d1e0f9a8b7c6', 'commit' => ['message' => 'feat: release command']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('9c1f0e2d3b4a5968778695a4b3c2d1e0f9a8b7c6', 'feat: release command'),
     ]);
 });
 

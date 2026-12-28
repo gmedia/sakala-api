@@ -149,9 +149,7 @@ test('a deployment is refused while the store is not ready or its password is un
 
 test('a manual deployment answers 409 VALKEY_NOT_READY through the API', function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => WORKER_COMMIT, 'commit' => ['message' => 'feat: valkey']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead(WORKER_COMMIT, 'feat: valkey'),
     ]);
     ['team' => $team, 'project' => $project, 'valkey' => $valkey] = projectWithValkey();
     $valkey->update(['status' => ValkeyStatus::Failed]);

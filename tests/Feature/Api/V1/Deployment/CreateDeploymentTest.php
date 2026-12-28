@@ -25,14 +25,7 @@ function fakeGithubCommit(
     string $message = 'fix: refactor auth handler',
 ): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            [
-                'sha' => $sha,
-                'commit' => [
-                    'message' => $message,
-                ],
-            ],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead($sha, $message),
     ]);
 }
 
@@ -299,14 +292,7 @@ test('deployment branch must match project branch', function (): void {
 
 test('deployment uses latest commit from the selected branch', function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            [
-                'sha' => 'abc123456789',
-                'commit' => [
-                    'message' => "feat: latest deployment\nsecond line",
-                ],
-            ],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('abc123456789', "feat: latest deployment\nsecond line"),
     ]);
 
     Queue::fake();
@@ -347,39 +333,7 @@ test('deployment uses latest commit from the selected branch', function (): void
 
 test('deployment fails when github branch does not exist', function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([], 404),
-    ]);
-
-    Queue::fake();
-
-    $user = User::factory()->create();
-
-    $project = Project::factory()->create([
-        'user_id' => $user->id,
-        'branch' => 'main',
-    ]);
-
-    $this
-        ->actingAs($user, 'web')
-        ->postJson(
-            "/api/v1/app/projects/{$project->id}/deployments",
-            [
-                'branch' => 'main',
-            ],
-        )
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors([
-            'branch',
-        ]);
-
-    $this->assertDatabaseCount('deployments', 0);
-
-    Queue::assertNothingPushed();
-});
-
-test('deployment fails when github branch has no commits', function (): void {
-    Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([], 200),
+        'api.github.com/repos/*/branches/*' => Http::response([], 404),
     ]);
 
     Queue::fake();
@@ -411,7 +365,7 @@ test('deployment fails when github branch has no commits', function (): void {
 
 test('deployment fails when github request fails', function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response(
+        'api.github.com/repos/*/branches/*' => Http::response(
             ['message' => 'Internal Server Error'],
             500,
         ),
@@ -452,14 +406,7 @@ test('creating deployment dispatches simulated deployment job', function (): voi
     ]);
 
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            [
-                'sha' => 'abc123456789',
-                'commit' => [
-                    'message' => 'feat: latest deployment',
-                ],
-            ],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('abc123456789', 'feat: latest deployment'),
     ]);
 
     $response = $this
@@ -495,14 +442,7 @@ test('same idempotency key returns existing deployment without creating another 
     ]);
 
     Http::fakeSequence()
-        ->push([
-            [
-                'sha' => 'abc123456789',
-                'commit' => [
-                    'message' => 'feat: latest deployment',
-                ],
-            ],
-        ], 200)
+        ->push(githubBranchBody('abc123456789', 'feat: latest deployment'))
         ->push([
             'message' => 'Internal Server Error',
         ], 500);

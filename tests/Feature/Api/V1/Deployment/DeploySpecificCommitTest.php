@@ -37,7 +37,7 @@ beforeEach(function (): void {
 });
 
 /**
- * GitHub's compare answer for `main...<commit>`: `behind` (an ancestor of the
+ * GitHub's compare answer for `<head of main>...<commit>`: `behind` (an ancestor of the
  * head), `identical` (the head), or `ahead`/`diverged` (not on the branch).
  */
 function pinnedCompare(string $sha, string $status = 'behind', string $message = "fix: pinned\n\nbody"): array
@@ -59,9 +59,7 @@ function pinnedGithub(array|int $compare): void
         'api.github.com/repos/*/compare/*' => is_int($compare)
             ? Http::response(['message' => 'error'], $compare)
             : Http::response($compare, 200),
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => PINNED_BRANCH_HEAD, 'commit' => ['message' => 'feat: head']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead(PINNED_BRANCH_HEAD, 'feat: head'),
     ]);
 }
 
@@ -71,14 +69,12 @@ function pinnedGithubOnBranch(string ...$commits): void
     $stubs = [];
 
     foreach ($commits as $commit) {
-        $stubs["api.github.com/repos/*/compare/main...{$commit}"] = Http::response(pinnedCompare($commit), 200);
+        $stubs['api.github.com/repos/*/compare/'.PINNED_BRANCH_HEAD."...{$commit}"] = Http::response(pinnedCompare($commit), 200);
     }
 
     Http::fake([
         ...$stubs,
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => PINNED_BRANCH_HEAD, 'commit' => ['message' => 'feat: head']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead(PINNED_BRANCH_HEAD, 'feat: head'),
     ]);
 }
 
@@ -131,8 +127,7 @@ test('a member deploys a commit from the branch history; the agent gets its full
         ->and($deployment->settings_source_deployment_id)->toBeNull()
         ->and($deployment->rollback_target_deployment_id)->toBeNull();
 
-    Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/compare/main...'.PINNED_UNDEPLOYED_COMMIT));
-    Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/commits'));
+    Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/compare/'.PINNED_BRANCH_HEAD.'...'.PINNED_UNDEPLOYED_COMMIT));
 });
 
 test('an abbreviated or uppercase SHA resolves to the full lowercase SHA GitHub names', function (string $typed): void {
@@ -143,7 +138,7 @@ test('an abbreviated or uppercase SHA resolves to the full lowercase SHA GitHub 
         ->assertCreated()
         ->assertJsonPath('data.commit_sha', PINNED_UNDEPLOYED_COMMIT);
 
-    Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/compare/main...'.strtolower(trim($typed))));
+    Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/compare/'.PINNED_BRANCH_HEAD.'...'.strtolower(trim($typed))));
 })->with([
     'seven characters' => ['abcdef0'],
     'uppercase' => ['ABCDEF0123'],
@@ -159,7 +154,7 @@ test('the branch head itself is accepted', function (): void {
         ->assertJsonPath('data.commit_sha', PINNED_BRANCH_HEAD);
 });
 
-test('a branch name with a slash goes into the compare path as GitHub expects', function (): void {
+test('a branch name with a slash goes into the branch path as GitHub expects', function (): void {
     pinnedGithub(pinnedCompare(PINNED_UNDEPLOYED_COMMIT));
     rollbackNode();
     ['team' => $team, 'project' => $project] = rollbackProject(attributes: ['branch' => 'release/v1.0']);
@@ -168,7 +163,7 @@ test('a branch name with a slash goes into the compare path as GitHub expects', 
         ->postJson("/api/v1/app/projects/{$project->id}/deployments", ['branch' => 'release/v1.0', 'commit_sha' => PINNED_UNDEPLOYED_COMMIT])
         ->assertCreated();
 
-    Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/compare/release/v1.0...'.PINNED_UNDEPLOYED_COMMIT));
+    Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/branches/release/v1.0'));
 });
 
 test('a token deploying a commit is audited without its IP or user agent', function (): void {
@@ -466,8 +461,9 @@ function pinnedInstallationProject(): Project
     ]);
 }
 
-test('through the GitHub App, a 404 for a readable repository is an unknown commit', function (): void {
+test('through the GitHub App, a 404 of the comparison is an unknown commit', function (): void {
     Http::fake([
+        'api.github.com/repos/sakala/private-app/branches/*' => githubBranchHead(PINNED_BRANCH_HEAD, 'feat: head'),
         'api.github.com/repos/sakala/private-app/compare/*' => Http::response(['message' => 'Not Found'], 404),
         'api.github.com/repos/sakala/private-app' => Http::response(['id' => 777, 'full_name' => 'sakala/private-app'], 200),
     ]);
@@ -481,7 +477,7 @@ test('through the GitHub App, a 404 for a readable repository is an unknown comm
 
 test('through the GitHub App, a 404 for the repository too is lost access, 409 like a branch head', function (): void {
     Http::fake([
-        'api.github.com/repos/sakala/private-app/compare/*' => Http::response(['message' => 'Not Found'], 404),
+        'api.github.com/repos/sakala/private-app/branches/*' => Http::response(['message' => 'Not Found'], 404),
         'api.github.com/repos/sakala/private-app' => Http::response(['message' => 'Not Found'], 404),
     ]);
     $project = pinnedInstallationProject();

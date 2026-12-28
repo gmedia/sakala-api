@@ -45,9 +45,7 @@ function inspectionHeaders(AgentNode $node, string $token = 'inspection-token'):
 function fakeInspectionCommit(string $sha = INSPECTION_SHA): void
 {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => $sha, 'commit' => ['message' => 'feat: initial']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead($sha, 'feat: initial'),
     ]);
 }
 

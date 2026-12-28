@@ -32,9 +32,7 @@ function runtimeWindowDeployment(): Deployment
     config(['sakala.deployments.simulate' => true]);
     Queue::fake();
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => '3e91b22a2e560a9f42b9d0921ca9b66c94462e5d', 'commit' => ['message' => 'feat: runtime window']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('3e91b22a2e560a9f42b9d0921ca9b66c94462e5d', 'feat: runtime window'),
     ]);
     $user = User::factory()->create();
     $project = Project::factory()->for($user)->create([

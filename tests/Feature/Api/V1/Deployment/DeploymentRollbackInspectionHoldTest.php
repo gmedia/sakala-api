@@ -19,7 +19,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     Mail::fake();
-    Http::fake(['api.github.com/repos/*/commits*' => Http::response([['sha' => ROLLBACK_NEW_COMMIT, 'commit' => ['message' => 'feat: head']]], 200)]);
+    Http::fake(['api.github.com/repos/*/branches/*' => githubBranchHead(ROLLBACK_NEW_COMMIT, 'feat: head')]);
     config(['sakala.deployments.inspection_wait_seconds' => 900]);
 });
 

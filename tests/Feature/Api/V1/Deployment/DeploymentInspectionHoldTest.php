@@ -30,9 +30,7 @@ const HOLD_TOKEN = 'hold-token';
 
 beforeEach(function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => HOLD_SHA, 'commit' => ['message' => 'feat: serve with nginx']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead(HOLD_SHA, 'feat: serve with nginx'),
     ]);
     config(['sakala.deployments.inspection_wait_seconds' => 900]);
 

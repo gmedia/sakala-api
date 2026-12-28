@@ -34,9 +34,7 @@ const BUCKET_ROTATION_LIVE_COMMIT = 'b1c2d3e4f5a6978877869504a3b2c1d0e9f8a7b6';
 
 beforeEach(function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => 'ffffffffffffffffffffffffffffffffffffffff', 'commit' => ['message' => 'feat: newer commit']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('ffffffffffffffffffffffffffffffffffffffff', 'feat: newer commit'),
     ]);
 });
 
