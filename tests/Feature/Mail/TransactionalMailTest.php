@@ -560,7 +560,7 @@ test('a legal change reaches every verified account once, with the date, the cha
         ->and($text)->toContain('Versi baru, privasi-v7, berlaku mulai 1 Maret 2027. Sampai tanggal itu, yang berlaku masih privasi-v6.')
         ->and($text)->toContain('- Alert di Telegram bisa memuat nomor laporan, kategori, sumber, dan slug proyek, tetapi tidak memuat isi laporan atau identitas pelapor.')
         ->and($text)->toContain('tidak meminta persetujuanmu')
-        ->and(substr_count($html, '<li'))->toBe(8);
+        ->and(substr_count($html, '<li'))->toBe(9);
 
     expectAddressLink($email, (string) config('sakala.contact.privacy_email'));
 
@@ -609,7 +609,7 @@ test('the terms, the acceptable use policy, and the privacy notice are announced
 
     expect(deliveredMail())->toHaveCount(1)
         ->and($email->getSubject())->toBe('Dokumen hukum Sakala berubah mulai 1 Maret 2027')
-        ->and(substr_count((string) $email->getHtmlBody(), '<li'))->toBe(22)
+        ->and(substr_count((string) $email->getHtmlBody(), '<li'))->toBe(23)
         ->and($text)->toContain('Yang berubah di Syarat Layanan (syarat-v2, menggantikan syarat-v1):')
         ->and($text)->toContain('Yang berubah di Kebijakan Penggunaan Wajar (penggunaan-wajar-v2, menggantikan penggunaan-wajar-v1):')
         ->and($text)->toContain('Yang berubah di Pemberitahuan Privasi (privasi-v7, menggantikan privasi-v6):')

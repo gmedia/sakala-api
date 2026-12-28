@@ -324,7 +324,7 @@ test('privasi-v6 has a summary that follows privasi-v5', function (): void {
         ->and($change->document)->toBe(LegalDocument::PrivacyNotice)
         ->and($change->version)->toBe('privasi-v6')
         ->and($change->previousVersion)->toBe('privasi-v5')
-        ->and($change->changes)->toHaveCount(10)
+        ->and($change->changes)->toHaveCount(11)
         ->and(collect($change->changes)->every(fn (string $line): bool => trim($line) !== ''))->toBeTrue()
         ->and(app(LegalChangeCatalog::class)->find('privasi-v5'))->not->toBeNull();
 });
@@ -368,7 +368,7 @@ test('the three documents that change together have a summary that follows the v
 })->with([
     ['syarat-v2', LegalDocument::Terms, 'syarat-v1', 8],
     ['penggunaan-wajar-v2', LegalDocument::AcceptableUse, 'penggunaan-wajar-v1', 6],
-    ['privasi-v7', LegalDocument::PrivacyNotice, 'privasi-v6', 8],
+    ['privasi-v7', LegalDocument::PrivacyNotice, 'privasi-v6', 9],
 ]);
 
 test('each of them is announced before its date, and refused from then', function (string $version, string $key, string $previous): void {
