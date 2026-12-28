@@ -1252,6 +1252,18 @@ Tambahan di dalam protocol revision 4 untuk custom domain project, cocok dengan 
 
 Fixture: `commands/deploy-project-custom-domains.json`, `commands/wake-project-custom-domains.json`, `commands/update-project-domains.json`, `failures/custom-domain-failures.json`, dan `edge/route-table-custom-domains.json`, disalin dari `examples/` agent di commit itu dan diputar ulang oleh `CustomDomainAgentContractTest` dan `EdgeCustomRoutesTest`.
 
+### Mesin pencari
+
+Tambahan di dalam protocol revision 4 untuk menyembunyikan situs project dari mesin pencari, cocok dengan sakala-agent branch `feat/indexing` (belum bertag): `docs/AGENT_API.md` bagian "Mesin pencari" dan `docs/COMPATIBILITY.md` bagian "Revision 4 additions for hiding a site from search engines". Hanya untuk node yang mengiklankan capability `search-hidden`; node lain menerima payload yang sama seperti sebelumnya. Dari sisi pengguna: [Mesin pencari](API_CONVENTIONS.md#mesin-pencari).
+
+- **`search_hidden`** (boolean) di payload `DeployProject`, `WakeProject`, `RestartProject`, dan `SleepProject`: nilai `projects.search_hidden` saat node melakukan poll, seperti `custom_domains`. Selalu dikirim ke node yang mampu, juga saat `false`.
+- **`UpdateProjectSearchHidden`**, ditambahkan setelah `UpdateProjectDomains`: `project_id` project, `deployment_id` `null`, payload `{ search_hidden }` yang juga diisi saat poll. Dipin saat dibuat ke node yang menyimpan route project, tanpa `expires_at`, tidak diblokir project yang ditangguhkan, dan bukan command lifecycle. Paling banyak satu yang `Pending` per project dan node.
+- **Hasil** `{ status, search_hidden }` dengan `status` `updated`, `unchanged`, atau `no_route`. Bila `search_hidden` yang ditulis berbeda dari nilai project saat hasilnya datang (diubah antara poll dan claim), command-nya dikirim sekali lagi. `no_route` tidak dikirim ulang.
+- **Kegagalan** dikirim ulang 60 detik kemudian, paling banyak 5 kali, lalu dicatat di log error. Lease yang habis juga mengirim ulang.
+- **Event** `workload.search_hidden.updated` disimpan seperti event lain, tanpa perlakuan khusus.
+
+Fixture: `commands/update-project-search-hidden.json` dan `commands/wake-project-search-hidden.json`, disalin dari `examples/` agent dan diputar ulang oleh `ProjectSearchHiddenTest`.
+
 ### Situs statis tanpa container
 
 Tambahan di dalam protocol revision 4, cocok dengan sakala-agent main `6982b9d` (PR #167, belum bertag): `docs/AGENT_API.md` bagian "Situs statis tanpa container", `docs/COMPATIBILITY.md` bagian "Revision 4 additions for static sites without a container", dan `docs/CONFIGURATION.md`. Semuanya mati selama `SAKALA_STATIC_FILES_ENABLED` mati.

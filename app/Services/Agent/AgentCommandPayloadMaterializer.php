@@ -8,6 +8,7 @@ use App\Enums\AgentCommandType;
 use App\Exceptions\Agent\CommandConflictException;
 use App\Models\AgentCommand;
 use App\Models\AgentNode;
+use App\Models\Project;
 use App\Models\ProjectDomain;
 use App\Services\CustomDomain\CustomDomainPolicy;
 use App\Support\Runtime\RuntimeFeatures;
@@ -29,6 +30,9 @@ final class AgentCommandPayloadMaterializer
     /** Key of a project's custom domains on the route-writing commands and UpdateProjectDomains (ADR-024). */
     public const CUSTOM_DOMAINS_KEY = 'custom_domains';
 
+    /** Key of whether search engines are asked to leave the site out, on the route-writing commands and UpdateProjectSearchHidden. */
+    public const SEARCH_HIDDEN_KEY = 'search_hidden';
+
     /** Key of the static site request on DeployProject (sakala-agent `static-files`). */
     public const STATIC_FILES_KEY = 'static_files';
 
@@ -39,6 +43,7 @@ final class AgentCommandPayloadMaterializer
     {
         $payload = $command->type->carriesPayload() ? ($command->payload ?? []) : [];
         $payload = $this->withCustomDomains($command, $viewer, $payload);
+        $payload = $this->withSearchHidden($command, $viewer, $payload);
         $payload = $this->withStaticFiles($command, $viewer, $payload);
 
         if ($payload === []) {
@@ -124,6 +129,28 @@ final class AgentCommandPayloadMaterializer
         }
 
         $payload[self::CUSTOM_DOMAINS_KEY] = ProjectDomain::activeHostnamesFor($command->project_id);
+
+        return $payload;
+    }
+
+    /**
+     * The project's `search_hidden` as it is when the node polls, like its
+     * custom domains, on every command that writes the project's route and on
+     * UpdateProjectSearchHidden. A node without the `search-hidden`
+     * capability gets the payload it got before.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function withSearchHidden(AgentCommand $command, AgentNode $viewer, array $payload): array
+    {
+        if (($command->type !== AgentCommandType::UpdateProjectSearchHidden && ! $command->type->writesProjectRoute())
+            || $command->project_id === null
+            || ! $viewer->hasCapability(AgentCommandType::SEARCH_HIDDEN_CAPABILITY)) {
+            return $payload;
+        }
+
+        $payload[self::SEARCH_HIDDEN_KEY] = (bool) Project::withTrashed()->whereKey($command->project_id)->value('search_hidden');
 
         return $payload;
     }

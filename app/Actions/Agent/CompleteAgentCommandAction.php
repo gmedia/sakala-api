@@ -28,6 +28,7 @@ use App\Models\Project;
 use App\Services\Bucket\BucketCommandOutcomeService;
 use App\Services\Database\DatabaseCommandOutcomeService;
 use App\Services\Project\ProjectInspectionOutcomeService;
+use App\Services\Project\SearchHiddenRouteSync;
 use App\Services\Runtime\ProjectWorkloadService;
 use App\Services\Schedule\ScheduleRunOutcomeService;
 use App\Services\Valkey\ValkeyCommandOutcomeService;
@@ -47,6 +48,7 @@ final class CompleteAgentCommandAction
         private readonly ValkeyCommandOutcomeService $valkeyOutcome,
         private readonly BroadcastRestartOutcomeAction $broadcastRestartOutcome,
         private readonly ScheduleRunOutcomeService $scheduleRunOutcome,
+        private readonly SearchHiddenRouteSync $searchHiddenRoutes,
     ) {}
 
     /**
@@ -143,6 +145,10 @@ final class CompleteAgentCommandAction
 
             if ($command->type === AgentCommandType::RunJob) {
                 $this->scheduleRunOutcome->completed($command, $result);
+            }
+
+            if ($command->type === AgentCommandType::UpdateProjectSearchHidden) {
+                $this->searchHiddenRoutes->completed($command, $result);
             }
 
             if ($command->type->isNodeLevel()) {

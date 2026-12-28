@@ -6,9 +6,13 @@ namespace App\Actions\Project;
 
 use App\Data\Project\UpdateProjectData;
 use App\Models\Project;
+use App\Services\Project\SearchHiddenRouteSync;
+use Illuminate\Support\Facades\DB;
 
 final class UpdateProjectAction
 {
+    public function __construct(private readonly SearchHiddenRouteSync $searchHiddenRoutes) {}
+
     public function handle(Project $project, UpdateProjectData $data): Project
     {
         $fingerprintBefore = $project->deploymentConfigFingerprint();
@@ -26,7 +30,14 @@ final class UpdateProjectAction
             $project->config_changed_at = now()->toImmutable();
         }
 
-        $project->save();
+        // Together, so the setting is never saved without its command.
+        DB::transaction(function () use ($project): void {
+            $project->save();
+
+            if ($project->wasChanged('search_hidden')) {
+                $this->searchHiddenRoutes->sync($project);
+            }
+        });
 
         return $project->fresh();
     }

@@ -23,6 +23,7 @@ use App\Services\CustomDomain\CustomDomainRouteSync;
 use App\Services\Database\DatabaseCommandOutcomeService;
 use App\Services\Deployment\DeploymentFailureClassifier;
 use App\Services\Project\ProjectInspectionOutcomeService;
+use App\Services\Project\SearchHiddenRouteSync;
 use App\Services\Schedule\ScheduleRunOutcomeService;
 use App\Services\Security\ProjectSecretValues;
 use App\Services\Security\SecretRedactionService;
@@ -49,6 +50,7 @@ final class FailAgentCommandAction
         private readonly BroadcastRestartOutcomeAction $broadcastRestartOutcome,
         private readonly ScheduleRunOutcomeService $scheduleRunOutcome,
         private readonly CustomDomainRouteSync $customDomainRoutes,
+        private readonly SearchHiddenRouteSync $searchHiddenRoutes,
     ) {}
 
     /**
@@ -166,6 +168,10 @@ final class FailAgentCommandAction
 
             if ($command->type === AgentCommandType::UpdateProjectDomains) {
                 $this->customDomainRoutes->failed($agent, $command, $errorCode);
+            }
+
+            if ($command->type === AgentCommandType::UpdateProjectSearchHidden) {
+                $this->searchHiddenRoutes->failed($command, $errorCode);
             }
 
             if ($command->type === AgentCommandType::ResumeNode) {

@@ -86,6 +86,8 @@ final class CreateProjectAction
                     'branch' => $data->branch,
                     'default_domain' => $projectIdentity->defaultDomain,
                     'auto_deploy' => $data->autoDeploy,
+                    // Class work stays out of search engines unless its participant decides otherwise.
+                    'search_hidden' => $workspace->isClassSeat(),
                     ...$data->buildConfiguration,
                 ]);
             });

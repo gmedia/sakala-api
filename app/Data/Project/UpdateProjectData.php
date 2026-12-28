@@ -19,6 +19,8 @@ final readonly class UpdateProjectData
         /** Null places the project in any region; only stored when $regionProvided. */
         public ?string $region = null,
         public bool $regionProvided = false,
+        /** Applies without a deployment (SearchHiddenRouteSync). */
+        public ?bool $searchHidden = null,
     ) {}
 
     /**
@@ -32,6 +34,7 @@ final readonly class UpdateProjectData
             'name' => $this->name,
             'branch' => $this->branch,
             'replicas' => $this->replicas,
+            'search_hidden' => $this->searchHidden,
         ], fn (mixed $value): bool => $value !== null);
 
         if ($this->thumbnailUrlProvided) {

@@ -612,6 +612,8 @@ Rollback tidak pernah ditahan, begitu juga redeploy setelah rotasi password data
 | `max_replicas` | integer | Replika terbanyak per project di workspace ini, dari `max_replicas` profil batasnya; 1 bila profilnya tidak mengisi atau workspace tanpa profil. |
 | `serving_replicas` | integer atau `null` | Replika yang dijalankan deployment aktif: laporan node, atau jumlah yang diminta sampai node melapor. Bisa berbeda dari `replicas` sampai deployment berikutnya. `null` kapan pun `serving_port` `null`. |
 | `replicas_ready` | integer atau `null` | Replika deployment aktif yang lolos health check router, dari heartbeat. `null` bila tidak ada yang melayani atau node belum melapor (agent tanpa capability `replicas` tidak pernah melapor). |
+| `search_hidden` | boolean | `true` meminta mesin pencari tidak menampilkan situs project. Default `false`, dan `true` untuk project yang dibuat di ruang peserta kelas. Berlaku tanpa deploy ulang. Lihat [Mesin pencari](#mesin-pencari). |
+| `search_hiding_supported` | boolean | `true` bila node project ini bisa melakukannya, atau, sebelum ada workload, bila ada node yang bisa ditempatinya dan bisa melakukannya. Console hanya menampilkan pilihannya selama `true`. |
 | `region` | string atau `null` | Region tempat project dijalankan, salah satu dari `GET /api/v1/app/regions`. `null` mengikuti `default_region` profil batas workspace, atau region mana pun bila profilnya juga kosong. Lihat [Region dan Penempatan](#region-dan-penempatan). |
 | `build_command`, `start_command` | string atau `null` | Satu baris, paling panjang 1000 karakter. Dijalankan agent hanya di dalam build atau container. |
 | `release_command` | string atau `null` | Perintah yang dijalankan sekali per deployment sebelum versi baru menerima traffic, misalnya migrasi database. Aturannya sama dengan `start_command`. `null` berarti tidak ada. Lihat [Perintah Rilis](#perintah-rilis). |
@@ -739,6 +741,18 @@ Node untuk command sebuah project dipilih (`AgentNodeSchedulerService::placement
 4. Dari kandidat itu, node dengan kapasitas paling longgar: lebih dulu node yang slot container kosongnya (`maximum_active_workloads` dikurangi `active` dari heartbeat) cukup untuk semua replika atau tidak melaporkan batas; lalu memory tersedia terbesar; lalu slot kosong terbanyak; lalu reservasi command paling sedikit dan heartbeat paling baru. Deployment yang sudah dipin ke node tetapi belum selesai dihitung memakai satu slot dan memory container default (`SAKALA_DEFAULT_CONTAINER_MEMORY_MB`), karena heartbeat belum memperlihatkannya.
 
 Semua replika satu project masih ditempatkan di satu node. Menyebar replika ke beberapa node menunggu Sakala Edge membagi trafik antar-node (ADR-019 tahap 4); tabel route Edge dan `ReplicaPlacementData` sudah bisa memuat beberapa node. Bila region project tidak punya node yang diizinkan menerima pekerjaan, deploy ditolak `409 PROJECT_REGION_UNAVAILABLE`.
+
+### Mesin pencari
+
+Situs project boleh diindeks secara default. `search_hidden: true` membuat router node menambahkan `X-Robots-Tag: noindex` ke setiap response situs itu, di alamat Sakala dan di semua custom domain-nya, baik dari container maupun dari situs statis. Pengaturannya milik project, bukan alamat, supaya situs yang disembunyikan tidak muncul lewat alamat lainnya. Header `X-Robots-Tag` milik aplikasi tetap dikirim di sebelahnya; mesin pencari memakai aturan yang paling ketat. Ini permintaan ke mesin pencari, bukan pembatasan akses: siapa pun yang tahu alamatnya tetap bisa membuka situs, dan mesin pencari baru tahu saat merayapinya lagi.
+
+`search_hidden` diubah lewat `PATCH /api/v1/app/projects/{project}` dengan hak yang sama seperti pengaturan lain: owner dan member workspace, viewer `403`. Nilainya hanya `true` atau `false`; `null` dijawab `422`. Mengubah `false` menjadi `true` selama `search_hiding_supported` bernilai `false` juga dijawab `422` pada `search_hidden`. `false` selalu diterima. Field ini tidak ikut fingerprint deploy, jadi tidak pernah membuat `redeploy_required` `true`.
+
+Perubahan dikirim ke node yang menyimpan route project lewat `UpdateProjectSearchHidden` (`SearchHiddenRouteSync`), tanpa build dan tanpa me-restart container, juga untuk project yang sedang tidur, ditangguhkan, atau disajikan sebagai file. Bila deployment sedang antre atau berjalan, agent menjalankannya setelah deployment itu. Tanpa workload tidak ada yang dikirim; deployment berikutnya membawa nilainya. Lihat [Agent API](AGENT_API.md#mesin-pencari).
+
+Node dengan agent lama tidak menerima field atau command ini. Selama `search_hiding_supported` `false`, `search_hidden` hanya berarti apa yang diminta: situsnya belum disembunyikan. Penempatan project tidak memperhitungkan kemampuan ini.
+
+Halaman yang dibuat Sakala sendiri (halaman tidur, tidak tersedia, alamat tanpa aplikasi, dan error router) selalu memakai `noindex`, apa pun nilai `search_hidden`.
 
 ### Tidur Otomatis
 

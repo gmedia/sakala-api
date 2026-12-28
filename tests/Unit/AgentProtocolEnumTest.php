@@ -45,6 +45,7 @@ test('agent command types match the shared Rust protocol', function () {
         'UnlockValkey',
         'ResizeValkey',
         'UpdateProjectDomains',
+        'UpdateProjectSearchHidden',
     ]);
 });
 

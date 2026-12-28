@@ -1099,6 +1099,8 @@ Revoke the token the request is made with. Scope: tidak ada.
 | `serving_replicas` | integer | ya | ya | Replicas the serving deployment runs, which can differ from `replicas` until the next deployment. Null when nothing serves, like `serving_port`. |
 | `replicas_ready` | integer | ya | ya | Replicas of the serving deployment that pass the router's health check, from the node's heartbeat. Null when nothing serves or the node has not reported yet. |
 | `serving_mode` | string (`container`, `files`) | ya | ya | How the node serves the active deployment: `files` when its router serves the static site without a container, so the project never sleeps, counts no container, and has nothing to wake, restart, or run a job in (no runtime logs, metrics, or uptime checks in v1); `container` otherwise. Null without an active deployment. |
+| `search_hidden` | boolean | tidak | ya | Whether search engines are asked to leave the site out (`X-Robots-Tag: noindex` on every response, on the Sakala address and on custom domains). True from the start for a project of a class seat. Applies without a deployment, so it never makes `redeploy_required` true. While `search_hiding_supported` is false it is only what was asked for. |
+| `search_hiding_supported` | boolean | tidak | ya | Whether the project's node can do that, or, before the first deployment, a node it may run on. False with an older agent: do not offer the option then. |
 | `region` | string | ya | ya | Region the project runs in, one of `GET app/regions`; `null` follows the workspace's default region, or any region without one. Placement reads it only while the project has no workload on a node. |
 | `build_command` | string | ya | ya |  |
 | `start_command` | string | ya | ya |  |
