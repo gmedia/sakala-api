@@ -24,9 +24,8 @@ uses(RefreshDatabase::class);
 
 /*
  * The branch of a project is used only when it exists as a branch. The fake
- * below answers like GitHub did on 28 December 2026: `commits?sha=` and
- * `compare/` resolve any reference or SHA, while `branches/` resolves only
- * branches, follows a rename, and ignores a leading `refs/heads/`.
+ * below answers like GitHub did on 28 December 2026: `branches/` finds
+ * branches only, follows a rename, and ignores one leading `refs/heads/`.
  */
 
 const BRANCH_HEAD_REPOSITORY = 'sakala/app';
@@ -66,7 +65,14 @@ function fakeBranchGithub(array $branches = ['main'], array $renamed = []): void
         }
 
         if (str_starts_with($path, "{$prefix}/branches/")) {
-            $name = rawurldecode(substr($path, strlen("{$prefix}/branches/")));
+            $raw = substr($path, strlen("{$prefix}/branches/"));
+
+            // `branches/{branch}/protection` is another endpoint; a slash of the name has to be escaped.
+            if (preg_match('~^[^/]+/protection(/|$)~', $raw) === 1) {
+                return Http::response(['message' => 'Requires authentication'], 401);
+            }
+
+            $name = rawurldecode($raw);
             $name = str_starts_with($name, 'refs/heads/') ? substr($name, strlen('refs/heads/')) : $name;
             $name = $renamed[$name] ?? $name;
 
@@ -182,6 +188,8 @@ test('a real branch keeps working whatever its name looks like', function (strin
         ->and($service->getCommitOnBranch($project, $name, BRANCH_ANCESTOR_SHA))->toBe(['sha' => BRANCH_ANCESTOR_SHA, 'message' => 'feat: 2']);
 })->with('access')->with([
     'slashes' => ['feature/login/v2'],
+    'the path of another endpoint' => ['feature/protection'],
+    'a full reference as its name' => ['refs/heads/x'],
     'a hash' => ['fix/#141405'],
     'a percent sign' => ['diskon-50%25'],
     'an encoded slash as text' => ['a%2Fb'],
@@ -266,6 +274,17 @@ test('through the GitHub App, a missing branch, lost access, and a failing GitHu
     'lost access' => [404, HttpResponseException::class],
     'repository cannot be read now' => [502, GithubUnavailableException::class],
 ]);
+
+test('through the GitHub App, a limit while telling a missing branch from lost access is GitHub unavailable', function (): void {
+    Http::fake([
+        'api.github.com/repos/sakala/app/branches/*' => Http::response(['message' => 'Not Found'], 404),
+        'api.github.com/repos/sakala/app' => Http::response(['message' => 'API rate limit exceeded'], 403, ['X-RateLimit-Remaining' => '0']),
+    ]);
+    $project = branchHeadProject('app');
+
+    // Not a rate limit to the caller, which would then use the last deployed commit of the branch.
+    expect(fn () => app(GithubBranchService::class)->getBranchCommit($project, 'main'))->toThrow(GithubUnavailableException::class);
+});
 
 test('GitHub failing, or answering something else than a branch, is not a missing branch', function (string $access, mixed $body, int $status): void {
     Http::fake(['api.github.com/*' => Http::response($body, $status)]);

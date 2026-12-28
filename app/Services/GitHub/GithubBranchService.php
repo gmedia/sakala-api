@@ -24,6 +24,8 @@ final class GithubBranchService
      */
     private const ON_BRANCH_COMPARE_STATUSES = ['identical', 'behind'];
 
+    private const BRANCH_REF_PREFIX = 'refs/heads/';
+
     public function __construct(
         private readonly GithubAPIClient $githubClient,
         private readonly GithubInstallationTokenService $installationTokens,
@@ -154,8 +156,7 @@ final class GithubBranchService
      * only `identical` (the head) or `behind` (an ancestor) pass. That keeps
      * out a commit that exists in the repository but was never on the branch,
      * such as a pull request from a fork, which `git fetch` by SHA would
-     * still find. The comparison starts from the SHA of the head, because
-     * GitHub would resolve a name there that is no branch.
+     * still find. The comparison starts from the SHA of the head just read.
      *
      * @return array{sha: string, message: string}
      *
@@ -227,12 +228,17 @@ final class GithubBranchService
             $this->throwBranchNotFound();
         }
 
-        [$status, $json] = $this->read("{$repositoryUri}/branches/".self::pathSegments($branch), $token, $revalidate);
+        [$status, $json] = $this->read("{$repositoryUri}/branches/".self::branchPathSegment($branch), $token, $revalidate);
 
         // GitHub answers 404 both for a missing branch and for a repository the App can no longer
         // read. Only then is the repository asked for, to tell the two apart.
         if ($status === 404 && $token !== null) {
-            $repositoryStatus = $this->githubClient->get($repositoryUri, $token)->status();
+            try {
+                $repositoryStatus = $this->githubClient->get($repositoryUri, $token)->status();
+            } catch (GithubRateLimitedException) {
+                // The branch was not found, so the caller must not fall back to its last known commit.
+                $this->throwBranchHeadUnavailable();
+            }
 
             if ($repositoryStatus === 404) {
                 $this->throwRepositoryAccessRemoved();
@@ -316,12 +322,13 @@ final class GithubBranchService
     }
 
     /**
-     * A branch name in a URL path: every character escaped except the `/` GitHub expects as is.
-     * GitBranchName, checked before, keeps out `.` and `..` segments.
+     * A branch name as one path segment. Its `/` is escaped too: `branches/a/protection` is another
+     * endpoint than the branch `a/protection`. GitHub drops one leading `refs/heads/`, so a name that
+     * starts with it itself gets another.
      */
-    private static function pathSegments(string $branch): string
+    private static function branchPathSegment(string $branch): string
     {
-        return str_replace('%2F', '/', rawurlencode($branch));
+        return rawurlencode(str_starts_with($branch, self::BRANCH_REF_PREFIX) ? self::BRANCH_REF_PREFIX.$branch : $branch);
     }
 
     private function throwRepositoryNotFound(): never

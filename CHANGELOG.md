@@ -22,11 +22,11 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ### Changed
 
+- **The head of a project's branch is read from the branch itself** (`GET /repos/{owner}/{repo}/branches/{branch}`), and only a branch with exactly the project's branch name counts, for GitHub App and public repositories. A project whose saved name is no branch answers `422` on `branch` and has to choose one in its settings. A branch missing from a repository the GitHub App can still read now answers that `422` too, no longer `409` as if access were lost. Deploying a chosen commit compares it with the SHA of that head, which takes one GitHub request more unless the commit is the head.
 - **Creating a database needs the current legal documents accepted**, like a bucket or a Valkey store: `POST app/workspaces/{workspace}/databases` answers `403 LEGAL_ACCEPTANCE_REQUIRED` until then. Existing databases can still be read, renamed, and deleted, and their credentials shown and rotated.
 
 ### Security
 
-- **The head of a project's branch is read from the branch itself** (`GET /repos/{owner}/{repo}/branches/{branch}`), and only a branch with exactly the project's branch name counts, for GitHub App and public repositories. A project whose saved name is no branch answers `422` on `branch` and has to choose one in its settings. A branch missing from a repository the GitHub App can still read now answers that `422` too, no longer `409` as if access were lost. Deploying a chosen commit compares it with the SHA of that head, which takes one GitHub request more unless the commit is the head.
 - The access log of `api-web` leaves out the signed links of emails (verify an address, change it, unsubscribe): whoever could read the log could use a verification or email change link until it expired, and an unsubscribe link at any time.
 - Updated nesbot/carbon from 3.15.2 to 3.17.0 for the two Carbon advisories published on 26 December 2026: quadratic time in `Carbon::translateTimeString()` with a long localized date or duration (GHSA-5cvh-686p-h46c), and in `CarbonInterval::createFromFormat()` with a long format and interval (GHSA-3hfg-7jjg-93f8). The API calls neither.
 

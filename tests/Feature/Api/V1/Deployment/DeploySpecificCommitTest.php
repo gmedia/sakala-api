@@ -163,7 +163,7 @@ test('a branch name with a slash goes into the branch path as GitHub expects', f
         ->postJson("/api/v1/app/projects/{$project->id}/deployments", ['branch' => 'release/v1.0', 'commit_sha' => PINNED_UNDEPLOYED_COMMIT])
         ->assertCreated();
 
-    Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/branches/release/v1.0'));
+    Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/branches/release%2Fv1.0'));
 });
 
 test('a token deploying a commit is audited without its IP or user agent', function (): void {
