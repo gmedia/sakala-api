@@ -6,7 +6,7 @@ Fitur ini mati secara default (`SAKALA_ABUSE_REPORTS_ENABLED`). Selama mati, for
 
 Aturan yang berlaku di semua bagian:
 
-- **Identitas pelapor tidak pernah sampai ke pengelola proyek.** Mereka hanya membaca `reason` yang ditulis admin saat menangguhkan. Nama dan email pelapor hanya muncul di detail laporan untuk admin. Keduanya disimpan terenkripsi, begitu juga URL, isi laporan, dan catatan admin, sehingga query yang gagal tidak menuliskannya ke log. Alasan yang memuat nama atau email pelapor ditolak (`ABUSE_REASON_NAMES_REPORTER`); itu hanya jaring pengaman, admin tetap harus membaca ulang teksnya.
+- **Identitas pelapor tidak diberikan ke pengelola proyek, kecuali hukum mewajibkannya.** Tidak ada bagian API yang menampilkannya ke mereka. Mereka hanya membaca `reason` yang ditulis admin saat menangguhkan. Nama dan email pelapor hanya muncul di detail laporan untuk admin. Keduanya disimpan terenkripsi, begitu juga URL, isi laporan, dan catatan admin, sehingga query yang gagal tidak menuliskannya ke log. Alasan yang memuat nama atau email pelapor ditolak (`ABUSE_REASON_NAMES_REPORTER`); itu hanya jaring pengaman, admin tetap harus membaca ulang teksnya.
 - **Formulir publik tidak memberi tahu apakah sebuah alamat ada di Sakala.** Jawabannya selalu sama.
 - **API tidak pernah membuka URL yang dilaporkan.** URL dan teks laporan adalah masukan dari orang tak dikenal: tampilkan sebagai teks, bukan HTML atau tautan yang langsung terbuka.
 - **Alamat IP pelapor tidak disimpan**, tidak ditulis ke access log nginx API, dan tidak dikirim ke Cloudflare oleh API. Proxy di depan API (Caddy di host dan Cloudflare) punya log sendiri di luar repository ini. Ia hanya dipakai sebagai kunci cache pembatas laju, dalam bentuk hash, selama satu jam.

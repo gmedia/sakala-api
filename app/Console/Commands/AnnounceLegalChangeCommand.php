@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Actions\Legal\AnnounceLegalChangeAction;
+use App\Data\Legal\LegalChangeData;
+use App\Enums\LegalDocument;
 use App\Notifications\Messages\SakalaMailMessage;
 use App\Support\Legal\LegalChangeCatalog;
 use Carbon\CarbonImmutable;
@@ -13,7 +15,8 @@ use Illuminate\Console\Command;
 
 /**
  * Emails every verified account about a new legal document version before it
- * takes effect. Safe to run again: accounts that already got it are skipped.
+ * takes effect, or about several in one email (--with). Safe to run again:
+ * nobody is told about a version twice.
  * Prints counts only, never an address.
  */
 final class AnnounceLegalChangeCommand extends Command
@@ -23,37 +26,29 @@ final class AnnounceLegalChangeCommand extends Command
                             {--effective= : Effective date, YYYY-MM-DD in WIB (defaults to the configured one; must match it when both exist)}
                             {--dry-run : Count the accounts that would get the email, and queue nothing}
                             {--limit= : Queue at most this many emails in this run, for a daily sending quota}
-                            {--interval=1 : Seconds between two emails}';
+                            {--interval=1 : Seconds between two emails}
+                            {--with=* : Another version that takes effect at the same moment, announced in the same email; repeatable}';
 
     protected $description = 'Queue the change announcement of a legal document version to every verified account that has not had it';
 
     public function handle(LegalChangeCatalog $catalog, AnnounceLegalChangeAction $action): int
     {
-        $version = (string) $this->argument('version');
-        $change = $catalog->find($version);
+        $changes = $this->changes($catalog);
 
-        if ($change === null) {
-            $this->error("No summary for {$version}. Known: ".implode(', ', array_keys($catalog->all())).'.');
-
+        if ($changes === null) {
             return self::FAILURE;
         }
 
-        $document = $change->document;
-
-        if ($document->latestVersion() !== $version) {
-            $this->error("The API publishes {$document->latestVersion()} for {$document->value}, not {$version}. Deploy the configuration first.");
-
-            return self::FAILURE;
-        }
-
-        $effectiveAt = $this->effectiveAt($document->effectiveAt());
+        $effectiveAt = $this->commonEffectiveAt($changes);
 
         if ($effectiveAt === null) {
             return self::FAILURE;
         }
 
+        $versions = implode(', ', array_map(static fn (LegalChangeData $change): string => $change->version, $changes));
+
         if (now()->gte($effectiveAt)) {
-            $this->error("{$version} took effect on ".SakalaMailMessage::wib($effectiveAt).'. Changes are announced before they take effect.');
+            $this->error("{$versions} took effect on ".SakalaMailMessage::wib($effectiveAt).'. Changes are announced before they take effect.');
 
             return self::FAILURE;
         }
@@ -75,16 +70,20 @@ final class AnnounceLegalChangeCommand extends Command
             return self::FAILURE;
         }
 
-        $result = $action->handle($change, $effectiveAt, $dryRun, $limit, $interval);
+        $result = $action->handle($changes, $effectiveAt, $dryRun, $limit, $interval);
         $when = SakalaMailMessage::wib($effectiveAt);
 
         $this->table(['Version', 'Effective', 'Already announced', 'Waiting', $dryRun ? 'Would queue' : 'Queued'], [[
-            $version,
+            $versions,
             $when,
             (string) $result->alreadyAnnounced,
             (string) $result->pending,
             (string) ($dryRun ? ($limit === null ? $result->pending : min($limit, $result->pending)) : $result->queued),
         ]]);
+
+        if ($result->partlyAnnounced > 0) {
+            $this->info("{$result->partlyAnnounced} of the waiting accounts already had an email about some of these versions; theirs is about the rest only.");
+        }
 
         if ($dryRun) {
             $this->info('Dry run: nothing was queued.');
@@ -93,6 +92,78 @@ final class AnnounceLegalChangeCommand extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * The versions to announce, in the order of LegalDocument. Null after
+     * printing why, when one of them cannot be announced.
+     *
+     * @return non-empty-list<LegalChangeData>|null
+     */
+    private function changes(LegalChangeCatalog $catalog): ?array
+    {
+        /** @var list<string> $with */
+        $with = $this->option('with');
+        $changes = [];
+
+        foreach ([(string) $this->argument('version'), ...$with] as $version) {
+            $change = $catalog->find($version);
+
+            if ($change === null) {
+                $this->error("No summary for {$version}. Known: ".implode(', ', array_keys($catalog->all())).'.');
+
+                return null;
+            }
+
+            $document = $change->document;
+
+            if ($document->latestVersion() !== $version) {
+                $this->error("The API publishes {$document->latestVersion()} for {$document->value}, not {$version}. Deploy the configuration first.");
+
+                return null;
+            }
+
+            $changes[$document->value] = $change;
+        }
+
+        $ordered = [];
+
+        foreach (LegalDocument::cases() as $document) {
+            if (isset($changes[$document->value])) {
+                $ordered[] = $changes[$document->value];
+            }
+        }
+
+        return $ordered === [] ? null : $ordered;
+    }
+
+    /**
+     * Null after printing why, when a date is unusable or they differ: one
+     * email names one date.
+     *
+     * @param  non-empty-list<LegalChangeData>  $changes
+     */
+    private function commonEffectiveAt(array $changes): ?CarbonImmutable
+    {
+        $common = null;
+
+        foreach ($changes as $change) {
+            $effectiveAt = $this->effectiveAt($change->document->effectiveAt());
+
+            if ($effectiveAt === null) {
+                return null;
+            }
+
+            if ($common !== null && ! $common->eq($effectiveAt)) {
+                $this->error("{$change->version} takes effect on ".SakalaMailMessage::wib($effectiveAt).", {$changes[0]->version} on ".SakalaMailMessage::wib($common).'. Announce them separately.');
+
+                return null;
+            }
+
+            $common = $effectiveAt;
+        }
+
+        return $common;
     }
 
     /** Null after printing why, when the date is unusable. */

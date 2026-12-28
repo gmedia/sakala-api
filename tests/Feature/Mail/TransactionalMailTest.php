@@ -605,6 +605,7 @@ const MAIL_NAMES = [
     'campus-verification-code', 'campus-email-in-use', 'campus-verification-reminder', 'campus-verification-grace',
     'campus-verification-released', 'campus-verification-expired', 'campus-verification-revoked', 'legal-document-changed',
     'classroom-invitation', 'classroom-ending-soon', 'classroom-ended', 'classroom-purge-soon', 'classroom-participant-removed',
+    'legal-documents-changed',
 ];
 
 dataset('catalog', MAIL_NAMES);

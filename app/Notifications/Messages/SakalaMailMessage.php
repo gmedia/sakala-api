@@ -38,6 +38,14 @@ final class SakalaMailMessage extends MailMessage
         return $this;
     }
 
+    /** A paragraph that ends in the address of a page, for example "Selengkapnya: https://…". */
+    public function lineWithLink(string $before, string $url): self
+    {
+        $this->line(new LinkLine($before, $url));
+
+        return $this;
+    }
+
     /** The heading at the top of the card. */
     public function headline(string $text): self
     {

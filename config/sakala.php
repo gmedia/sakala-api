@@ -131,6 +131,8 @@ return [
     'contact' => [
         'abuse_email' => env('SAKALA_ABUSE_EMAIL', 'abuse@sakala.dev'),
         'privacy_email' => env('SAKALA_PRIVACY_EMAIL', 'privacy@sakala.dev'),
+        // Everything else, such as questions about the terms.
+        'general_email' => env('SAKALA_CONTACT_EMAIL', 'info@sakala.dev'),
     ],
 
     'account' => [
