@@ -30,6 +30,8 @@ final readonly class CreateDeploymentData
         public ?string $requestedCommit = null,
         // The kept commit was pinned by the deployment it came from (a redeploy of a chosen commit or a rollback).
         public bool $keepsPinnedCommit = false,
+        // The waiting push this deployment is for; checked again under the project lock.
+        public ?WaitingPushClaimData $waitingPush = null,
     ) {}
 
     /** Whether the deployment runs a commit someone chose instead of the branch head (`deployments.commit_pinned`). */

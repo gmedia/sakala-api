@@ -24,6 +24,7 @@ use App\Models\Project;
 use App\Models\ProjectUsageDay;
 use App\Models\Workspace;
 use App\Models\WorkspaceUsageDay;
+use App\Support\Project\WaitingPushPresenter;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Notifications\DatabaseNotification;
@@ -172,6 +173,8 @@ final class AccountExportResource extends JsonResource
                 'root_directory' => $project->root_directory,
                 'configured_port' => $project->configured_port,
                 'auto_deploy' => $project->auto_deploy,
+                /** The push that waits for a free deployment or build slot, at most a day; null without one. */
+                'waiting_push' => WaitingPushPresenter::present($project),
                 'thumbnail_url' => $project->thumbnail_url,
                 'created_at' => $project->created_at?->toAtomString(),
                 'deleted_at' => $project->deleted_at?->toAtomString(),

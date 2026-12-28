@@ -4,58 +4,31 @@ declare(strict_types=1);
 
 namespace App\Actions\GitHub;
 
-use App\Actions\Deployment\CreateDeploymentAction;
-use App\Data\Deployment\CreateDeploymentData;
+use App\Data\GitHub\PushData;
 use App\Data\GitHub\SkippedPushData;
-use App\Data\Notification\ProjectAlertMailData;
-use App\Enums\BucketStatus;
-use App\Enums\DatabaseStatus;
 use App\Enums\DeploymentStatus;
-use App\Enums\DeploymentTrigger;
 use App\Enums\GithubInstallationStatus;
-use App\Enums\NotificationCategory;
-use App\Enums\ProjectAlert;
+use App\Enums\PushDeployStatus;
 use App\Enums\PushSkipReason;
-use App\Enums\ValkeyStatus;
-use App\Enums\WorkspaceRole;
-use App\Exceptions\Bucket\BucketEndpointUnavailableException;
-use App\Exceptions\Bucket\BucketKeyRotatingException;
-use App\Exceptions\Bucket\BucketNotReadyException;
-use App\Exceptions\Classroom\ClassroomArchivedException;
-use App\Exceptions\Classroom\ClassroomBuildLimitException;
-use App\Exceptions\Classroom\ClassroomContainerLimitException;
-use App\Exceptions\Classroom\ClassroomParticipantRemovedException;
-use App\Exceptions\Classroom\ProjectMovedException;
-use App\Exceptions\Database\DatabaseEndpointUnavailableException;
-use App\Exceptions\Database\DatabaseNotReadyException;
-use App\Exceptions\Runtime\ActiveContainerLimitExceededException;
-use App\Exceptions\Runtime\ActiveDeploymentLimitExceededException;
-use App\Exceptions\Runtime\BuildRateLimitExceededException;
-use App\Exceptions\Runtime\ProjectReleaseCommandUnsupportedException;
-use App\Exceptions\Runtime\ProjectSuspendedException;
-use App\Exceptions\Runtime\ProjectWorkerProcessesUnsupportedException;
-use App\Exceptions\Runtime\RepositoryAccessRevokedException;
-use App\Exceptions\Runtime\WorkerContainerLimitExceededException;
-use App\Exceptions\Valkey\ValkeyNodeMismatchException;
-use App\Exceptions\Valkey\ValkeyNotReadyException;
-use App\Exceptions\Valkey\ValkeyPasswordRotatingException;
 use App\Models\AuditEvent;
 use App\Models\Deployment;
 use App\Models\Project;
-use App\Models\User;
-use App\Models\WorkspaceMember;
-use App\Services\Notification\UserNotifier;
+use App\Services\Deployment\WaitingPushes;
+use App\Services\GitHub\PushDeployer;
 use App\Support\GitHub\CommitMessage;
 use App\Support\GitHub\PushChangedPaths;
 use App\Support\Project\MonorepoPathOwnership;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Turns a verified GitHub push into deployments for the projects that opted
  * in. The delivery ID is the idempotency key, on top of the delivery record the
  * webhook controller already holds, so a redelivery creates nothing new. A push
- * never bypasses a limit: an attempt over the limit, or on a suspended project,
- * is skipped, audited, and reported to the workspace's owners and members.
+ * never bypasses a limit: one over the limit of deployments at the same time or
+ * of builds per hour waits for its turn (WaitingPushes), and one that needs a
+ * person, on a suspended project for example, is skipped, audited, and reported
+ * to the workspace's owners and members.
  *
  * In a monorepo, a push deploys only the projects it concerns: one with a
  * changed file in its root directory, or in no project's folder (a shared
@@ -72,71 +45,22 @@ final class CreatePushDeploymentsAction
 {
     private const NO_COMMIT = '0000000000000000000000000000000000000000';
 
-    /** Audit action of a push that auto-deploy could not deploy (a limit, access, suspension, ...). */
-    public const AUTO_DEPLOY_SKIPPED_ACTION = 'project.auto_deploy_skipped';
-
-    /** Audit reason of a push skipped by the workspace's build rate limit. */
-    private const SKIP_BUILD_RATE_LIMIT = 'build_rate_limit';
-
-    /** Audit reason of a push skipped because no node runs the project's release command. */
-    private const SKIP_RELEASE_COMMAND_UNSUPPORTED = 'release_command_unsupported';
-
-    /** Audit reason of a push skipped because the attached Valkey store is not ready (ADR-023). */
-    public const SKIP_VALKEY_NOT_READY = 'valkey_not_ready';
-
-    /** Audit reason of a push skipped while the attached Valkey store's password rotation is unconfirmed. */
-    public const SKIP_VALKEY_PASSWORD_ROTATING = 'valkey_password_rotating';
-
-    /** Audit reason of a push skipped because the project runs on another node than its Valkey store. */
-    public const SKIP_VALKEY_NODE_MISMATCH = 'valkey_node_mismatch';
-
-    /** Audit reason of a push skipped by the workspace's worker container limit (ADR-022). */
-    private const SKIP_WORKER_CONTAINER_LIMIT = 'worker_container_limit';
-
-    /** Audit reason of a push skipped because no node runs the project's worker processes. */
-    private const SKIP_WORKER_PROCESSES_UNSUPPORTED = 'worker_processes_unsupported';
-
-    /** Audit reason of a push to a class seat whose class has ended (ADR-026, slice A5). */
-    private const SKIP_CLASSROOM_ARCHIVED = 'classroom_archived';
-
-    /** Audit reason of a push to a class seat whose participant a teacher removed (ADR-026, slice A5). */
-    private const SKIP_CLASSROOM_PARTICIPANT_REMOVED = 'classroom_participant_removed';
-
-    /** Audit reason of a push that arrived while the project moved to another workspace (ADR-026, slice A5). */
-    private const SKIP_PROJECT_MOVED = 'project_moved';
-
-    /** Audit reason of a push skipped because the attached database's node has not reported its endpoint. */
-    public const SKIP_DATABASE_ENDPOINT_UNAVAILABLE = 'database_endpoint_unavailable';
-
-    /** Audit reason of a push skipped because the attached database is still being created, or failed to be. */
-    public const SKIP_DATABASE_NOT_READY = 'database_not_ready';
-
-    /** Audit reason of a push skipped because the attached bucket's node has not reported its endpoint. */
-    public const SKIP_BUCKET_ENDPOINT_UNAVAILABLE = 'bucket_endpoint_unavailable';
-
-    /** Audit reason of a push skipped because the attached bucket is still being created, or failed to be. */
-    public const SKIP_BUCKET_NOT_READY = 'bucket_not_ready';
-
-    /** Audit reason of a push skipped while the attached bucket's key rotation is unconfirmed (BucketKeyWindow). */
-    public const SKIP_BUCKET_KEY_ROTATING = 'bucket_key_rotating';
-
     public function __construct(
-        private readonly CreateDeploymentAction $createDeployment,
-        private readonly UserNotifier $notifier,
+        private readonly PushDeployer $deployer,
+        private readonly WaitingPushes $waitingPushes,
     ) {}
 
     /** @param array<string, mixed> $payload */
     public function handle(array $payload, string $deliveryId): void
     {
         $branch = $this->branch($payload);
-        $commit = is_string($payload['after'] ?? null) ? $payload['after'] : '';
+        $commit = $this->commitSha($payload['after'] ?? null);
         $repository = $payload['repository'] ?? null;
         $installation = $payload['installation'] ?? null;
 
         if ($branch === null
             || ($payload['deleted'] ?? false) === true
-            || $commit === self::NO_COMMIT
-            || preg_match('/^[0-9a-f]{40}$/', $commit) !== 1
+            || $commit === null
             || ! is_array($repository) || ! is_int($repository['id'] ?? null)
             || ! is_array($installation) || ! is_int($installation['id'] ?? null)) {
             return;
@@ -154,10 +78,22 @@ final class CreatePushDeploymentsAction
                 $query->where('github_installation_id', $installation['id'])
                     ->where('status', GithubInstallationStatus::Active);
             })
+            // Every webhook locks workspaces and projects in the same order.
+            ->orderBy('workspace_id')
+            ->orderBy('id')
             ->get();
 
         $changes = PushChangedPaths::fromPayload($payload);
-        $pusher = $this->pusherName($payload);
+        $pushedAt = $repository['pushed_at'] ?? null;
+        $push = new PushData(
+            deliveryId: $deliveryId,
+            branch: $branch,
+            commitSha: $commit,
+            commitMessage: CommitMessage::subject($message),
+            pusherName: $this->pusherName($payload),
+            beforeSha: $this->commitSha($payload['before'] ?? null),
+            pushedAt: is_int($pushedAt) ? CarbonImmutable::createFromTimestampUTC($pushedAt) : null,
+        );
         $ownership = $changes === null ? [] : $this->ownershipByWorkspace($projects, $repository['id'], $branch);
 
         foreach ($projects as $project) {
@@ -196,7 +132,7 @@ final class CreatePushDeploymentsAction
                 continue;
             }
 
-            $this->deploy($project, $branch, $commit, $message, $deliveryId, $pusher);
+            $this->deploy($project, $push);
         }
     }
 
@@ -263,8 +199,9 @@ final class CreatePushDeploymentsAction
      * whenever its running version may lack an earlier change: no successful
      * deployment yet, the latest deployment failed, was cancelled, is of
      * another branch, or runs a pinned commit (a rollback, a chosen commit, or
-     * a redeploy of either: it may run an older commit), or a push was
-     * skipped for a limit or held by a paused auto-deploy since then.
+     * a redeploy of either: it may run an older commit), a push still waits,
+     * or one was skipped, held by a paused auto-deploy, or cancelled while it
+     * waited since then.
      */
     private function baselineIfUnconcerned(Project $project, ?MonorepoPathOwnership $ownership, PushChangedPaths $changes, string $branch): ?Deployment
     {
@@ -279,6 +216,7 @@ final class CreatePushDeploymentsAction
         if ($latest === null
             || $latest->branch !== $branch
             || $latest->runsPinnedCommit()
+            || $project->waitingPush()->exists()
             || in_array($latest->status, [DeploymentStatus::Failed, DeploymentStatus::Cancelled], true)) {
             return null;
         }
@@ -291,7 +229,7 @@ final class CreatePushDeploymentsAction
             ->where('subject_id', $project->id)
             ->where('created_at', '>=', $latest->created_at)
             ->where(fn ($query) => $query
-                ->where('action', self::AUTO_DEPLOY_SKIPPED_ACTION)
+                ->whereIn('action', [PushDeployer::AUTO_DEPLOY_SKIPPED_ACTION, WaitingPushes::AUDIT_CANCELLED])
                 ->orWhere(fn ($held) => $held
                     ->where('action', SkippedPushData::AUDIT_ACTION)
                     ->where('metadata->reason', PushSkipReason::AutoDeployPaused->value)))
@@ -316,151 +254,28 @@ final class CreatePushDeploymentsAction
         ]);
     }
 
-    private function deploy(Project $project, string $branch, string $commit, ?string $message, string $deliveryId, ?string $pusher): void
+    /** Deploys the push now, keeps it waiting for a slot, or tells people why it is not deployed. */
+    private function deploy(Project $project, PushData $push): void
     {
-        $actor = $this->actorFor($project);
+        $outcome = $this->deployer->attempt($project, $push);
 
-        if ($actor === null) {
-            $this->skip($project, $actor, 'no_workspace_owner', $commit, 'Tidak ada pemilik atau anggota workspace yang bisa menjalankan deployment, jadi push terbaru tidak di-deploy.');
+        if ($outcome->waitingFor !== null) {
+            $this->waitingPushes->keep($project, $push, $outcome->waitingFor, $outcome->retryAfterSeconds);
 
             return;
         }
 
-        if ($actor->requiresLegalAcceptance()) {
-            $this->skip($project, $actor, 'legal_acceptance_required', $commit, 'Syarat Layanan atau Kebijakan Penggunaan Wajar terbaru belum kamu setujui, jadi push terbaru tidak di-deploy. Setujui dulu di Console, lalu deploy manual.');
-
-            return;
+        if ($outcome->status === PushDeployStatus::Skipped) {
+            $this->deployer->reportSkip($project, $outcome->actor, $outcome->skipReason, $push->commitSha, $outcome->skipMessage);
         }
 
-        try {
-            $this->createDeployment->handle(
-                project: $project,
-                user: $actor,
-                data: new CreateDeploymentData(
-                    branch: $branch,
-                    idempotencyKey: "github-push:{$deliveryId}",
-                    trigger: DeploymentTrigger::Webhook,
-                    commit_sha: $commit,
-                    commit_message: $message,
-                    triggeredByName: $pusher,
-                ),
-            );
-        } catch (ActiveDeploymentLimitExceededException) {
-            $this->skip($project, $actor, 'active_deployment_limit', $commit, 'Batas deployment yang berjalan sudah tercapai, jadi push terbaru tidak di-deploy. Tunggu deployment yang berjalan selesai, lalu deploy manual.');
-        } catch (ActiveContainerLimitExceededException) {
-            $this->skip($project, $actor, 'active_container_limit', $commit, 'Workspace ini sudah menjalankan proyek sebanyak batasnya, jadi push terbaru tidak di-deploy.');
-        } catch (BuildRateLimitExceededException $e) {
-            $this->skip($project, $actor, self::SKIP_BUILD_RATE_LIMIT, $commit, "Workspace ini sudah mencapai batas {$e->limit} build per jam, jadi push terbaru tidak di-deploy. Deploy manual atau push ulang {$e->retryHint()}.");
-        } catch (ClassroomContainerLimitException $e) {
-            // A class seat's class limits (ADR-026) keep the reasons of the workspace limits.
-            $this->skip($project, $actor, 'active_container_limit', $commit, "Kelas ini sedang menjalankan {$e->inUse} dari {$e->limit} aplikasi, jadi push terbaru tidak di-deploy. Deploy manual beberapa menit lagi.");
-        } catch (ClassroomBuildLimitException $e) {
-            $this->skip($project, $actor, self::SKIP_BUILD_RATE_LIMIT, $commit, "Kelas ini sudah mencapai batas {$e->limit} build per jam, jadi push terbaru tidak di-deploy. Deploy manual atau push ulang ".BuildRateLimitExceededException::retryHintFor($e->retryAfter).'.');
-        } catch (RepositoryAccessRevokedException) {
-            $this->skip($project, $actor, 'repository_access_revoked', $commit, 'Pembuat proyek tidak lagi punya akses ke repository ini di GitHub atau sudah keluar dari workspace, jadi push terbaru tidak di-deploy.');
-        } catch (ProjectSuspendedException) {
-            $this->skip($project, $actor, 'project_suspended', $commit, 'Proyek ini sedang ditangguhkan, jadi push terbaru tidak di-deploy.');
-        } catch (DatabaseEndpointUnavailableException $e) {
-            $this->skip($project, $actor, self::SKIP_DATABASE_ENDPOINT_UNAVAILABLE, $commit, "Server database untuk {$e->database->name} belum melaporkan alamatnya, jadi push terbaru tidak di-deploy. Deploy manual beberapa saat lagi.");
-        } catch (DatabaseNotReadyException $e) {
-            $this->skip($project, $actor, self::SKIP_DATABASE_NOT_READY, $commit, $e->status === DatabaseStatus::Provisioning
-                ? 'Database proyek ini masih dibuat, jadi push terbaru tidak di-deploy. Deploy manual setelah database-nya siap.'
-                : 'Database proyek ini gagal dibuat, jadi push terbaru tidak di-deploy. Lepas database itu dari proyek, buat yang baru, lalu deploy manual.');
-        } catch (BucketEndpointUnavailableException $e) {
-            $this->skip($project, $actor, self::SKIP_BUCKET_ENDPOINT_UNAVAILABLE, $commit, "Server penyimpanan untuk bucket {$e->bucket->name} belum melaporkan alamatnya, jadi push terbaru tidak di-deploy. Deploy manual beberapa saat lagi.");
-        } catch (BucketKeyRotatingException $e) {
-            $this->skip($project, $actor, self::SKIP_BUCKET_KEY_ROTATING, $commit, "Secret key bucket {$e->bucket->name} sedang diganti dan belum dipastikan, jadi push terbaru tidak di-deploy. Deploy manual setelah penggantiannya selesai.");
-        } catch (BucketNotReadyException $e) {
-            $this->skip($project, $actor, self::SKIP_BUCKET_NOT_READY, $commit, $e->status === BucketStatus::Provisioning
-                ? 'Bucket proyek ini masih dibuat, jadi push terbaru tidak di-deploy. Deploy manual setelah bucket-nya siap.'
-                : 'Bucket proyek ini gagal dibuat, jadi push terbaru tidak di-deploy. Lepas bucket itu dari proyek, buat yang baru, lalu deploy manual.');
-        } catch (ValkeyNotReadyException $e) {
-            $this->skip($project, $actor, self::SKIP_VALKEY_NOT_READY, $commit, match ($e->status) {
-                ValkeyStatus::Provisioning => 'Valkey proyek ini masih dibuat, jadi push terbaru tidak di-deploy. Deploy manual setelah Valkey-nya siap.',
-                ValkeyStatus::Failed => 'Valkey proyek ini gagal dibuat, jadi push terbaru tidak di-deploy. Lepas Valkey itu dari proyek, buat yang baru, lalu deploy manual.',
-                default => 'Valkey proyek ini sedang dihapus, jadi push terbaru tidak di-deploy. Lepas Valkey itu dari proyek, lalu deploy manual.',
-            });
-        } catch (ValkeyPasswordRotatingException $e) {
-            $this->skip($project, $actor, self::SKIP_VALKEY_PASSWORD_ROTATING, $commit, "Password Valkey {$e->valkey->name} sedang diganti dan belum dipastikan, jadi push terbaru tidak di-deploy. Deploy manual setelah penggantiannya selesai.");
-        } catch (ValkeyNodeMismatchException $e) {
-            $this->skip($project, $actor, self::SKIP_VALKEY_NODE_MISMATCH, $commit, "Proyek ini berjalan di server lain dari Valkey {$e->valkey->name}, jadi push terbaru tidak di-deploy. Lepas Valkey itu dari proyek, lalu deploy manual.");
-        } catch (ProjectReleaseCommandUnsupportedException) {
-            $this->skip($project, $actor, self::SKIP_RELEASE_COMMAND_UNSUPPORTED, $commit, 'Node yang menjalankan proyek ini belum mendukung perintah rilis, jadi push terbaru tidak di-deploy. Kosongkan perintah rilis di pengaturan proyek, atau tunggu operator memperbarui agent, lalu deploy manual.');
-        } catch (WorkerContainerLimitExceededException $e) {
-            $this->skip($project, $actor, self::SKIP_WORKER_CONTAINER_LIMIT, $commit, "Workspace ini sudah menjalankan worker sebanyak batasnya ({$e->limit}), jadi push terbaru tidak di-deploy. Kurangi replika worker atau tunggu proyek lain yang punya worker tidur, lalu deploy manual.");
-        } catch (ProjectWorkerProcessesUnsupportedException) {
-            $this->skip($project, $actor, self::SKIP_WORKER_PROCESSES_UNSUPPORTED, $commit, 'Node yang menjalankan proyek ini belum mendukung worker, jadi push terbaru tidak di-deploy. Hapus worker di pengaturan proyek, atau tunggu operator memperbarui agent, lalu deploy manual.');
-        } catch (ClassroomArchivedException) {
-            $this->skip($project, $actor, self::SKIP_CLASSROOM_ARCHIVED, $commit, 'Kelas untuk ruang peserta ini sudah selesai, jadi push terbaru tidak di-deploy. Pindahkan proyek ke workspace pribadimu kalau ingin terus men-deploy-nya.');
-        } catch (ClassroomParticipantRemovedException) {
-            $this->skip($project, $actor, self::SKIP_CLASSROOM_PARTICIPANT_REMOVED, $commit, 'Kamu sudah dikeluarkan dari kelas ini, jadi push terbaru tidak di-deploy. Pindahkan proyek ke workspace pribadimu kalau ingin terus men-deploy-nya.');
-        } catch (ProjectMovedException) {
-            $this->skip($project, $actor, self::SKIP_PROJECT_MOVED, $commit, 'Proyek ini sedang dipindahkan ke workspace lain saat push tiba, jadi push terbaru tidak di-deploy. Deploy manual sekarang.');
-        }
+        $this->waitingPushes->dropOlderThan($project, $push);
     }
 
-    /** $actor is who the push would have deployed as; they hear about it by email with the workspace owners. */
-    private function skip(Project $project, ?User $actor, string $reason, string $commit, string $message): void
+    /** A commit of the payload; null for GitHub's all-zero "no commit" and anything that is no SHA. */
+    private function commitSha(mixed $value): ?string
     {
-        AuditEvent::create([
-            'actor_type' => 'github_app',
-            'action' => self::AUTO_DEPLOY_SKIPPED_ACTION,
-            'subject_type' => Project::class,
-            'subject_id' => $project->id,
-            'metadata' => ['reason' => $reason, 'commit_sha' => $commit],
-        ]);
-
-        $this->notifier->sendToProject(
-            $project,
-            NotificationCategory::ProjectIssue,
-            'Auto-deploy dilewati',
-            "{$project->name}: {$message}",
-        );
-
-        $this->notifier->emailProject($project, new ProjectAlertMailData(
-            alert: ProjectAlert::AutoDeploySkipped,
-            projectId: $project->id,
-            projectName: $project->name,
-            summary: $message,
-            previousVersionServing: $project->active_deployment_id !== null,
-        ), $actor);
-    }
-
-    /**
-     * Who a push deploys as. In a personal workspace that is the owner, as
-     * before workspaces. On a team it is the creator while they can still
-     * deploy there, and otherwise the longest-standing owner, so a creator who
-     * left does not stop auto-deploy. Their legal acceptance is what counts.
-     * By role alone: whoever pushes proved themselves to GitHub, so a creator or
-     * owner the team shut out for want of two-factor authentication does not
-     * stop its production.
-     */
-    private function actorFor(Project $project): ?User
-    {
-        $workspace = $project->workspace;
-
-        if ($workspace === null) {
-            return null;
-        }
-
-        if ($workspace->isPersonal()) {
-            return $workspace->personalUser;
-        }
-
-        $creatorRole = $project->user === null ? null : $workspace->roleOf($project->user);
-
-        if ($creatorRole?->managesProjects() === true) {
-            return $project->user;
-        }
-
-        $ownerId = WorkspaceMember::query()
-            ->where('workspace_id', $workspace->id)
-            ->where('role', WorkspaceRole::Owner->value)
-            ->orderBy('created_at')
-            ->orderBy('id')
-            ->value('user_id');
-
-        return $ownerId === null ? null : User::query()->whereKey($ownerId)->first();
+        return is_string($value) && $value !== self::NO_COMMIT && preg_match('/^[0-9a-f]{40}$/', $value) === 1 ? $value : null;
     }
 
     /** @param array<string, mixed> $payload */

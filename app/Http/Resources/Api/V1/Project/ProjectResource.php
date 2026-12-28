@@ -22,6 +22,7 @@ use App\Support\Project\ProjectPreviewPresenter;
 use App\Support\Project\ProjectSuspensionPresenter;
 use App\Support\Project\TokenVariableWrites;
 use App\Support\Project\VariableBuildPolicy;
+use App\Support\Project\WaitingPushPresenter;
 use App\Support\Runtime\RuntimeFeatures;
 use App\Support\Workspace\WorkspaceSummaryPresenter;
 use Illuminate\Http\Request;
@@ -214,6 +215,14 @@ final class ProjectResource extends JsonResource
              * reason `auto_deploy_paused` since `paused_at`. `PATCH` with `auto_deploy` (true or false) clears it.
              */
             'auto_deploy_pause' => AutoDeployPausePresenter::present($this->resource),
+            /**
+             * The latest push, while it waits for a limit that passes by itself; null when none waits. It deploys on its
+             * own once there is room, longest waiting project first, and is let go at `expires_at`. `waiting_for` is
+             * `active_deployment_limit` (deployments at the same time) or `build_rate_limit` (builds per hour).
+             * `waiting_since` is when the project began to wait, also when a newer push took the place of an older one.
+             * See docs/API_CONVENTIONS.md#push-yang-menunggu-giliran.
+             */
+            'waiting_push' => WaitingPushPresenter::present($this->resource),
             /**
              * Non-null while a restart a member asked for is queued or running on the node; null once it succeeded,
              * failed, or expired. `requested_at` is when it was asked for.

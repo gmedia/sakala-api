@@ -39,6 +39,7 @@ use App\Services\Agent\AgentNodeSchedulerService;
 use App\Services\Bucket\BucketConnectionEnvironment;
 use App\Services\Database\DatabaseConnectionEnvironment;
 use App\Services\Deployment\DeploymentInspectionHold;
+use App\Services\Deployment\WaitingPushes;
 use App\Services\GitHub\GithubBranchService;
 use App\Services\GitHub\GithubRepositoryAccessService;
 use App\Services\Learn\ClassSeatGate;
@@ -129,6 +130,7 @@ final class CreateDeploymentAction
         private readonly DeploymentInspectionHold $inspectionHold,
         private readonly ContainerSlotLock $slotLock,
         private readonly ClassSeatGate $classSeats,
+        private readonly WaitingPushes $waitingPushes,
     ) {}
 
     /**
@@ -280,6 +282,12 @@ final class CreateDeploymentAction
                 // sends the request again, which reads and locks the new one.
                 if ($lockedProject->workspace_id !== $project->workspace_id) {
                     throw new ProjectMovedException;
+                }
+
+                // A push that waited must still be the one that waits, and
+                // still wanted: a cancel or a newer push takes this lock too.
+                if ($data->waitingPush !== null) {
+                    $this->waitingPushes->ensureClaimable($lockedProject, $data->waitingPush);
                 }
 
                 // A class seat whose class ended, or whose participant was
@@ -540,6 +548,9 @@ final class CreateDeploymentAction
                 if ($data->requestedCommit !== null) {
                     $this->auditRequestedCommit($lockedProject, $deployment, $user);
                 }
+
+                // After a rollback paused auto-deploy: a push that waits is then held.
+                $this->waitingPushes->settleAfterDeployment($lockedProject, $deployment);
 
                 return $deployment;
             }, TransactionRetry::ATTEMPTS);

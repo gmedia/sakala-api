@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Actions\GitHub\CreatePushDeploymentsAction;
 use App\Enums\BucketStatus;
 use App\Enums\DatabaseStatus;
 use App\Enums\DeploymentStatus;
@@ -19,6 +18,7 @@ use App\Models\GithubWebhookDelivery;
 use App\Models\OAuthAccount;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\GitHub\PushDeployer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Http;
@@ -169,7 +169,7 @@ test('a project whose database node has not reported its endpoint is skipped, au
     sendPush($this, pushPayload())->assertOk();
 
     expect(Deployment::query()->where('project_id', $project->id)->count())->toBe(0)
-        ->and(AuditEvent::query()->where('action', 'project.auto_deploy_skipped')->where('subject_id', $project->id)->sole()->metadata['reason'])->toBe(CreatePushDeploymentsAction::SKIP_DATABASE_ENDPOINT_UNAVAILABLE)
+        ->and(AuditEvent::query()->where('action', 'project.auto_deploy_skipped')->where('subject_id', $project->id)->sole()->metadata['reason'])->toBe(PushDeployer::SKIP_DATABASE_ENDPOINT_UNAVAILABLE)
         ->and($project->user->notifications()->sole()->data['message'])->toContain($database->name);
 });
 
@@ -180,7 +180,7 @@ test('a project whose attached database is still being created or failed is skip
     sendPush($this, pushPayload())->assertOk();
 
     expect(Deployment::query()->where('project_id', $project->id)->count())->toBe(0)
-        ->and(AuditEvent::query()->where('action', 'project.auto_deploy_skipped')->where('subject_id', $project->id)->sole()->metadata['reason'])->toBe(CreatePushDeploymentsAction::SKIP_DATABASE_NOT_READY)
+        ->and(AuditEvent::query()->where('action', 'project.auto_deploy_skipped')->where('subject_id', $project->id)->sole()->metadata['reason'])->toBe(PushDeployer::SKIP_DATABASE_NOT_READY)
         ->and($project->user->notifications()->sole()->data['category'])->toBe('project_issue');
 })->with([DatabaseStatus::Provisioning, DatabaseStatus::Failed]);
 
@@ -192,7 +192,7 @@ test('a project whose bucket node has not reported its endpoint is skipped, audi
     sendPush($this, pushPayload())->assertOk();
 
     expect(Deployment::query()->where('project_id', $project->id)->count())->toBe(0)
-        ->and(AuditEvent::query()->where('action', 'project.auto_deploy_skipped')->where('subject_id', $project->id)->sole()->metadata['reason'])->toBe(CreatePushDeploymentsAction::SKIP_BUCKET_ENDPOINT_UNAVAILABLE)
+        ->and(AuditEvent::query()->where('action', 'project.auto_deploy_skipped')->where('subject_id', $project->id)->sole()->metadata['reason'])->toBe(PushDeployer::SKIP_BUCKET_ENDPOINT_UNAVAILABLE)
         ->and($project->user->notifications()->sole()->data['message'])->toContain($bucket->name);
 });
 
@@ -203,7 +203,7 @@ test('a project whose attached bucket is still being created or failed is skippe
     sendPush($this, pushPayload())->assertOk();
 
     expect(Deployment::query()->where('project_id', $project->id)->count())->toBe(0)
-        ->and(AuditEvent::query()->where('action', 'project.auto_deploy_skipped')->where('subject_id', $project->id)->sole()->metadata['reason'])->toBe(CreatePushDeploymentsAction::SKIP_BUCKET_NOT_READY)
+        ->and(AuditEvent::query()->where('action', 'project.auto_deploy_skipped')->where('subject_id', $project->id)->sole()->metadata['reason'])->toBe(PushDeployer::SKIP_BUCKET_NOT_READY)
         ->and($project->user->notifications()->sole()->data['category'])->toBe('project_issue');
 })->with([BucketStatus::Provisioning, BucketStatus::Failed]);
 
@@ -225,13 +225,15 @@ test('the active deployment limit holds, and the webhook still succeeds', functi
     sendPush($this, pushPayload())->assertOk();
 
     expect(Deployment::query()->where('project_id', $project->id)->count())->toBe(1)
-        ->and(AuditEvent::query()->where('action', 'project.auto_deploy_skipped')->sole()->metadata['reason'])->toBe('active_deployment_limit');
+        ->and($project->waitingPush()->sole()->commit_sha)->toBe(PUSH_SHA)
+        ->and(AuditEvent::query()->where('action', 'project.auto_deploy_skipped')->exists())->toBeFalse();
 
-    // The delivery stays recorded, so a redelivery does not retry the skip.
+    // The delivery stays recorded, so a redelivery adds nothing.
     sendPush($this, pushPayload())->assertOk()->assertJsonPath('duplicate', true);
 });
 
-test('the build rate limit holds, and the skip says when to deploy again', function (): void {
+test('the build rate limit holds, and the push waits until a slot frees', function (): void {
+    $this->freezeSecond();
     config(['sakala.project.max_builds_per_hour' => 1]);
     $project = pushProject();
     Deployment::factory()->for($project)->create([
@@ -243,12 +245,8 @@ test('the build rate limit holds, and the skip says when to deploy again', funct
     sendPush($this, pushPayload())->assertOk();
 
     expect(Deployment::query()->where('project_id', $project->id)->count())->toBe(1)
-        ->and(AuditEvent::query()->where('action', 'project.auto_deploy_skipped')->sole()->metadata)->toBe(['reason' => 'build_rate_limit', 'commit_sha' => PUSH_SHA]);
-
-    $notification = $project->user->notifications()->sole();
-
-    expect($notification->data['category'])->toBe('project_issue')
-        ->and($notification->data['message'])->toBe("{$project->name}: Workspace ini sudah mencapai batas 1 build per jam, jadi push terbaru tidak di-deploy. Deploy manual atau push ulang sekitar 12 menit lagi.");
+        ->and($project->waitingPush()->sole()->not_before?->equalTo(now()->addMinutes(12)))->toBeTrue()
+        ->and($project->user->notifications()->count())->toBe(0);
 });
 
 test('auto_deploy is opt in and owner controlled', function (): void {

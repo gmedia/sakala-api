@@ -311,6 +311,18 @@ class Deployment extends Model
         return $query->whereIn('status', DeploymentStatus::activeCases());
     }
 
+    /**
+     * Those that ran the branch as it was, not a commit someone chose: the
+     * opposite of runsPinnedCommit().
+     *
+     * @param  Builder<Deployment>  $query
+     * @return Builder<Deployment>
+     */
+    public function scopeFollowingBranch(Builder $query): Builder
+    {
+        return $query->where('commit_pinned', false)->where('trigger', '!=', DeploymentTrigger::Rollback->value);
+    }
+
     /** @return array<string, string> */
     protected function casts(): array
     {

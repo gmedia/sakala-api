@@ -10,6 +10,7 @@ use App\Actions\Deployment\CancelDeploymentAction;
 use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
 use App\Enums\AppealDecision;
+use App\Enums\WaitingPushDropReason;
 use App\Models\AgentCommand;
 use App\Models\AuditEvent;
 use App\Models\BucketAttachment;
@@ -20,6 +21,7 @@ use App\Models\ProjectSchedule;
 use App\Models\User;
 use App\Models\ValkeyAttachment;
 use App\Services\Abuse\SuspensionAppeals;
+use App\Services\Deployment\WaitingPushes;
 use App\Services\Runtime\ProjectWorkloadService;
 use App\Services\Schedule\ScheduleRunCanceller;
 use App\Support\Bucket\BucketAudit;
@@ -51,6 +53,7 @@ final class DeleteProjectAction
         private readonly ProjectWorkloadService $workloads,
         private readonly ScheduleRunCanceller $scheduleRuns,
         private readonly SuspensionAppeals $appeals,
+        private readonly WaitingPushes $waitingPushes,
     ) {}
 
     /**
@@ -86,6 +89,15 @@ final class DeleteProjectAction
         }
     }
 
+    private function dropWaitingPush(Project $project): void
+    {
+        $waiting = $project->waitingPush()->first();
+
+        if ($waiting !== null) {
+            $this->waitingPushes->drop($waiting, WaitingPushDropReason::ProjectDeleted);
+        }
+    }
+
     /**
      * With $expectedWorkspaceId the project is deleted only while it is still
      * in that workspace, decided under its row lock: emptying a workspace
@@ -113,6 +125,8 @@ final class DeleteProjectAction
             $this->detachValkeys($locked, $user);
             $this->deleteSchedules($locked);
             $this->deleteDomains($locked, $user);
+
+            $this->dropWaitingPush($locked);
 
             $locked->delete();
             $this->appeals->closeOpenOf($locked->id, AppealDecision::Withdrawn);

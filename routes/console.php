@@ -29,6 +29,7 @@ use App\Console\Commands\RollUpProjectMetricsCommand;
 use App\Console\Commands\SettleInspectionHoldsCommand;
 use App\Console\Commands\SleepIdleProjectsCommand;
 use App\Console\Commands\SnapshotStorageUsageCommand;
+use App\Console\Commands\StartWaitingPushesCommand;
 use App\Console\Commands\SweepClassroomsCommand;
 use App\Console\Commands\SweepInstitutionVerificationsCommand;
 use App\Console\Commands\TakeAssignmentSnapshotsCommand;
@@ -59,6 +60,15 @@ Schedule::command(ExpireAgentCommandsCommand::class)
 Schedule::command(SettleInspectionHoldsCommand::class)
     ->everyMinute()
     ->withoutOverlapping()
+    ->onOneServer();
+
+// Pushes that wait for a deployment or build slot. A deployment that ends
+// starts the next one at once; this catches a lost event, a build slot that
+// freed, and a push that waited too long. The mutex expires early: one left
+// behind by a killed run would switch the safety net off for a day.
+Schedule::command(StartWaitingPushesCommand::class)
+    ->everyMinute()
+    ->withoutOverlapping(5)
     ->onOneServer();
 
 // Project schedules (ADR-022): records each due slot and starts its run.

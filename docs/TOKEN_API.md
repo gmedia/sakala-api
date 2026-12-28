@@ -1111,6 +1111,15 @@ Revoke the token the request is made with. Scope: tidak ada.
 | `auto_deploy_pause.deployment_id` | string | ya | ya |  |
 | `auto_deploy_pause.deployment_sequence` | integer | ya | ya |  |
 | `auto_deploy_pause.held_push_count` | integer | tidak | ya |  |
+| `waiting_push` | object | ya | ya | The latest push, while it waits for a limit that passes by itself; null when none waits. It deploys on its own once there is room, longest waiting project first, and is let go at `expires_at`. `waiting_for` is `active_deployment_limit` (deployments at the same time) or `build_rate_limit` (builds per hour). `waiting_since` is when the project began to wait, also when a newer push took the place of an older one. See docs/API_CONVENTIONS.md#push-yang-menunggu-giliran. |
+| `waiting_push.delivery_id` | string | tidak | ya |  |
+| `waiting_push.commit_sha` | string | tidak | ya |  |
+| `waiting_push.commit_message` | string | ya | ya |  |
+| `waiting_push.branch` | string | tidak | ya |  |
+| `waiting_push.pushed_by` | string | ya | ya |  |
+| `waiting_push.waiting_for` | `WaitingPushReason` | tidak | ya |  |
+| `waiting_push.waiting_since` | string | tidak | ya |  |
+| `waiting_push.expires_at` | string | tidak | ya |  |
 | `restart` | object | ya | ya | Non-null while a restart a member asked for is queued or running on the node; null once it succeeded, failed, or expired. `requested_at` is when it was asked for. |
 | `restart.requested_at` | string | tidak | ya |  |
 | `restart.status` | `ProjectRestartState` | tidak | ya |  |
@@ -1315,6 +1324,7 @@ Revoke the token the request is made with. Scope: tidak ada.
 - `UptimeNotMonitoredReason`: `sleeping`, `stopped`, `deploying`, `suspended`, `static_files`, `node_unsupported`, `no_recent_checks`
 - `UptimeStatus`: `unknown`, `up`, `down`, `not_monitored`
 - `VariableBuildReason`: `static_site`, `prerender_framework`, `unknown_stack`, `build_time_prefix`
+- `WaitingPushReason`: `active_deployment_limit`, `build_rate_limit`
 - `WorkspaceRole`: `owner`, `member`, `viewer`
 
 <!-- token-api-tables:end -->
