@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Actions\Project\UpdateProjectAction;
+use App\Data\Project\UpdateProjectData;
 use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
 use App\Enums\DeploymentStatus;
@@ -240,4 +242,68 @@ test('a project of a class seat starts hidden, and its participant may show it',
 
     $this->project = Project::query()->findOrFail($inSeat);
     setSearchHidden($this, false)->assertOk()->assertJsonPath('data.search_hidden', false);
+});
+
+test('of two overlapping changes the last one wins', function (): void {
+    servedOn($this);
+    $stale = Project::query()->findOrFail($this->project->id);
+    setSearchHidden($this, true)->assertOk();
+
+    // Loaded while the value was still false.
+    app(UpdateProjectAction::class)->handle($stale, new UpdateProjectData(searchHidden: false));
+
+    expect($this->project->refresh()->search_hidden)->toBeFalse();
+});
+
+test('during the first deployment its node decides whether the option is supported', function (): void {
+    $old = databaseNode(overrides: ['capabilities' => ROLLBACK_CAPABILITIES]);
+    $deployment = Deployment::factory()->for($this->project)->create(['agent_node_id' => $old->id]);
+    searchCommand($this, AgentCommandType::DeployProject, $deployment->id)->update(['agent_node_id' => $old->id]);
+
+    setSearchHidden($this, true)->assertUnprocessable()->assertJsonValidationErrors('search_hidden');
+});
+
+test('an update whose lease ran out is sent again', function (): void {
+    servedOn($this);
+    setSearchHidden($this, true)->assertOk();
+    $lost = claimedByNode(searchHiddenCommands($this->project)->sole());
+    $lost->update(['lease_expires_at' => now()->subMinute()]);
+
+    $this->artisan('agent:expire-commands')->assertSuccessful();
+
+    expect($lost->refresh()->status)->not->toBe(AgentCommandStatus::Claimed)
+        ->and(searchHiddenCommands($this->project)->where('status', AgentCommandStatus::Pending))->toHaveCount(1);
+});
+
+test('projects hidden before their node could do it are sent after the agent upgrade', function (): void {
+    servedOn($this);
+    $this->project->update(['search_hidden' => true]);
+    Project::factory()->for($this->user)->create(['search_hidden' => true]); // no workload
+
+    $this->node->update(['capabilities' => ROLLBACK_CAPABILITIES]);
+    $this->artisan('projects:resend-search-hidden')->assertSuccessful();
+    expect(AgentCommand::query()->where('type', AgentCommandType::UpdateProjectSearchHidden)->count())->toBe(0);
+
+    $this->node->update(['capabilities' => SEARCH_HIDDEN_NODE_CAPABILITIES]);
+    $this->artisan('projects:resend-search-hidden')->assertSuccessful();
+    $this->artisan('projects:resend-search-hidden')->assertSuccessful();
+    expect(AgentCommand::query()->where('type', AgentCommandType::UpdateProjectSearchHidden)->sole()->project_id)->toBe($this->project->id);
+});
+
+test('the migration hides the projects of existing class seats and no others', function (): void {
+    config(['sakala.learn.enabled' => true]);
+    Queue::fake();
+    Notification::fake();
+    Http::fake();
+    $teacher = User::factory()->create();
+    $classroom = learnClassroom($teacher, learnHost($teacher));
+    $seat = learnJoin($this->user, learnJoinToken($teacher, $classroom));
+    $inSeat = learnRunningProject($seat, $this->user);
+
+    $migration = require database_path('migrations/2026_12_28_000001_add_search_hidden_to_projects_table.php');
+    $migration->down();
+    $migration->up();
+
+    expect($inSeat->refresh()->search_hidden)->toBeTrue()
+        ->and($this->project->refresh()->search_hidden)->toBeFalse();
 });

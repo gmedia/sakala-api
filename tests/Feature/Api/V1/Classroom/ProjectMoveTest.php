@@ -69,9 +69,11 @@ test('the owner of the seat moves a project with its database; slug, URL, and de
     app(LinkAssignmentProjectAction::class)->handle($this->participant, $assignment, $this->project->id);
     app(SubmitAssignmentAction::class)->handle($this->participant, $assignment);
     $deployments = Deployment::query()->where('project_id', $this->project->id)->pluck('id')->all();
+    $this->project->update(['search_hidden' => true]);
 
     moveProject($this, $this->participant, $this->project)
         ->assertOk()
+        ->assertJsonPath('data.search_hidden', true)
         ->assertJsonPath('data.id', $this->project->id)
         ->assertJsonPath('data.workspace.id', $this->personal->id)
         ->assertJsonPath('data.slug', $this->project->slug);

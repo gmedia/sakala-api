@@ -18,7 +18,8 @@ return new class extends Migration
         });
 
         // Class seats start hidden, the ones that already exist too. Their
-        // nodes learn it with the next command that writes the route.
+        // nodes learn it with the next command that writes the route, or from
+        // projects:resend-search-hidden once the agents are upgraded.
         DB::table('projects')
             ->whereIn('workspace_id', DB::table('workspaces')->select('id')->where('type', WorkspaceType::ClassSeat->value))
             ->update(['search_hidden' => true]);

@@ -752,6 +752,8 @@ Perubahan dikirim ke node yang menyimpan route project lewat `UpdateProjectSearc
 
 Node dengan agent lama tidak menerima field atau command ini. Selama `search_hiding_supported` `false`, `search_hidden` hanya berarti apa yang diminta: situsnya belum disembunyikan. Penempatan project tidak memperhitungkan kemampuan ini.
 
+Setelah agent sebuah node di-upgrade, project yang sudah tersembunyi sebelumnya baru mendapat header itu saat route-nya ditulis lagi, dan situs statis atau project yang tidak pernah tidur bisa lama tidak mengalaminya. Karena itu jalankan `php artisan projects:resend-search-hidden` sekali setelah upgrade. Perintah ini mengirim `UpdateProjectSearchHidden` untuk semua project yang tersembunyi dan aman diulang.
+
 Halaman yang dibuat Sakala sendiri (halaman tidur, tidak tersedia, alamat tanpa aplikasi, dan error router) selalu memakai `noindex`, apa pun nilai `search_hidden`.
 
 ### Tidur Otomatis

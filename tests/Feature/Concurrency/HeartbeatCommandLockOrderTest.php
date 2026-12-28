@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Actions\Project\RestartProjectAction;
+use App\Actions\Project\UpdateProjectAction;
+use App\Data\Project\UpdateProjectData;
 use App\Enums\AgentCommandType;
 use App\Enums\RuntimeStatus;
 use App\Models\AgentCommand;
@@ -167,4 +169,30 @@ test('a restart chosen as a deadlock victim runs again instead of failing', func
         ->and(AgentCommand::query()->where('type', AgentCommandType::RestartProject)->count())->toBe(1)
         ->and(ProjectControlRequest::query()->where('idempotency_key', 'restart-after-deadlock')->value('agent_command_id'))
         ->toBe($result->command->id);
+});
+
+test('hiding a site from search engines survives being chosen as a deadlock victim', function (): void {
+    $node = idleSleepNode();
+    $node->update(['capabilities' => [...$node->capabilities, AgentCommandType::SEARCH_HIDDEN_CAPABILITY]]);
+    [$project] = idleSleepProject($node);
+    $inserts = 0;
+
+    // The node's claim holds the node row and waits for the project.
+    AgentCommand::creating(function () use (&$inserts): void {
+        if (++$inserts === 1) {
+            throw new QueryException(
+                DB::getDefaultConnection(),
+                'insert into "agent_commands"',
+                [],
+                new PDOException('SQLSTATE[40P01]: Deadlock detected: 7 ERROR:  deadlock detected'),
+            );
+        }
+    });
+
+    $updated = app(UpdateProjectAction::class)->handle($project, new UpdateProjectData(searchHidden: true));
+
+    // The first attempt was rolled back, so the second must save the value again.
+    expect($inserts)->toBe(2)
+        ->and($updated->search_hidden)->toBeTrue()
+        ->and(AgentCommand::query()->where('type', AgentCommandType::UpdateProjectSearchHidden)->count())->toBe(1);
 });

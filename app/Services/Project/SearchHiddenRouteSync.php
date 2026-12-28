@@ -47,13 +47,13 @@ final class SearchHiddenRouteSync
     ) {}
 
     /**
-     * Whether the option works for the project: the node that keeps its
-     * workload has the capability or, without a workload, a node it may be
-     * placed on does.
+     * Whether the option works for the project: the node that keeps or is
+     * getting its workload has the capability or, without one, a node it may
+     * be placed on does.
      */
     public function supported(Project $project): bool
     {
-        $nodeId = $this->workloads->retainedWorkload($project)?->agent_node_id;
+        $nodeId = $this->routeNodeId($project);
 
         if ($nodeId !== null) {
             return AgentNode::query()->find($nodeId)?->hasCapability(AgentCommandType::SEARCH_HIDDEN_CAPABILITY) === true;
@@ -76,15 +76,8 @@ final class SearchHiddenRouteSync
      */
     public function sync(Project $project, int $attempt = 1, int $delaySeconds = 0): ?AgentCommand
     {
-        $deploying = AgentCommand::query()
-            ->where('project_id', $project->id)
-            ->where('type', AgentCommandType::DeployProject)
-            ->whereIn('status', [AgentCommandStatus::Pending, AgentCommandStatus::Claimed, AgentCommandStatus::Running])
-            ->whereNotNull('agent_node_id')
-            ->latest()
-            ->first();
-        $target = $deploying ?? $this->workloads->retainedWorkload($project);
-        $node = $target?->agent_node_id === null ? null : AgentNode::query()->find($target->agent_node_id);
+        $nodeId = $this->routeNodeId($project);
+        $node = $nodeId === null ? null : AgentNode::query()->find($nodeId);
 
         if ($node === null || ! $node->hasCapability(AgentCommandType::SEARCH_HIDDEN_CAPABILITY)) {
             return null;
@@ -136,6 +129,20 @@ final class SearchHiddenRouteSync
         if ($project !== null && $project->search_hidden !== $written) {
             $this->sync($project);
         }
+    }
+
+    /** The node of the deployment in progress, else of the workload the project keeps. */
+    private function routeNodeId(Project $project): ?string
+    {
+        $deploying = AgentCommand::query()
+            ->where('project_id', $project->id)
+            ->where('type', AgentCommandType::DeployProject)
+            ->open()
+            ->whereNotNull('agent_node_id')
+            ->latest()
+            ->first();
+
+        return ($deploying ?? $this->workloads->retainedWorkload($project))?->agent_node_id;
     }
 
     /** The node could not write the route: sent again a minute later, up to MAX_RETRIES times, then logged for the operator. */
