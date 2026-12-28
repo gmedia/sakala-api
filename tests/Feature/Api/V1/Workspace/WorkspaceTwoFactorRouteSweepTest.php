@@ -24,6 +24,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route as Router;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -86,6 +87,7 @@ test('every route into a requiring team refuses an owner without two-factor auth
         'database' => ManagedDatabase::factory()->inWorkspace($team)->create()->id,
         'bucket' => ManagedBucket::factory()->inWorkspace($team)->create()->id,
         'valkey' => ManagedValkey::factory()->inWorkspace($team)->create()->id,
+        'deliveryId' => (string) Str::uuid(),
         'classroom' => $classroom->id,
         'staff' => ClassroomStaff::query()->where('classroom_id', $classroom->id)->value('id'),
         'enrollment' => $invited(),

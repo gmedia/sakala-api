@@ -123,6 +123,17 @@ final class WaitingPushes
         $this->release($waiting, fn () => $this->auditDropped($waiting, $reason));
     }
 
+    /** Under the project row lock of the caller, which is deleting the project. */
+    public function dropDeleted(Project $lockedProject): void
+    {
+        $waiting = $this->lockRow($lockedProject);
+
+        if ($waiting !== null) {
+            $waiting->delete();
+            $this->auditDropped($waiting, WaitingPushDropReason::ProjectDeleted);
+        }
+    }
+
     /**
      * Someone does not want the push deployed after all.
      *
@@ -164,6 +175,8 @@ final class WaitingPushes
     public function release(WaitingPush $waiting, Closure $record): bool
     {
         return DB::transaction(function () use ($waiting, $record): bool {
+            // As in keep(): the caller's transaction may lock the workspace later.
+            $this->slotLock->lock(Project::withTrashed()->whereKey($waiting->project_id)->value('workspace_id'));
             $project = Project::withTrashed()->whereKey($waiting->project_id)->lockForUpdate()->first();
             $locked = $project === null ? null : $this->lockRow($project);
 

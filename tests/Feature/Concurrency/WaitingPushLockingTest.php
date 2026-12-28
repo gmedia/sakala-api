@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Models\WaitingPush;
 use App\Services\Deployment\WaitingPushes;
 use App\Services\GitHub\PushDeployer;
+use App\Services\Runtime\ContainerSlotLock;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -63,7 +64,7 @@ test('a push that is starting cannot be cancelled any more', function (): void {
         contend: fn () => app(WaitingPushes::class)->cancel($project, $waiting->delivery_id, $this->owner),
     );
 
-    expect(lockTimeoutTable($blocked))->toBe('projects')
+    expect(lockTimeoutTable($blocked))->toBe('workspaces')
         ->and(fn () => app(WaitingPushes::class)->cancel($project, $waiting->delivery_id, $this->owner))->toThrow(WaitingPushGoneException::class)
         ->and(Deployment::query()->sole()->commit_sha)->toBe(queueSha(2));
 });
@@ -80,6 +81,22 @@ test('a push that is being cancelled does not start', function (): void {
 
     expect(startWaiting($project, $waiting))->toBe(PushDeployStatus::Changed)
         ->and(Deployment::query()->count())->toBe(0);
+});
+
+test('letting go of a push takes the workspace first, like everything that creates a deployment', function (): void {
+    Queue::fake();
+    $project = queueProject($this->team, $this->owner);
+    waitingPushOf($project, 2);
+
+    // A webhook goes on to other projects of the workspace afterwards, so the
+    // project row first would deadlock with a deployment being created.
+    $blocked = whileTransactionHoldsLocks(
+        holdLocks: fn () => app(ContainerSlotLock::class)->lock($project->workspace_id),
+        contend: fn () => app(WaitingPushes::class)->dropOlderThan($project, pushOf(3)),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('workspaces')
+        ->and(WaitingPush::query()->count())->toBe(1);
 });
 
 test('two workers start one push once', function (): void {

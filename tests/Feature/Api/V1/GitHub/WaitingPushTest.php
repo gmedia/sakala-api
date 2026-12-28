@@ -313,6 +313,19 @@ test('a push after a force push deploys although the last deployment is not in i
     expect(pushedDeployment($project)?->commit_sha)->toBe(queueSha(9));
 });
 
+test('a force push back to an earlier commit deploys over the commit it took back', function (): void {
+    $project = queueProject($this->team, $this->owner);
+    $running = runningDeployment($project, queueSha(3));
+    // GitHub still answers for the commit that is no longer on the branch.
+    $this->github->branch = [queueSha(1), queueSha(2)];
+    $this->github->known = [queueSha(1), queueSha(2), queueSha(3)];
+    queuePush($this, queueSha(2), ['before' => queueSha(3), 'forced' => true]);
+
+    endDeployment($running);
+
+    expect(pushedDeployment($project)?->commit_sha)->toBe(queueSha(2));
+});
+
 test('a waiting push that people must hear about is reported once like any skipped push', function (Closure $change, string $reason, string $says): void {
     [$project, $running] = busyProject($this->team, $this->owner);
     queuePush($this, queueSha(2));

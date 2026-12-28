@@ -116,7 +116,9 @@ final class StartWaitingPushesAction
         try {
             $this->branches->getCommitOnBranch($project, $waiting->branch, $waiting->commit_sha);
 
-            if ($last?->commit_sha !== null && $this->ancestry->contains($project, $last->commit_sha, $waiting->commit_sha)) {
+            if ($last?->commit_sha !== null
+                && $this->ancestry->contains($project, $last->commit_sha, $waiting->commit_sha)
+                && $this->isOnBranch($project, $waiting->branch, $last->commit_sha)) {
                 $this->waitingPushes->drop($waiting, WaitingPushDropReason::AlreadyDeployed);
 
                 return;
@@ -141,6 +143,22 @@ final class StartWaitingPushesAction
             // Started removed the row with the deployment; Changed is decided again by the next run.
             PushDeployStatus::Started, PushDeployStatus::Changed => null,
         };
+    }
+
+    /**
+     * GitHub still compares a commit that a force push took off the branch. A
+     * deployment of such a commit does not make the push obsolete: the push
+     * may be the one that took it back.
+     */
+    private function isOnBranch(Project $project, string $branch, string $commitSha): bool
+    {
+        try {
+            $this->branches->getCommitOnBranch($project, $branch, $commitSha);
+
+            return true;
+        } catch (ValidationException) {
+            return false;
+        }
     }
 
     /** Why the push is let go although nobody chose that, so people are told; null when nothing the database knows stops it. */

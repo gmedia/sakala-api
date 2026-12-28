@@ -10,7 +10,6 @@ use App\Actions\Deployment\CancelDeploymentAction;
 use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
 use App\Enums\AppealDecision;
-use App\Enums\WaitingPushDropReason;
 use App\Models\AgentCommand;
 use App\Models\AuditEvent;
 use App\Models\BucketAttachment;
@@ -89,15 +88,6 @@ final class DeleteProjectAction
         }
     }
 
-    private function dropWaitingPush(Project $project): void
-    {
-        $waiting = $project->waitingPush()->first();
-
-        if ($waiting !== null) {
-            $this->waitingPushes->drop($waiting, WaitingPushDropReason::ProjectDeleted);
-        }
-    }
-
     /**
      * With $expectedWorkspaceId the project is deleted only while it is still
      * in that workspace, decided under its row lock: emptying a workspace
@@ -126,7 +116,7 @@ final class DeleteProjectAction
             $this->deleteSchedules($locked);
             $this->deleteDomains($locked, $user);
 
-            $this->dropWaitingPush($locked);
+            $this->waitingPushes->dropDeleted($locked);
 
             $locked->delete();
             $this->appeals->closeOpenOf($locked->id, AppealDecision::Withdrawn);

@@ -39,6 +39,14 @@ final class QueueGithub
     /** @var list<string> */
     public array $branch = [];
 
+    /**
+     * Commits in one line of history that GitHub still knows, also those a
+     * force push took off the branch; null: only the branch itself.
+     *
+     * @var list<string>|null
+     */
+    public ?array $known = null;
+
     public bool $branchDeleted = false;
 
     /** Answers every request with this status when set. */
@@ -98,8 +106,9 @@ final class QueueGithub
             $container = (string) end($this->branch);
         }
 
-        $from = array_search($container, $this->branch, true);
-        $to = array_search($commit, $this->branch, true);
+        $known = $this->known ?? $this->branch;
+        $from = array_search($container, $known, true);
+        $to = array_search($commit, $known, true);
         $status = match (true) {
             $container === $commit => 'identical',
             $from === false || $to === false => 'diverged',

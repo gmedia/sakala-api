@@ -270,7 +270,7 @@ Push yang tiba saat sebuah batas sementara sudah tercapai disimpan, lalu di-depl
 
 **Kapan dimulai.** Setiap deployment yang berakhir, dengan hasil apa pun, memicu `StartWaitingPushesJob` untuk workspace itu setelah transaksinya commit. `deployments:start-waiting-pushes` berjalan tiap menit untuk pemicu yang hilang, slot build yang terbuka, dan push yang sudah terlalu lama. Urutannya dari project yang paling lama antre, dan satu tempat kosong hanya terisi satu push. Deploy manual atau push baru yang datang tepat saat ada tempat bisa mendahului antrean.
 
-**Diperiksa ulang.** Sebelum mulai, semua syarat push biasa diperiksa lagi, ditambah dua pertanyaan ke GitHub: apakah commit masih ada di branch, dan apakah commit itu sudah termasuk di deployment terakhir project dari branch yang sama. Karena itu push lama tidak pernah menimpa commit yang lebih baru. Bila GitHub tidak menjawab, push tetap menunggu dan dicoba lagi dua menit kemudian.
+**Diperiksa ulang.** Sebelum mulai, semua syarat push biasa diperiksa lagi, ditambah dua pertanyaan ke GitHub: apakah commit masih ada di branch, dan apakah commit itu sudah termasuk di deployment terakhir project dari branch yang sama. Karena itu push lama tidak pernah menimpa commit yang lebih baru. Bila commit deployment terakhir itu sudah hilang dari branch karena force push, push yang menunggu tetap di-deploy: mungkin push itulah yang menarik commit tersebut kembali. Bila GitHub tidak menjawab, push tetap menunggu dan dicoba lagi dua menit kemudian.
 
 Push yang tidak jadi di-deploy berakhir dengan salah satu cara ini:
 
