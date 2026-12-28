@@ -12,8 +12,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $project_id
  * @property ProjectControlAction $action
  * @property string $idempotency_key
- * @property string $actor_type
- * @property int|string $actor_id
+ * @property string $actor_type A user, or AuditEvent::SYSTEM_ACTOR_TYPE for a suspension the platform made.
+ * @property int|string|null $actor_id Null for the platform.
  * @property string $reason
  * @property string|null $agent_command_id
  * @property array<string, mixed>|null $response_context

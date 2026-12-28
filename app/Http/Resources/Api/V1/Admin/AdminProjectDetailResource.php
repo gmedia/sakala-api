@@ -31,16 +31,16 @@ final class AdminProjectDetailResource extends JsonResource
             /** @var string|null */
             'inspection_status' => $project->inspection_status?->value,
             /**
-             * The newest admin control requests (stop, suspend, unsuspend, reconcile), with the admin's reason.
+             * The newest admin control requests (stop, suspend, unsuspend, reconcile), with the reason. `actor_id` is null when the platform acted by itself.
              *
-             * @var list<array{id: int, action: string, reason: string, actor_id: string, agent_command_id: string|null, created_at: string|null}>
+             * @var list<array{id: int, action: string, reason: string, actor_id: string|null, agent_command_id: string|null, created_at: string|null}>
              */
             'control_requests' => $project->controlRequests
                 ->map(fn (ProjectControlRequest $controlRequest): array => [
                     'id' => (int) $controlRequest->getKey(),
                     'action' => $controlRequest->action->value,
                     'reason' => $controlRequest->reason,
-                    'actor_id' => (string) $controlRequest->actor_id,
+                    'actor_id' => $controlRequest->actor_id === null ? null : (string) $controlRequest->actor_id,
                     'agent_command_id' => $controlRequest->agent_command_id,
                     'created_at' => $controlRequest->created_at?->toAtomString(),
                 ])

@@ -595,7 +595,7 @@ test('every notification with a mail version is in the preview catalog', functio
 // below keeps it equal to the catalog.
 const MAIL_NAMES = [
     'verify-email', 'reset-password', 'existing-account', 'email-change-confirm', 'email-change-requested',
-    'email-change-applied', 'workspace-invitation', 'workspace-invitation-owner', 'project-suspended', 'edge-unhealthy', 'edge-recovered',
+    'email-change-applied', 'workspace-invitation', 'workspace-invitation-owner', 'project-suspended', 'project-suspended-automatically', 'suspension-appeal-lifted', 'suspension-appeal-upheld', 'abuse-report-received', 'edge-unhealthy', 'edge-recovered',
     'project-deployment-failed', 'project-deployment-failed-repeated', 'project-deployment-succeeded',
     'project-app-crashed', 'project-auto-deploy-skipped', 'project-worker-crashed', 'project-schedule-failing', 'project-schedule-paused',
     'project-app-unreachable', 'project-app-unreachable-repeated', 'project-app-recovered',
@@ -605,6 +605,7 @@ const MAIL_NAMES = [
     'campus-verification-code', 'campus-email-in-use', 'campus-verification-reminder', 'campus-verification-grace',
     'campus-verification-released', 'campus-verification-expired', 'campus-verification-revoked', 'legal-document-changed',
     'classroom-invitation', 'classroom-ending-soon', 'classroom-ended', 'classroom-purge-soon', 'classroom-participant-removed',
+    'legal-documents-changed',
 ];
 
 dataset('catalog', MAIL_NAMES);

@@ -102,7 +102,9 @@ Route::prefix('auth')->group(function (): void {
             ->middleware(['throttle:account-security', EnsureEmailDeliveryAvailable::class])
             ->name('api.v1.auth.email.change');
 
-        Route::post('legal-acceptance', LegalAcceptanceController::class)
+        Route::get('legal-acceptance', [LegalAcceptanceController::class, 'show'])
+            ->name('api.v1.auth.legal-acceptance.show');
+        Route::post('legal-acceptance', [LegalAcceptanceController::class, 'store'])
             ->middleware('throttle:account-security')
             ->name('api.v1.auth.legal-acceptance');
 

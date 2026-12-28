@@ -85,3 +85,10 @@ replace them from the new tag and adjust the API.
   tagged release; **re-check them against the release tag**. Three of its four
   checks are down, so the round trips the platform guard: tests use it for the
   wire shape and the guard, never as a positive state-machine fixture.
+
+- `heartbeat/workload-egress.json` — outbound connection counts: the full
+  `docker-ready.json` heartbeat with the `capabilities`, `sent_at`,
+  `metadata.workloads.egress`, and `metadata.detail_counts.egress` of
+  `examples/heartbeat/workload-egress.json` from **sakala-agent branch
+  `feat/egress-watch` at `9d1fe01`** (PR #179), before a tagged release;
+  **re-check them against the release tag**.

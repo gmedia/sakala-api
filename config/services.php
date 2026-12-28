@@ -26,6 +26,11 @@ return [
         'redirect' => env('GOOGLE_REDIRECT_URI'),
     ],
 
+    'turnstile' => [
+        // Cloudflare Turnstile on the public abuse report form. Server side only.
+        'secret' => env('TURNSTILE_SECRET_KEY'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Third Party Services

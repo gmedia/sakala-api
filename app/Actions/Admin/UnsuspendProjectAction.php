@@ -10,6 +10,7 @@ use App\Actions\Valkey\ValkeySuspensionLock;
 use App\Data\Admin\ProjectControlData;
 use App\Data\Admin\ProjectControlResultData;
 use App\Enums\AgentCommandType;
+use App\Enums\AppealDecision;
 use App\Enums\DeploymentStatus;
 use App\Enums\NotificationCategory;
 use App\Enums\ProjectControlAction;
@@ -26,10 +27,12 @@ use App\Models\Deployment;
 use App\Models\Project;
 use App\Models\ProjectControlRequest;
 use App\Models\User;
+use App\Services\Abuse\SuspensionAppeals;
 use App\Services\Notification\UserNotifier;
 use App\Services\Runtime\ContainerSlotLock;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Runtime\ProjectWorkloadService;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -56,14 +59,23 @@ final class UnsuspendProjectAction
         private readonly CreateWakeProjectCommandAction $createWakeCommand,
         private readonly ValkeySuspensionLock $valkeyLocks,
         private readonly ContainerSlotLock $slotLock,
+        private readonly SuspensionAppeals $appeals,
     ) {}
 
+    /**
+     * With $recorded, the caller writes what belongs to the unsuspension in
+     * its transaction, under the project row lock (the decision on an
+     * appeal); throwing there undoes it. Not called for a retried request.
+     *
+     * @param  (Closure(): void)|null  $recorded
+     */
     public function handle(
         Project $project,
         User $user,
         ProjectControlData $data,
+        ?Closure $recorded = null,
     ): ProjectControlResultData {
-        $result = $this->apply($project, $user, $data);
+        $result = $this->apply($project, $user, $data, $recorded);
 
         // After commit, in its own transaction (ValkeySuspensionLock). The
         // unsuspension stands whatever happens here; a failure is reported.
@@ -76,12 +88,14 @@ final class UnsuspendProjectAction
         return $result;
     }
 
+    /** @param  (Closure(): void)|null  $recorded */
     private function apply(
         Project $project,
         User $user,
         ProjectControlData $data,
+        ?Closure $recorded,
     ): ProjectControlResultData {
-        return DB::transaction(function () use ($project, $user, $data): ProjectControlResultData {
+        return DB::transaction(function () use ($project, $user, $data, $recorded): ProjectControlResultData {
             // The workspace, then a class seat's class, before the project, as a wake (ContainerSlotLock).
             $classroom = $this->slotLock->lock($project->workspace_id);
 
@@ -178,6 +192,13 @@ final class UnsuspendProjectAction
                 },
                 mandatory: true,
             );
+
+            if ($recorded !== null) {
+                $recorded();
+            }
+
+            // Lifted from the project page while an appeal waited: that answers it.
+            $this->appeals->closeOpenOf($locked->id, AppealDecision::Lifted, $user);
 
             return new ProjectControlResultData(
                 project: $locked->refresh(),

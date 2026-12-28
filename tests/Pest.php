@@ -55,6 +55,7 @@ expect()->extend('toBeOne', function () {
     return $this->toBe(1);
 });
 
+require_once __DIR__.'/Support/AbuseFixtures.php';
 require_once __DIR__.'/Support/AdminFixtures.php';
 require_once __DIR__.'/Support/AgentHeartbeatPayload.php';
 require_once __DIR__.'/Support/AgentProtocolFixtures.php';
@@ -62,7 +63,9 @@ require_once __DIR__.'/Support/ApiTokenFixtures.php';
 require_once __DIR__.'/Support/BucketFixtures.php';
 require_once __DIR__.'/Support/ClassroomFixtures.php';
 require_once __DIR__.'/Support/DatabaseFixtures.php';
+require_once __DIR__.'/Support/EgressFixtures.php';
 require_once __DIR__.'/Support/IdleSleepFixtures.php';
+require_once __DIR__.'/Support/LegalFixtures.php';
 require_once __DIR__.'/Support/PgsqlConcurrency.php';
 require_once __DIR__.'/Support/ProjectMetricFixtures.php';
 require_once __DIR__.'/Support/RailpackInspectionFixtures.php';

@@ -6,6 +6,9 @@
 @foreach ($introLines as $line)
 @if ($line instanceof \App\Notifications\Messages\AddressLine)
 {{ $line->before }}<x-mail::mailto :address="$line->address" />{{ $line->after }}
+@elseif ($line instanceof \App\Notifications\Messages\LinkLine)
+{{ $line->before }}<x-mail::link :url="$line->url" />{{-- PHP drops the newline after a component tag, so the blank line below separates the paragraphs. --}}
+
 @else
 {{ $line }}
 @endif
@@ -20,6 +23,9 @@
 @foreach ($outroLines as $line)
 @if ($line instanceof \App\Notifications\Messages\AddressLine)
 {{ $line->before }}<x-mail::mailto :address="$line->address" />{{ $line->after }}
+@elseif ($line instanceof \App\Notifications\Messages\LinkLine)
+{{ $line->before }}<x-mail::link :url="$line->url" />{{-- PHP drops the newline after a component tag, so the blank line below separates the paragraphs. --}}
+
 @else
 {{ $line }}
 @endif

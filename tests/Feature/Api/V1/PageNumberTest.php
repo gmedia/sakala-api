@@ -7,6 +7,7 @@ use App\Enums\DeploymentStatus;
 use App\Enums\GithubInstallationStatus;
 use App\Enums\NotificationCategory;
 use App\Enums\UserRole;
+use App\Models\AbuseReport;
 use App\Models\AgentCommand;
 use App\Models\AgentNode;
 use App\Models\Assignment;
@@ -43,6 +44,7 @@ uses(RefreshDatabase::class);
 function numberedPageLists(): array
 {
     $lists = [
+        ['/v1/admin/abuse-reports', 100],
         ['/v1/admin/agents', 100],
         ['/v1/admin/agents/{agent}/commands', 100],
         ['/v1/admin/assignment-snapshots', 100],
@@ -80,11 +82,13 @@ function numberedPageUri(string $path, User $user): string
         'sakala.learn.enabled' => true,
         'sakala.custom_domains.enabled' => true,
         'sakala.campus_verification.enabled' => true,
+        'sakala.abuse_reports.enabled' => true,
     ]);
 
     $project = Project::factory()->for($user)->create();
 
     $ids = match ($path) {
+        '/v1/admin/abuse-reports' => ['report' => AbuseReport::factory()->create()->id],
         '/v1/admin/agents' => ['agent' => AgentNode::factory()->create()->id],
         '/v1/admin/agents/{agent}/commands' => ['agent' => AgentCommand::factory()->create(['agent_node_id' => AgentNode::factory()->create()->id])->agent_node_id],
         '/v1/admin/assignment-snapshots', '/v1/admin/assignment-snapshots/totals' => ['snapshot' => AssignmentSnapshot::query()->create([

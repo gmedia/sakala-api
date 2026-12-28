@@ -111,7 +111,7 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `LOG_SEARCH_TOO_BROAD` | `422` | Pencarian log runtime berjalan lebih lama dari `SAKALA_LOG_SEARCH_TIMEOUT_MS` dan dihentikan. Persempit rentang waktu atau pakai `q` yang lebih khas. Lihat [Log Runtime](#log-runtime). | `suggested_window_hours` (integer, 24) |
 | `invalid_reset_token` | `422` | Token reset kata sandi salah atau kedaluwarsa, atau emailnya tidak dikenal. | - |
 | `email_not_verified` | `403` | Login dengan kata sandi benar, tetapi email belum diverifikasi. Lihat [Autentikasi](AUTHENTICATION.md). | - |
-| `LEGAL_ACCEPTANCE_REQUIRED` | `403` | Membuat proyek, membuat bucket atau Valkey, inspeksi ulang, deploy, rollback, atau restart sebelum menyetujui versi terbaru. Lihat [Persetujuan Dokumen](AUTHENTICATION.md#persetujuan-dokumen). | - |
+| `LEGAL_ACCEPTANCE_REQUIRED` | `403` | Membuat proyek, membuat database, bucket, atau Valkey, inspeksi ulang, deploy, rollback, atau restart sebelum menyetujui versi terbaru. Lihat [Persetujuan Dokumen](AUTHENTICATION.md#persetujuan-dokumen). | - |
 | `REAUTHENTICATION_REQUIRED` | `403` | Akun tanpa kata sandi menghapus akun tanpa login baru di provider. Lihat [Menghapus Akun](AUTHENTICATION.md#menghapus-akun). | - |
 | `REAUTHENTICATION_REQUIRED` | `403` | Mendaftar, mematikan, atau membuat ulang kode cadangan verifikasi dua langkah tanpa login atau konfirmasi baru, atau mengirim bukti yang salah jenisnya ke `auth/confirm`. Lihat [Konfirmasi baru](AUTHENTICATION.md#konfirmasi-baru). | `methods` (`password`, `totp`, `recovery_code`, atau `login`) |
 | `TWO_FACTOR_CODE_INVALID` | `422` | Kode autentikator atau kode cadangan salah, terlalu lama, atau sudah pernah dipakai. Lihat [Verifikasi Dua Langkah](AUTHENTICATION.md#verifikasi-dua-langkah), juga untuk kode berikut. | - |
@@ -126,6 +126,10 @@ Error bisnis adalah jawaban, bukan kegagalan, jadi tidak dilaporkan: kelasnya me
 | `TWO_FACTOR_UNAVAILABLE` | `409` | Tim tidak bisa mulai mewajibkannya selama fiturnya mati di instalasi ini. | - |
 | `TWO_FACTOR_SELF_RESET` | `409` | Admin mereset verifikasi dua langkah akunnya sendiri. | - |
 | `TWO_FACTOR_RESET_TARGET_IS_ADMIN` | `409` | Akun yang direset masih admin; cabut perannya dulu. | - |
+| `ABUSE_REPORT_CLOSED`, `ABUSE_REPORT_NOT_MATCHED`, `ABUSE_REPORT_MATCH_CHANGED`, `ABUSE_TARGET_STATE` | `409` | Tindakan admin pada laporan penyalahgunaan yang sudah ditutup, belum terhubung ke project, sudah dihubungkan ke project lain, atau yang sasarannya sudah dikunci. Lihat [ABUSE.md](ABUSE.md#antrean-admin), juga untuk kode berikut. | `status` atau `target_status` |
+| `ABUSE_REPORT_IS_APPEAL`, `ABUSE_REPORT_NOT_APPEAL` | `409` | Admin menutup banding seperti laporan biasa, atau memutuskan laporan yang bukan banding. | - |
+| `APPEAL_ALREADY_OPEN`, `APPEAL_NOT_AVAILABLE` | `409` | Mengajukan banding saat yang sebelumnya belum diputuskan, atau saat tidak ada penangguhan yang bisa dibanding. Lihat [ABUSE.md](ABUSE.md#banding). | - |
+| `ABUSE_REASON_NAMES_REPORTER` | `422` | `reason` memuat nama atau email pelapor. | - |
 | `ADMIN_ACCOUNT_CANNOT_BE_DELETED` | `409` | Admin menghapus akunnya sendiri. | - |
 | `ACCOUNT_DELETION_CONFLICT` | `409` | Proyek baru terus muncul selama akun dihapus. Aman diulang. | - |
 | `WORKSPACE_IS_PERSONAL` | `409` | Mengganti nama, menghapus, meninggalkan, atau mengundang ke workspace pribadi. | - |
@@ -1010,7 +1014,7 @@ Endpoint project control menyediakan kontrol runtime yang hanya dapat digunakan 
 
 ### Pemberitahuan dan Membuka Penangguhan
 
-Suspend baru mengirim notifikasi `project_issue` ke owner dan member workspace project berisi `reason` apa adanya dan kontak `SAKALA_ABUSE_EMAIL`, juga email bila `sakala.email_delivery_enabled` aktif. Notifikasi ini mengabaikan preferensi kategori, dan tidak dikirim ulang saat request diulang dengan `Idempotency-Key` yang sama. Karena `reason` sampai ke mereka, jangan menulis identitas pelapor di dalamnya.
+Suspend baru mengirim notifikasi `project_issue` ke owner dan member workspace project berisi `reason` apa adanya dan kontak `SAKALA_ABUSE_EMAIL`, dan selama `SAKALA_ABUSE_REPORTS_ENABLED` menyala juga ajakan mengajukan [banding](ABUSE.md#banding) dari halaman proyek, juga email bila `sakala.email_delivery_enabled` aktif. Notifikasi ini mengabaikan preferensi kategori, dan tidak dikirim ulang saat request diulang dengan `Idempotency-Key` yang sama. Karena `reason` sampai ke mereka, jangan menulis identitas pelapor di dalamnya.
 
 Selama ditangguhkan, anggota workspace dan admin juga membaca alasannya dari `suspension` di `ProjectResource` dan `GET /api/v1/app/projects`. Pengguna lain tetap menerima `403` pada detail project, dan daftar project hanya berisi project dari workspace-nya.
 
@@ -1143,7 +1147,7 @@ Ruang peserta (`type = class_seat`, ADR-026) dibuat saat seseorang bergabung ke 
 | `GET /api/v1/app/workspaces/{workspace}/invitations` | Owner tim | Undangan yang masih tertunda, termasuk yang kedaluwarsa sampai dibersihkan. Yang sudah diterima, ditolak, atau dicabut tidak ikut. |
 | `POST /api/v1/app/workspaces/{workspace}/invitations` | Owner tim | `201`. Body `email` dan `role`. Lihat "Undangan". |
 | `DELETE /api/v1/app/workspaces/{workspace}/invitations/{invitation}` | Owner tim | `204`. Tautan di email langsung tidak berlaku dan menjawab `INVITATION_REVOKED`. Undangan yang sudah tidak tertunda dijawab `404`. |
-| `GET /api/v1/app/workspace-invitations` | Pengguna | Undangan tertunda yang belum kedaluwarsa untuk email terverifikasi pemanggil. |
+| `GET /api/v1/app/workspace-invitations` | Pengguna | Undangan tertunda yang belum kedaluwarsa untuk email terverifikasi pemanggil. `workspace.requires_two_factor` sama dengan di detail undangan. |
 | `GET /api/v1/app/workspace-invitations/{invitation}` | Pemegang tautan | Detail undangan tanpa alamat email. Query `token` opsional. Lihat "Membaca undangan". |
 | `POST /api/v1/app/workspace-invitations/{invitation}/accept` | Penerima | `WorkspaceResource` dengan peran barunya. Body `token` opsional. |
 | `POST /api/v1/app/workspace-invitations/{invitation}/decline` | Penerima | `204`. Body `token` opsional. |
@@ -1299,7 +1303,7 @@ Semua endpoint berada di `/api/v1/app/workspaces/{workspace}/databases` dan mema
 | Endpoint | Owner | Member | Viewer | Admin | Hasil |
 | --- | --- | --- | --- | --- | --- |
 | `GET .../databases` | ya | ya | ya | ya | Database workspace, terbaru dulu, tanpa pagination (jumlahnya dibatasi kuota). |
-| `POST .../databases` | ya | ya | `403` | ya | `201`. Body `name` (wajib tanpa `project_id`, paling panjang 100, unik di antara database workspace yang masih ada), `region` opsional (format region, `null` memakai `default_region` profil workspace, atau region mana pun bila kosong), `project_id` opsional (uuid atau `null`), dan `deploy_when_ready` opsional (boolean; `true` hanya bersama `project_id`). Status awal `provisioning`. Lihat "Membuat Database untuk Proyek". |
+| `POST .../databases` | ya | ya | `403` | ya | `201`. Body `name` (wajib tanpa `project_id`, paling panjang 100, unik di antara database workspace yang masih ada), `region` opsional (format region, `null` memakai `default_region` profil workspace, atau region mana pun bila kosong), `project_id` opsional (uuid atau `null`), dan `deploy_when_ready` opsional (boolean; `true` hanya bersama `project_id`). Status awal `provisioning`. Lihat "Membuat Database untuk Proyek". Butuh persetujuan dokumen terbaru (`403 LEGAL_ACCEPTANCE_REQUIRED`). |
 | `GET .../databases/{database}` | ya | ya | ya | ya | Satu database. |
 | `PATCH .../databases/{database}` | ya | ya | `403` | ya | Body `name`. Nama di node tidak pernah berubah. |
 | `DELETE .../databases/{database}` | ya | ya | `403` | ya | `202` dengan status `deleting`, lalu hilang dari API setelah node menghapusnya. Lihat "Menghapus". |
@@ -2072,6 +2076,7 @@ Endpoint dengan rentang waktu menerima `range`: `7d`, `30d`, `90d`, `custom` (de
 | `PATCH feedback/{feedback}` | Body `status`, `reason`. |
 | `GET audit-events` | `actor_type` + `actor_id`, `action` (persis), `subject_type` + `subject_id`, `range` (default `all`). |
 | `GET metrics/pilot-validation`, `GET signals` | Tetap seperti sebelumnya. |
+| `abuse-reports` dan turunannya | Antrean laporan penyalahgunaan. `404` selama `SAKALA_ABUSE_REPORTS_ENABLED` mati. Lihat [ABUSE.md](ABUSE.md#antrean-admin). |
 
 ### Overview
 
@@ -2093,7 +2098,7 @@ Node juga punya `region`, `region_override`, `reported_region`, `edge_address`, 
 
 ### Yang Belum Ada
 
-Tidak ada model laporan abuse: sinyal `manual_intervention` di `signals` dan audit `project.suspend_requested` adalah catatan yang ada sekarang. Akun pengguna juga tidak punya status suspend; yang bisa ditangguhkan adalah project.
+Akun pengguna tidak punya status suspend; yang bisa ditangguhkan adalah project. `POST abuse-reports/{report}/suspend-owner-projects` menangguhkan semua project di workspace yang dimiliki sebuah akun.
 
 ## Custom Domain
 
