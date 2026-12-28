@@ -728,6 +728,8 @@ Setiap akun mendapat satu baris di `legal_change_announcements` dan emailnya di 
 
 `legal_acceptance_required` melihat Syarat Layanan dan Kebijakan Penggunaan Wajar saja. Saat keduanya belum disetujui pada versi terbaru, membuat proyek, inspeksi ulang, dan deploy dijawab `403 LEGAL_ACCEPTANCE_REQUIRED`, dan auto-deploy dari push dilewati dengan notifikasi `project_issue`. Yang tetap jalan: membaca, membatalkan deployment, menghapus proyek, ekspor data, dan menghapus akun, supaya tidak ada yang harus setuju dulu untuk pergi. Mengganti versi privasi tidak meminta apa pun. Akun yang sudah ada sebelum fitur ini diperlakukan sama: diminta sekali, tanpa kehilangan data.
 
+Membuat database, bucket, atau Valkey ditolak dengan cara yang sama. Yang sudah ada tetap bisa dibaca, dihapus, dan dilihat kredensialnya.
+
 ### Menghapus Akun
 
 `DELETE /api/v1/auth/account` hanya menerima session dan menjawab `204`. Body: `email` (harus email akun itu, diketik ulang) dan `current_password`. Akun tanpa kata sandi tidak mengirim `current_password`, tetapi harus sudah login lewat provider-nya pada session yang sama dalam `SAKALA_OAUTH_REAUTHENTICATION_MINUTES` terakhir; bila belum, jawabannya `403 REAUTHENTICATION_REQUIRED`, dan Console mengarahkannya login ulang. Tindakan ini tidak bisa dibatalkan, dan dibatasi `SAKALA_ACCOUNT_SECURITY_RATE_LIMIT`.
