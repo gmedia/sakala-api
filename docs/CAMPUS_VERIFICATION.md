@@ -67,6 +67,7 @@ Semua jawaban sukses memakai bentuk status yang sama (`data`):
 | `pending` | `{email, institution, code_sent_at, code_expires_at}` \| null | Kode yang menunggu diketik. Selama ini klaim aktif lama tetap berlaku |
 | `profile_applied` | boolean | Profil kampus berlaku di workspace pribadi sekarang. `false` selama profil admin terpasang |
 | `profile_source` | `admin` \| `institution` \| null | Siapa yang memasang profil workspace pribadi |
+| `account_email_offer` | `{max_databases: integer, max_database_storage_mb: integer}` \| null | Selalu ada. Yang didapat workspace pribadi bila email akun ini sendiri diverifikasi, untuk [ajakan di Console](#ajakan-untuk-email-akun). `max_databases` jumlah database terkelola, `max_database_storage_mb` total ukurannya dalam MB; keduanya lebih dari 0. `null` berarti tidak ada yang perlu ditawarkan |
 
 Aturan tiap endpoint:
 
@@ -74,6 +75,14 @@ Aturan tiap endpoint:
 - **Konfirmasi**. Satu jawaban untuk kode salah, kedaluwarsa, habis percobaan (5 per kode), dan tidak ada klaim `pending`. Percobaan salah tetap tercatat walaupun request gagal. Mengirim kode benar yang sama lagi setelah berhasil dijawab `200` dengan status sekarang, selama kode itu belum kedaluwarsa. `409 CAMPUS_EMAIL_TAKEN` hanya muncul bila akun lain mengonfirmasi alamat yang sama lebih dulu. Klaim aktif sebelumnya (ganti alamat atau perpanjangan) menjadi `released` di transaction yang sama, tanpa celah. Masa berlaku baru dihitung dari tanggal konfirmasi; API tidak membatasi kapan perpanjangan boleh dilakukan.
 - **Setelah dicabut admin**, akun itu tidak bisa meminta atau mengonfirmasi alamat kanonik yang sama (`422 CAMPUS_EMAIL_REVOKED`) sampai admin membukanya. Akun lain dan alamat lain tidak terpengaruh.
 - **Lepas** (`DELETE`). Klaim `verified` langsung masuk `grace` 30 hari; profil tetap berlaku dan alamat tetap dipegang, supaya satu email tidak bisa dipindah-pindah untuk melipatgandakan kuota. Kode yang menunggu dibuang. Melepas lagi tidak mengubah apa pun.
+
+### Ajakan untuk email akun
+
+`account_email_offer` terisi hanya bila kode untuk email akun bisa diminta sekarang dan ada gunanya: email akun sudah terverifikasi, termasuk alamat kampus yang diterima, tidak diblokir, dan tidak dicabut untuk akun ini; akun tidak punya klaim `verified` atau `grace`; tidak ada profil admin di workspace pribadinya; profil kampus terpasang, memberi ruang database lebih besar dari akun biasa, dan batas total belum penuh; dan pengiriman email menyala. Angkanya dibaca dari profil yang terpasang. Klaim `pending`, `expired`, dan yang dicabut dari alamat lain tidak mengosongkannya, jadi client yang hanya ingin mengajak akun yang belum pernah verifikasi juga membaca `status: none` dan `pending: null`.
+
+Field ini tidak menyebut kalau alamatnya sedang dipegang akun lain. `POST` juga tidak menyebutnya; pemberitahuannya dikirim ke kotak surat itu.
+
+Email verifikasi pendaftaran menambah satu kalimat tentang verifikasi kampus dengan syarat yang sama, dihitung saat email dibuat. Bedanya, kalimat itu tidak ada kalau alamatnya sedang dipegang akun lain, karena hanya pemilik kotak surat yang membacanya. Tidak ada email tambahan, dan akun yang sudah ada tidak dikirimi apa pun.
 
 Batas pengiriman kode (`CampusCodeThrottle`). Batas yang menjawab `429 CAMPUS_VERIFICATION_RATE_LIMITED` dihitung per akun atau per kelompok besar, tidak pernah per alamat orang lain:
 
