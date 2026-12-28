@@ -1147,7 +1147,7 @@ Ruang peserta (`type = class_seat`, ADR-026) dibuat saat seseorang bergabung ke 
 | `GET /api/v1/app/workspaces/{workspace}/invitations` | Owner tim | Undangan yang masih tertunda, termasuk yang kedaluwarsa sampai dibersihkan. Yang sudah diterima, ditolak, atau dicabut tidak ikut. |
 | `POST /api/v1/app/workspaces/{workspace}/invitations` | Owner tim | `201`. Body `email` dan `role`. Lihat "Undangan". |
 | `DELETE /api/v1/app/workspaces/{workspace}/invitations/{invitation}` | Owner tim | `204`. Tautan di email langsung tidak berlaku dan menjawab `INVITATION_REVOKED`. Undangan yang sudah tidak tertunda dijawab `404`. |
-| `GET /api/v1/app/workspace-invitations` | Pengguna | Undangan tertunda yang belum kedaluwarsa untuk email terverifikasi pemanggil. |
+| `GET /api/v1/app/workspace-invitations` | Pengguna | Undangan tertunda yang belum kedaluwarsa untuk email terverifikasi pemanggil. `workspace.requires_two_factor` sama dengan di detail undangan. |
 | `GET /api/v1/app/workspace-invitations/{invitation}` | Pemegang tautan | Detail undangan tanpa alamat email. Query `token` opsional. Lihat "Membaca undangan". |
 | `POST /api/v1/app/workspace-invitations/{invitation}/accept` | Penerima | `WorkspaceResource` dengan peran barunya. Body `token` opsional. |
 | `POST /api/v1/app/workspace-invitations/{invitation}/decline` | Penerima | `204`. Body `token` opsional. |
