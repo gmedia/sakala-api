@@ -13,6 +13,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\URL;
+use Throwable;
 
 final class VerifyEmailNotification extends VerifyEmail implements ShouldQueueAfterCommit
 {
@@ -54,10 +55,16 @@ final class VerifyEmailNotification extends VerifyEmail implements ShouldQueueAf
             ->reason('Kamu menerima email ini karena alamat ini dipakai untuk mendaftar di Sakala.');
     }
 
-    /** For a campus address while campus verification can be started (ADR-025), so a new account hears about it once. */
+    /** For a campus address while campus verification can be started (ADR-025). An extra: when it cannot be looked up, the email goes out without it. */
     private function campusSentence(mixed $notifiable): ?string
     {
-        $offer = $notifiable instanceof User ? app(CampusLoginEmailOffer::class)->forNewAccount($notifiable) : null;
+        try {
+            $offer = $notifiable instanceof User ? app(CampusLoginEmailOffer::class)->forNewAccount($notifiable) : null;
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return null;
+        }
 
         return $offer === null
             ? null

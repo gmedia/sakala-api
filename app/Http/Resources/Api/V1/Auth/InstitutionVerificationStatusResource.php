@@ -78,9 +78,9 @@ final class InstitutionVerificationStatusResource extends JsonResource
             /**
              * What verifying the account's own login email would give the personal workspace, for inviting the account
              * to do so; null when there is nothing to invite to. Set only when a code can be requested for that
-             * address now: it is verified and an accepted campus address, not blocked, and not revoked for this
+             * address now, sending limits aside: it is verified and an accepted campus address, not blocked, and not revoked for this
              * account; the account has no `verified` or `grace` claim; no admin's profile is attached; the campus
-             * profile is installed, opens more database room than an ordinary account has, and has places left; and
+             * profile is installed, opens more database room than an ordinary account has without lowering another limit, and has places left; and
              * email delivery is on. `max_databases` counts managed databases and `max_database_storage_mb` is their
              * total size in MB, both above 0. It does not say whether another account holds the address: a request
              * answers `202` then too.

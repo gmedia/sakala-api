@@ -13,8 +13,11 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Notifications\Auth\VerifyEmailNotification;
 use App\Services\Institution\CampusVerificationCode;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Schema;
 
 uses(RefreshDatabase::class);
 
@@ -49,6 +52,10 @@ dataset('nothing to offer', [
     'the domain is blocked' => [fn () => InstitutionDomain::query()->create(['domain' => 'kampus.ac.id', 'blocked_at' => now()])],
     'no suffix is configured' => [fn () => config(['sakala.campus_verification.email_suffixes' => ''])],
     'the profile gives no database' => [fn () => LimitProfile::query()->whereNotNull('automatic_grant')->update(['max_databases' => 0])],
+    'the profile lowers the storage of an ordinary account' => [function (): void {
+        config(['sakala.databases.default_max_count' => 2, 'sakala.databases.default_max_storage_mb' => 512]);
+        LimitProfile::query()->whereNotNull('automatic_grant')->update(['max_databases' => 3]);
+    }],
     'an ordinary account has as much' => [fn () => config(['sakala.databases.default_max_count' => 2, 'sakala.databases.default_max_storage_mb' => 512])],
 ]);
 
@@ -155,4 +162,13 @@ test('the status never tells that another account holds the address', function (
     $this->actingAs(User::factory()->create(['email' => 'rani@kampus.ac.id']), 'web')->getJson(OFFER_URL)
         ->assertOk()
         ->assertJsonPath('data.account_email_offer', ['max_databases' => 1, 'max_database_storage_mb' => 256]);
+});
+
+test('the email goes out without the sentence when the campus lookup fails', function (): void {
+    $user = User::factory()->unverified()->create(['email' => 'rani@kampus.ac.id']);
+    Exceptions::fake();
+    Schema::rename('institution_verifications', 'institution_verifications_away');
+
+    expect(verificationMailText($user))->toContain('Verifikasi email')->not->toContain('kampus di Pengaturan');
+    Exceptions::assertReported(QueryException::class);
 });
