@@ -169,7 +169,7 @@ final class LegalChangeCatalog
                     'Penangguhan otomatis belum menyala saat versi ini mulai berlaku. Nanti kami bisa menyalakannya untuk pola yang jelas seperti pemindaian. Keputusan seperti itu bisa keliru, jadi kamu diberi tahu dan berhak meminta orang meninjaunya lewat banding.',
                     'Alert di Telegram bisa memuat nomor laporan, kategori, sumber, dan slug proyek, tetapi tidak memuat isi laporan atau identitas pelapor.',
                     'Laporan tentang proyekmu tidak ikut di salinan datamu, karena bisa mengungkap pelapornya. Laporan, temuan, dan catatan banding tetap ada setelah proyek atau akunmu dihapus, sampai masa simpannya habis. Jawaban atas banding yang diterima juga tetap ada di jejak audit.',
-                    'Kalau kamu mendaftar dengan email dan kata sandi memakai alamat kampus .ac.id, tombol yang memverifikasi email akunmu juga menyalakan verifikasi kampus, tanpa kode. Halaman dan email verifikasinya menyebutkan hal itu, dan kamu bisa melepasnya kapan saja di Pengaturan, tab Kampus. Akun yang sudah ada tetap memakai kode.',
+                    'Kalau kamu mendaftar dengan email dan kata sandi memakai alamat kampus .ac.id, tombol yang memverifikasi email akunmu juga menyalakan verifikasi kampus, tanpa kode. Halaman dan email verifikasinya menyebutkan hal itu, dan kamu bisa melepasnya kapan saja di Pengaturan, tab Kampus. Akun yang masuk lewat GitHub atau Google dan akun yang emailnya sudah terverifikasi sebelumnya tetap memakai kode.',
                 ],
             ),
         ];
