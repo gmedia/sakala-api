@@ -591,6 +591,37 @@ test('a change of the terms or the acceptable use policy says that the Console a
     ['penggunaan-wajar-v2', 'acceptable_use', '/penggunaan-wajar'],
 ]);
 
+test('the terms, the acceptable use policy, and the privacy notice are announced in one email', function (): void {
+    foreach (['terms', 'acceptable_use', 'privacy_notice'] as $document) {
+        config()->set("sakala.legal.effective_at.{$document}", '2027-03-01T00:00:00+07:00');
+    }
+
+    $this->travelTo(CarbonImmutable::parse('2027-02-20 10:00:00', 'Asia/Jakarta'));
+    User::factory()->create(['email' => 'rani@example.test']);
+    $command = ['version' => 'syarat-v2', '--with' => ['penggunaan-wajar-v2', 'privasi-v7'], '--interval' => 0];
+
+    $this->artisan('legal:announce-change', $command)->assertSuccessful();
+    $this->artisan('legal:announce-change', $command)->assertSuccessful();
+
+    $email = onlyMailTo('rani@example.test');
+    $text = (string) $email->getTextBody();
+
+    expect(deliveredMail())->toHaveCount(1)
+        ->and($email->getSubject())->toBe('Dokumen hukum Sakala berubah mulai 1 Maret 2027')
+        ->and(substr_count((string) $email->getHtmlBody(), '<li'))->toBe(22)
+        ->and($text)->toContain('Yang berubah di Syarat Layanan (syarat-v2, menggantikan syarat-v1):')
+        ->and($text)->toContain('Yang berubah di Kebijakan Penggunaan Wajar (penggunaan-wajar-v2, menggantikan penggunaan-wajar-v1):')
+        ->and($text)->toContain('Yang berubah di Pemberitahuan Privasi (privasi-v7, menggantikan privasi-v6):')
+        ->and($text)->toContain('Console meminta persetujuanmu untuk Syarat Layanan dan Kebijakan Penggunaan Wajar, cukup sekali untuk semuanya.');
+
+    foreach (['/syarat', '/penggunaan-wajar', '/privasi'] as $page) {
+        expect($text)->toContain(': '.MAIL_SITE.$page);
+    }
+
+    expectAddressLink($email, (string) config('sakala.contact.general_email'));
+    expectAddressLink($email, (string) config('sakala.contact.privacy_email'));
+});
+
 test('every notification with a mail version is in the preview catalog', function (): void {
     $withMail = [];
 
@@ -614,7 +645,7 @@ test('every notification with a mail version is in the preview catalog', functio
 // below keeps it equal to the catalog.
 const MAIL_NAMES = [
     'verify-email', 'reset-password', 'existing-account', 'email-change-confirm', 'email-change-requested',
-    'email-change-applied', 'workspace-invitation', 'workspace-invitation-owner', 'project-suspended', 'edge-unhealthy', 'edge-recovered',
+    'email-change-applied', 'workspace-invitation', 'workspace-invitation-owner', 'project-suspended', 'project-suspended-automatically', 'suspension-appeal-lifted', 'suspension-appeal-upheld', 'abuse-report-received', 'edge-unhealthy', 'edge-recovered',
     'project-deployment-failed', 'project-deployment-failed-repeated', 'project-deployment-succeeded',
     'project-app-crashed', 'project-auto-deploy-skipped', 'project-worker-crashed', 'project-schedule-failing', 'project-schedule-paused',
     'project-app-unreachable', 'project-app-unreachable-repeated', 'project-app-recovered',
@@ -624,6 +655,7 @@ const MAIL_NAMES = [
     'campus-verification-code', 'campus-email-in-use', 'campus-verification-reminder', 'campus-verification-grace',
     'campus-verification-released', 'campus-verification-expired', 'campus-verification-revoked', 'legal-document-changed', 'legal-document-changed-asks-again',
     'classroom-invitation', 'classroom-ending-soon', 'classroom-ended', 'classroom-purge-soon', 'classroom-participant-removed',
+    'legal-documents-changed',
 ];
 
 dataset('catalog', MAIL_NAMES);

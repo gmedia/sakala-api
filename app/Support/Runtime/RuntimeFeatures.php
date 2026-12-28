@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Runtime;
 
+use App\Services\Abuse\AbuseReportRules;
 use App\Services\ApiToken\ApiTokenPolicy;
 use App\Services\Auth\TwoFactorPolicy;
 use App\Services\CustomDomain\CustomDomainPolicy;
@@ -23,8 +24,9 @@ use App\Services\Usage\UsagePolicy;
  * (`SAKALA_UPTIME_ALERTS_ENABLED`), static sites without a container
  * (`SAKALA_STATIC_FILES_ENABLED`, no endpoint of its own), personal
  * access tokens (`SAKALA_API_TOKENS_ENABLED`, api #130), enrolment in
- * two-factor authentication (`SAKALA_TWO_FACTOR_ENABLED`), and usage metering
- * (`SAKALA_USAGE_METERING_ENABLED`).
+ * two-factor authentication (`SAKALA_TWO_FACTOR_ENABLED`), usage metering
+ * (`SAKALA_USAGE_METERING_ENABLED`), and abuse reports
+ * (`SAKALA_ABUSE_REPORTS_ENABLED`).
  */
 final class RuntimeFeatures
 {
@@ -60,6 +62,9 @@ final class RuntimeFeatures
 
     /** Route middleware parameter of EnsureRuntimeFeatureEnabled for reading metered usage. */
     public const USAGE_METERING = 'usage-metering';
+
+    /** Route middleware parameter of EnsureRuntimeFeatureEnabled for abuse reports. */
+    public const ABUSE_REPORTS = 'abuse-reports';
 
     public static function workersEnabled(): bool
     {
@@ -121,6 +126,11 @@ final class RuntimeFeatures
         return UsagePolicy::enabled();
     }
 
+    public static function abuseReportsEnabled(): bool
+    {
+        return AbuseReportRules::enabled();
+    }
+
     /**
      * Whether DeployProject asks a node with AgentNode::STATIC_FILES_CAPABILITY
      * to serve a static site as files (AgentCommandPayloadMaterializer).
@@ -144,6 +154,7 @@ final class RuntimeFeatures
             self::API_TOKENS => self::apiTokensEnabled(),
             self::TWO_FACTOR => self::twoFactorEnabled(),
             self::USAGE_METERING => self::usageMeteringEnabled(),
+            self::ABUSE_REPORTS => self::abuseReportsEnabled(),
             default => false,
         };
     }

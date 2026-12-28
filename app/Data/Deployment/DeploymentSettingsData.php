@@ -133,6 +133,31 @@ final readonly class DeploymentSettingsData
         return $replicas;
     }
 
+    /**
+     * The CPU limit each worker of a deployment was given for itself, from the
+     * same payload. A worker absent here runs with the deployment's own limit.
+     *
+     * @return array<string, int> Millicores by worker name.
+     */
+    public static function recordedWorkerCpuMillis(string $deploymentId): array
+    {
+        $processes = AgentCommand::query()
+            ->where('deployment_id', $deploymentId)
+            ->where('type', AgentCommandType::DeployProject)
+            ->orderBy('created_at')
+            ->toBase()
+            ->value('payload->'.self::PROCESSES_KEY);
+        $millis = [];
+
+        foreach (self::recordedProcesses(is_string($processes) ? json_decode($processes, true) : null) as $process) {
+            if ($process->cpuMillis !== null) {
+                $millis[$process->name] = $process->cpuMillis;
+            }
+        }
+
+        return $millis;
+    }
+
     public function hasReleaseCommand(): bool
     {
         return $this->releaseCommand !== null;

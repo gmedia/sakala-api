@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Agent;
 
+use App\Actions\Abuse\DetectOutboundAbuseAction;
 use App\Actions\Bucket\RecordBucketSizesAction;
 use App\Actions\Database\RecordDatabaseSizesAction;
 use App\Actions\Usage\RecordNodeCapacityAction;
@@ -29,13 +30,16 @@ final class HeartbeatAgentAction
         private readonly RecordValkeyUsageAction $recordValkeyUsage,
         private readonly RecordWorkloadProbesAction $recordWorkloadProbes,
         private readonly RecordNodeCapacityAction $recordNodeCapacity,
+        private readonly RecordWorkloadEgressAction $recordWorkloadEgress,
+        private readonly DetectOutboundAbuseAction $detectOutboundAbuse,
     ) {}
 
     public function handle(
         AgentNode $agent,
         AgentHeartbeatData $data,
     ): AgentNode {
-        $agent = DB::transaction(function () use ($agent, $data): AgentNode {
+        $egressProjects = [];
+        $agent = DB::transaction(function () use ($agent, $data, &$egressProjects): AgentNode {
             // FOR NO KEY UPDATE, like every row lock below: it still serialises
             // heartbeats, claims, and admin changes of this node, but lets a
             // command insert check its foreign key to the node. A transaction
@@ -100,8 +104,18 @@ final class HeartbeatAgentAction
                 $this->recordBucketSizes->handleWithinTransaction($agent, $data->bucketSizes);
             }
 
+            if ($data->workloadEgress !== null) {
+                $egressProjects = $this->recordWorkloadEgress->handleWithinTransaction($agent, $data->workloadEgress);
+            }
+
             return $agent->refresh();
         });
+
+        // After the commit: it locks projects and may suspend one, which the
+        // heartbeat must neither wait for nor fail with.
+        if ($data->workloadEgress !== null) {
+            $this->detectOutboundAbuse->handle($agent, $egressProjects, $data->workloadEgress->endedAt);
+        }
 
         // A node that just came back (or gained capabilities) should pick up
         // waiting pinned work without waiting for the scheduler sweep.

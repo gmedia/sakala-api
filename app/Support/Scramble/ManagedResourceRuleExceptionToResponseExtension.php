@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Scramble;
 
 use App\Enums\ProjectMoveResource;
+use App\Exceptions\Abuse\AbuseReportRuleException;
 use App\Exceptions\ApiToken\ApiTokenRuleException;
 use App\Exceptions\Bucket\BucketRuleException;
 use App\Exceptions\Classroom\ClassroomRuleException;
@@ -26,7 +27,7 @@ use Dedoc\Scramble\Support\Type\ObjectType;
 use Dedoc\Scramble\Support\Type\Type;
 
 /**
- * Every managed database, bucket, Valkey, custom domain, and campus verification rule answer, with its stable `code`
+ * Every managed database, bucket, Valkey, custom domain, campus verification, and abuse report rule answer, with its stable `code`
  * (docs/API_CONVENTIONS.md). The exception class declares the code, status,
  * description, and extra fields, so one extension covers them all;
  * MergeSameStatusResponsesExtension joins those of one status.
@@ -37,7 +38,7 @@ final class ManagedResourceRuleExceptionToResponseExtension extends ExceptionToR
     {
         return $type instanceof ObjectType
             && $type->isInstanceOf(ManagedResourceRuleException::class)
-            && ! in_array($type->name, [ManagedResourceRuleException::class, ApiTokenRuleException::class, DatabaseRuleException::class, BucketRuleException::class, ValkeyRuleException::class, CustomDomainRuleException::class, InstitutionVerificationRuleException::class, ClassroomRuleException::class], true);
+            && ! in_array($type->name, [ManagedResourceRuleException::class, AbuseReportRuleException::class, ApiTokenRuleException::class, DatabaseRuleException::class, BucketRuleException::class, ValkeyRuleException::class, CustomDomainRuleException::class, InstitutionVerificationRuleException::class, ClassroomRuleException::class], true);
     }
 
     public function toResponse(Type $type): Response

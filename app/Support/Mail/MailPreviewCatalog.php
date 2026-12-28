@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Support\Mail;
 
+use App\Actions\Abuse\SuspendScanningProjectAction;
+use App\Data\Legal\LegalChangeData;
 use App\Data\Notification\ProjectAlertMailData;
 use App\Data\Notification\UptimeAlertMailData;
 use App\Data\Workspace\QuotaGaugeData;
+use App\Enums\AbuseReportCategory;
 use App\Enums\ClassroomNotice;
 use App\Enums\DeploymentStatus;
 use App\Enums\EdgeHealthReason;
@@ -15,6 +18,8 @@ use App\Enums\TwoFactorNotice;
 use App\Enums\UptimeFailureReason;
 use App\Enums\WorkspaceQuota;
 use App\Models\User;
+use App\Notifications\Abuse\AbuseReportReceivedNotification;
+use App\Notifications\Abuse\SuspensionAppealDecidedNotification;
 use App\Notifications\Account\AccountDeletedNotification;
 use App\Notifications\Account\ApiTokenCreatedNotification;
 use App\Notifications\Account\TwoFactorNotification;
@@ -33,6 +38,7 @@ use App\Notifications\Institution\CampusVerificationEndedNotification;
 use App\Notifications\Institution\CampusVerificationGraceNotification;
 use App\Notifications\Institution\CampusVerificationReminderNotification;
 use App\Notifications\Legal\LegalDocumentChangedNotification;
+use App\Notifications\Legal\LegalDocumentsChangedNotification;
 use App\Notifications\Messages\SakalaMailMessage;
 use App\Notifications\Project\ProjectAlertMailNotification;
 use App\Notifications\Project\ProjectSuspendedNotification;
@@ -171,6 +177,26 @@ final class MailPreviewCatalog
                     'Halaman login yang meniru situs bank.',
                 ),
                 'notifiable' => $user,
+            ],
+            'project-suspended-automatically' => [
+                'trigger' => 'Detektor koneksi keluar menangguhkan proyek',
+                'notification' => new ProjectSuspendedNotification('019a0000-0000-7000-8000-000000000002', 'toko-saya', SuspendScanningProjectAction::REASON, automatic: true),
+                'notifiable' => $user,
+            ],
+            'suspension-appeal-lifted' => [
+                'trigger' => 'Admin menerima banding dan membuka penangguhan',
+                'notification' => new SuspensionAppealDecidedNotification('019a0000-0000-7000-8000-000000000002', 'toko-saya', true, 'Halaman itu ternyata contoh untuk tugas kuliah.'),
+                'notifiable' => $user,
+            ],
+            'suspension-appeal-upheld' => [
+                'trigger' => 'Admin menolak banding dan penangguhan tetap berlaku',
+                'notification' => new SuspensionAppealDecidedNotification('019a0000-0000-7000-8000-000000000002', 'toko-saya', false, 'Halaman login tiruannya masih ada di repository.'),
+                'notifiable' => $user,
+            ],
+            'abuse-report-received' => [
+                'trigger' => 'Seseorang mengirim formulir laporan penyalahgunaan dan mengisi email',
+                'notification' => new AbuseReportReceivedNotification('LP-7KQ2M9XWTB', AbuseReportCategory::Phishing),
+                'notifiable' => $address,
             ],
             'edge-unhealthy' => [
                 'trigger' => 'edge:check-health melihat Sakala Edge menjadi tidak sehat',
@@ -435,6 +461,18 @@ final class MailPreviewCatalog
             'classroom-participant-removed' => [
                 'trigger' => 'Pengajar mengeluarkan peserta dari kelas (ADR-026)',
                 'notification' => new ClassroomLifecycleNotification(ClassroomNotice::Removed, '01938a6e-0000-7000-8000-000000000001', 'Pemrograman Web A', $classEnd->subDays(ClassroomRules::DEFAULT_ARCHIVE_DAYS)->addDays(ClassroomRules::REMOVED_SEAT_RETENTION_DAYS)),
+                'notifiable' => $user,
+            ],
+            'legal-documents-changed' => [
+                'trigger' => 'Maintainer menjalankan legal:announce-change dengan --with untuk beberapa dokumen yang berlaku di waktu yang sama',
+                'notification' => new LegalDocumentsChangedNotification(
+                    changes: array_map(
+                        static fn (string $version): LegalChangeData => app(LegalChangeCatalog::class)->find($version) ?? throw new LogicException("{$version} has no summary."),
+                        ['syarat-v2', 'penggunaan-wajar-v2', 'privasi-v7'],
+                    ),
+                    // PLACEHOLDER: the date is not decided.
+                    effectiveAt: CarbonImmutable::parse('2099-01-01 00:00:00', SakalaMailMessage::TIMEZONE),
+                ),
                 'notifiable' => $user,
             ],
         ];

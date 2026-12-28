@@ -6,6 +6,7 @@ namespace App\Notifications\Project;
 
 use App\Notifications\Messages\SakalaMailMessage;
 use App\Services\Auth\ConsoleAuthenticationRedirect;
+use App\Support\Abuse\SuspensionContact;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Notifications\Notification;
@@ -15,11 +16,17 @@ final class ProjectSuspendedNotification extends Notification implements ShouldQ
 {
     use Queueable;
 
+    /** Has a default, so a message queued before it existed still sends. */
+    public bool $automatic = false;
+
     public function __construct(
         public readonly string $projectId,
         public readonly string $projectName,
         public readonly string $reason,
-    ) {}
+        bool $automatic = false,
+    ) {
+        $this->automatic = $automatic;
+    }
 
     /** @return list<string> */
     public function via(object $notifiable): array
@@ -40,9 +47,9 @@ final class ProjectSuspendedNotification extends Notification implements ShouldQ
             ->subject("Proyek {$this->projectName} di Sakala ditangguhkan")
             ->preheader('Trafiknya diputus dan container-nya dihentikan, tetapi datanya tidak dihapus.')
             ->headline("Proyek {$this->projectName} ditangguhkan")
-            ->line("Admin Sakala menangguhkan proyek {$this->projectName}. Trafiknya diputus, container-nya dihentikan, dan proyek ini belum bisa di-deploy. Datanya tidak dihapus.")
-            ->line("Alasan dari admin: {$this->reason}")
-            ->lineWithAddress('Kalau menurutmu keputusan ini keliru, kirim email ke :address dari email akunmu, lalu sebutkan nama proyeknya.', $contact)
+            ->line(($this->automatic ? "Sakala menangguhkan proyek {$this->projectName} secara otomatis." : "Admin Sakala menangguhkan proyek {$this->projectName}.").' Trafiknya diputus, container-nya dihentikan, dan proyek ini belum bisa di-deploy. Datanya tidak dihapus.')
+            ->line(($this->automatic ? 'Alasannya: ' : 'Alasan dari admin: ').$this->reason)
+            ->lineWithAddress('Kalau menurutmu keputusan ini keliru, '.SuspensionContact::inEmail().'.', $contact)
             ->action('Buka proyek', app(ConsoleAuthenticationRedirect::class)->project($this->projectId))
             ->reason("Kamu menerima email ini karena kamu ikut mengelola proyek {$this->projectName} di Sakala. Pemberitahuan penangguhan selalu dikirim, apa pun pengaturan notifikasimu.");
     }

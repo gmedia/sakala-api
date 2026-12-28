@@ -6,6 +6,7 @@ namespace App\Actions\Auth;
 
 use App\Data\Auth\AccountExportData;
 use App\Enums\WorkspaceRole;
+use App\Models\AbuseReport;
 use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\PersonalAccessToken;
@@ -56,6 +57,8 @@ final class ExportAccountDataAction
         $variables = EnvironmentVariable::query()->whereIn('project_id', $projectIds)->latest('id')->limit($max + 1)->get();
         $notifications = $user->notifications()->latest()->limit($max + 1)->get();
         $feedback = $user->feedbacks()->latest()->limit($max + 1)->get();
+        // The account's own appeals, never a report about its projects: that one exists could reveal who sent it.
+        $appeals = AbuseReport::query()->where('appellant_id', $user->id)->latest('created_at')->orderByDesc('id')->limit($max + 1)->get();
         // Personal access tokens (api #130): metadata only, never the hash.
         $apiTokens = PersonalAccessToken::query()->ownedBy($user)->with('workspace:id,name')->latest('created_at')->orderByDesc('id')->limit($max + 1)->get();
 
@@ -80,6 +83,7 @@ final class ExportAccountDataAction
             'environment_variables' => $variables->count() > $max,
             'notifications' => $notifications->count() > $max,
             'feedback' => $feedback->count() > $max,
+            'suspension_appeals' => $appeals->count() > $max,
             'api_tokens' => $apiTokens->count() > $max,
             'workspace_usage_days' => $workspaceUsageDays->count() > $max,
             'project_usage_days' => $projectUsageDays->count() > $max,
@@ -93,6 +97,7 @@ final class ExportAccountDataAction
             environmentVariables: $variables->take($max),
             notifications: $notifications->take($max),
             feedback: $feedback->take($max),
+            suspensionAppeals: $appeals->take($max),
             apiTokens: $apiTokens->take($max),
             workspaceUsageDays: $workspaceUsageDays->take($max),
             projectUsageDays: $projectUsageDays->take($max),

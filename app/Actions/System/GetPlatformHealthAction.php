@@ -12,8 +12,10 @@ use App\Data\System\PlatformHealthData;
 use App\Enums\AgentAuthStatus;
 use App\Enums\EdgeHealthReason;
 use App\Enums\PlatformCheckStatus;
+use App\Models\AbuseReport;
 use App\Models\AgentNode;
 use App\Models\EdgeToken;
+use App\Services\Abuse\AbuseReportRules;
 use App\Services\Realtime\ReverbAvailability;
 use App\Services\Usage\UsageCalendar;
 use App\Services\Usage\UsagePolicy;
@@ -45,6 +47,9 @@ final class GetPlatformHealthAction
     /** `platform:heartbeat` runs every minute; this allows a few late or skipped runs. */
     public const SCHEDULER_STALE_AFTER_SECONDS = 300;
 
+    /** Urgent abuse reports named in one report, oldest first; `urgent` counts them all. */
+    public const MAX_LISTED_ABUSE_REPORTS = 20;
+
     public function __construct(
         private readonly GetEdgeRouteTableAction $routeTable,
         private readonly EvaluateEdgeHealthAction $evaluateEdge,
@@ -65,6 +70,7 @@ final class GetPlatformHealthAction
             'custom_domains' => $this->attempt(fn (): PlatformCheckData => $this->customDomains()),
             'usage_metering' => $this->attempt(fn (): PlatformCheckData => $this->usageMetering($now)),
             'realtime' => $this->attempt(fn (): PlatformCheckData => $this->realtime()),
+            'abuse_reports' => $this->attempt(fn (): PlatformCheckData => $this->abuseReports()),
         ]);
     }
 
@@ -274,6 +280,40 @@ final class GetPlatformHealthAction
         $reachable = $this->reverb->answers();
 
         return PlatformCheckData::found(! $reachable, ['reachable' => $reachable]);
+    }
+
+    /**
+     * How maintainers hear of a phishing or malware report, or a detector's
+     * finding: `problem` until an admin opens triage on each of them. Only what
+     * may leave the platform: never the address, the reporter, or any text.
+     */
+    private function abuseReports(): PlatformCheckData
+    {
+        if (! AbuseReportRules::enabled()) {
+            return new PlatformCheckData(PlatformCheckStatus::Skipped, ['open' => 0, 'urgent' => 0, 'urgent_reports' => []]);
+        }
+
+        $urgent = AbuseReport::query()->urgentAndNew()->count();
+        $reports = AbuseReport::query()
+            ->urgentAndNew()
+            ->with('project:id,slug')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->limit(self::MAX_LISTED_ABUSE_REPORTS)
+            ->get(['id', 'reference', 'category', 'source', 'project_id', 'created_at']);
+
+        return PlatformCheckData::found($urgent > 0, [
+            'open' => AbuseReport::query()->open()->count(),
+            'urgent' => $urgent,
+            'urgent_reports' => $reports->map(static fn (AbuseReport $report): array => [
+                'id' => $report->id,
+                'reference' => $report->reference,
+                'category' => $report->category->value,
+                'source' => $report->source->value,
+                'project_slug' => $report->project?->slug,
+                'received_at' => $report->created_at?->toIso8601ZuluString(),
+            ])->values()->all(),
+        ]);
     }
 
     private function ageInSeconds(CarbonImmutable $moment, CarbonImmutable $now): int

@@ -44,7 +44,7 @@ final class LegalDocumentChangedNotification extends Notification implements Sho
         $title = $this->change->document->title();
         $date = self::date($this->effectiveAt);
         $url = rtrim((string) config('sakala.landing_url'), '/').$this->change->document->path();
-        $contact = (string) config('sakala.contact.privacy_email');
+        $contact = $this->change->document->contactEmail();
         $message = new SakalaMailMessage;
         // Terms and acceptable use are accepted again in the Console; the privacy notice is not.
         $asksAgain = $this->change->document->action() === LegalAcceptanceAction::Accepted;

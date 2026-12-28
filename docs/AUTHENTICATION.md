@@ -622,7 +622,7 @@ Begitu pendaftarannya selesai, workspace terbuka lagi di session yang sama. Begi
 | Daftar semua proyek | Proyek tim itu tidak ikut. Dengan `workspace_id` tim itu: `403`. | Workspace lain tetap bisa dipakai. |
 | Channel `deployment.{id}` | Berlangganan ditolak `403`. Langganan yang sudah terbuka baru berakhir saat koneksinya tersambung ulang, sama seperti [anggota yang dikeluarkan](API_CONVENTIONS.md#workspace). | Server realtime hanya memeriksa saat berlangganan. |
 | Notifikasi dan email tentang proyek | Tetap dikirim menurut peran dan preferensinya | Orang yang bertanggung jawab harus tetap tahu aplikasinya mati. Isinya nama proyek dan ringkasan, tidak pernah log atau nilai rahasia, dan tautannya menjawab `403`. |
-| Undangan | Boleh diterima, sebagai owner sekalipun. Tim baru terbuka setelah mendaftar; detail undangan memberi tahu lewat `workspace.requires_two_factor`. Mengundang perlu owner yang sudah mendaftar; undangan yang sudah terkirim tetap berlaku. | Bergabung tidak membuka apa pun. |
+| Undangan | Boleh diterima, sebagai owner sekalipun. Tim baru terbuka setelah mendaftar; daftar dan detail undangan memberi tahu lewat `workspace.requires_two_factor`. Mengundang perlu owner yang sudah mendaftar; undangan yang sudah terkirim tetap berlaku. | Bergabung tidak membuka apa pun. |
 | Kelas yang di-host tim | Pengajar dan mentor kehilangan kelas dan semua ruang pesertanya | Akses mereka ke ruang peserta berasal dari tim host. |
 | Ruang peserta | Peserta tidak pernah diminta, juga kalau ia sekaligus staf kelas itu | Peserta bukan anggota tim host. |
 | Admin Sakala | Admin yang belum mendaftar adalah anggota biasa di sini, karena hak adminnya juga belum ada. Admin yang sudah mendaftar tetap punya semua haknya. | Lihat [Wajib untuk admin](#wajib-untuk-admin). |
@@ -715,7 +715,7 @@ Pemberitahuan privasi berjanji mengumumkan perubahan yang berarti lewat situs da
 
 #### Mengumumkan versi baru
 
-`php artisan legal:announce-change <versi>` mengantrekan email pengumuman ke setiap akun yang emailnya sudah terverifikasi, apa pun pengaturan notifikasinya. Satu perintah mengumumkan satu dokumen, jadi tiga dokumen yang berganti bersamaan berarti tiga perintah dan tiga email. Email untuk Syarat Layanan dan Kebijakan Penggunaan Wajar menyebut bahwa Console akan meminta persetujuan lagi. Ringkasan perubahannya diambil dari `App\Support\Legal\LegalChangeCatalog`, jadi versi tanpa ringkasan ditolak. Perintah ini juga menolak versi yang belum menjadi versi terbaru di konfigurasi, `--effective` yang berbeda dari `effective_at`, waktu yang sudah lewat dari tanggal berlaku, dan email yang dimatikan (`sakala.email_delivery_enabled`).
+`php artisan legal:announce-change <versi>` mengantrekan email pengumuman ke setiap akun yang emailnya sudah terverifikasi, apa pun pengaturan notifikasinya. Beberapa dokumen yang berganti bersamaan diumumkan dalam satu perintah dan satu email, lihat [Mengumumkan beberapa dokumen sekaligus](#mengumumkan-beberapa-dokumen-sekaligus). Email untuk Syarat Layanan dan Kebijakan Penggunaan Wajar menyebut bahwa Console akan meminta persetujuan lagi. Ringkasan perubahannya diambil dari `App\Support\Legal\LegalChangeCatalog`, jadi versi tanpa ringkasan ditolak. Perintah ini juga menolak versi yang belum menjadi versi terbaru di konfigurasi, `--effective` yang berbeda dari `effective_at`, waktu yang sudah lewat dari tanggal berlaku, dan email yang dimatikan (`sakala.email_delivery_enabled`).
 
 ```bash
 php artisan legal:announce-change privasi-v7 --dry-run        # hitung saja: sudah diumumkan, menunggu, akan diantrekan
@@ -726,7 +726,49 @@ php artisan legal:announce-change privasi-v7 --interval=2     # jeda antaremail 
 
 Setiap akun mendapat satu baris di `legal_change_announcements` dan emailnya di satu transaction, jadi menjalankan ulang, atau dua run bersamaan, tidak pernah mengirim dua kali. Email yang gagal masuk antrean membatalkan barisnya, dan run berikutnya mencobanya lagi. Email dikirim queue worker dengan jeda `--interval`; email yang gagal di worker ada di `failed_jobs` seperti job lain. Akun yang terverifikasi setelah sebuah run mendapat emailnya di run berikutnya. Output hanya berisi angka, tidak pernah alamat email.
 
+#### Mengumumkan beberapa dokumen sekaligus
+
+Dokumen yang berlaku di waktu yang sama bisa diumumkan dalam satu email dengan `--with`, yang boleh diulang. `syarat-v2`, `penggunaan-wajar-v2`, dan `privasi-v7` diumumkan dengan cara ini:
+
+```bash
+php artisan legal:announce-change syarat-v2 --with=penggunaan-wajar-v2 --with=privasi-v7 --dry-run
+php artisan legal:announce-change syarat-v2 --with=penggunaan-wajar-v2 --with=privasi-v7 --effective=[TANGGAL BERLAKU]
+```
+
+Setiap versi harus lolos pemeriksaan yang sama seperti di atas, dan tanggal berlakunya harus sama. Catatannya tetap satu baris per akun dan versi. Jadi email untuk sebuah akun hanya berisi versi yang belum pernah diumumkan kepadanya, juga bila salah satunya sudah dikirim sendiri sebelumnya, dan akun yang tinggal menunggu satu versi mendapat email biasa untuk dokumen itu. Run yang terputus cukup diulang dengan perintah yang sama. Output menyebut berapa akun yang hanya menerima sisanya.
+
+#### Yang ditampilkan layar persetujuan
+
+`GET /api/v1/auth/legal-acceptance` (session) menjawab ketiga dokumen untuk akun itu, selalu dalam urutan ini:
+
+```json
+{ "data": [
+  { "document": "terms", "title": "Syarat Layanan", "url": "https://sakala.dev/syarat", "version": "syarat-v2",
+    "status": "needs_agreement", "recorded_version": "syarat-v1", "changes_since": "syarat-v1", "changes": ["…"] },
+  { "document": "acceptable_use", "title": "Kebijakan Penggunaan Wajar", "url": "https://sakala.dev/penggunaan-wajar", "version": "penggunaan-wajar-v1",
+    "status": "current", "recorded_version": "penggunaan-wajar-v1", "changes_since": null, "changes": [] },
+  { "document": "privacy_notice", "title": "Pemberitahuan Privasi", "url": "https://sakala.dev/privasi", "version": "privasi-v7",
+    "status": "changed", "recorded_version": "privasi-v5", "changes_since": "privasi-v6", "changes": ["…"] }
+] }
+```
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `document` | `terms`, `acceptable_use`, atau `privacy_notice` | |
+| `title`, `url` | string | Judul dalam bahasa Indonesia dan halamannya di situs. |
+| `version` | string | Versi yang berlaku sekarang. Kirim `version` dari `terms` dan `acceptable_use` di jawaban ini saat menyetujui, supaya yang dicatat sama dengan yang ditampilkan. |
+| `status` | `needs_agreement`, `changed`, atau `current` | `needs_agreement`: menunggu persetujuan akun ini. `changed`: lebih baru dari catatan akun ini, tetapi tidak meminta apa pun; hanya pemberitahuan privasi. Bila `recorded_version` `null`, dokumen itu baru bagi akun ini, jadi jangan ditampilkan sebagai perubahan. `current`: sudah tercatat. |
+| `recorded_version` | string atau `null` | Versi terakhir yang disetujui atau diketahui akun ini. `null` untuk akun yang belum punya catatan, misalnya login pertama lewat GitHub. |
+| `changes_since` | string atau `null` | Versi awal perbandingan `changes`. `null` bila `changes` kosong. |
+| `changes` | array string | Teks biasa berbahasa Indonesia, terlama dulu, dari `LegalChangeCatalog`. Untuk dokumen yang butuh persetujuan, isinya semua perubahan sejak versi yang disetujui. Untuk pemberitahuan privasi, hanya perubahan versi terakhir, karena setiap perubahannya sudah diumumkan lewat email. Kosong bila tidak ada yang baru, akunnya belum punya catatan, atau ringkasannya tidak lengkap; tampilkan tautannya saja. |
+
+Ada dokumen berstatus `needs_agreement` tepat ketika `legal_acceptance_required` bernilai `true`. Menyetujui mencatat ketiganya, jadi setelah itu semuanya `current`. Versi yang sudah terbit tetapi belum berlaku tidak muncul. `GET /api/v1/auth/options` tidak berubah.
+
+#### Akibatnya bila belum disetujui
+
 `legal_acceptance_required` melihat Syarat Layanan dan Kebijakan Penggunaan Wajar saja. Saat keduanya belum disetujui pada versi terbaru, membuat proyek, inspeksi ulang, dan deploy dijawab `403 LEGAL_ACCEPTANCE_REQUIRED`, dan auto-deploy dari push dilewati dengan notifikasi `project_issue`. Yang tetap jalan: membaca, membatalkan deployment, menghapus proyek, ekspor data, dan menghapus akun, supaya tidak ada yang harus setuju dulu untuk pergi. Mengganti versi privasi tidak meminta apa pun. Akun yang sudah ada sebelum fitur ini diperlakukan sama: diminta sekali, tanpa kehilangan data.
+
+Membuat database, bucket, atau Valkey ditolak dengan cara yang sama. Yang sudah ada tetap bisa dibaca, dihapus, dan dilihat kredensialnya.
 
 ### Menghapus Akun
 
@@ -748,6 +790,8 @@ Pemilik terakhir tim yang masih punya proyek dijawab `409 LAST_WORKSPACE_OWNER` 
 `GET /api/v1/auth/account/export` hanya menerima session, dengan `Cache-Control: no-store`. Isinya data milik akun itu dalam `data`: `account` (termasuk `two_factor_enabled_at` bila akun itu memakai [verifikasi dua langkah](#verifikasi-dua-langkah), `legal_acceptances`, `oauth_accounts`, `github_installations`, `classroom_enrollments` dengan kelas, status, NIM, dan waktu bergabung (ADR-026), dan `workspaces` dengan peran serta waktu bergabung), `projects` dari workspace pribadi (termasuk yang masih dalam masa simpan setelah dihapus; project tim milik timnya dan tidak ikut), `deployments`, `environment_variables`, `notifications`, `feedback`, `api_tokens` (metadata token API saja, tanpa token atau hash-nya), `workspace_usage_days`, dan `project_usage_days` (pemakaian per hari, lihat [Metering Pemakaian](USAGE_METERING.md#privasi) untuk workspace mana saja).
 
 Environment variable hanya berisi nama, `is_secret`, dan `project_id`, tidak pernah nilainya, juga untuk variabel non-secret. Token OAuth, secret verifikasi dua langkah, kode cadangan, dan hash kata sandi tidak pernah ikut. Log deployment dan jejak audit tidak termasuk.
+
+`suspension_appeals` memuat banding yang dikirim akun itu. Laporan penyalahgunaan tentang proyeknya tidak ada di ekspor, karena keberadaannya bisa mengungkap pelapor ([ABUSE.md](ABUSE.md#penghapusan-akun-dan-ekspor-data)).
 
 Setiap koleksi dibatasi `SAKALA_ACCOUNT_EXPORT_MAX_ITEMS` item terbaru, dan `truncated` menyebut koleksi yang terpotong. Ekspor dibatasi `SAKALA_ACCOUNT_EXPORT_RATE_LIMIT` per jam per user.
 

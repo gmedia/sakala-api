@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Data\Auth;
 
+use App\Models\AbuseReport;
 use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\Feedback;
@@ -24,6 +25,7 @@ final readonly class AccountExportData
      * @param  Collection<int, EnvironmentVariable>  $environmentVariables
      * @param  Collection<int, DatabaseNotification>  $notifications
      * @param  Collection<int, Feedback>  $feedback
+     * @param  Collection<int, AbuseReport>  $suspensionAppeals
      * @param  Collection<int, PersonalAccessToken>  $apiTokens
      * @param  Collection<int, WorkspaceUsageDay>  $workspaceUsageDays
      * @param  Collection<int, ProjectUsageDay>  $projectUsageDays
@@ -37,6 +39,7 @@ final readonly class AccountExportData
         public Collection $environmentVariables,
         public Collection $notifications,
         public Collection $feedback,
+        public Collection $suspensionAppeals,
         public Collection $apiTokens,
         public Collection $workspaceUsageDays,
         public Collection $projectUsageDays,

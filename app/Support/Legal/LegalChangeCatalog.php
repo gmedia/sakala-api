@@ -15,14 +15,49 @@ use App\Enums\LegalDocument;
  */
 final class LegalChangeCatalog
 {
+    /** @param  list<LegalChangeData>|null  $changes  Other changes than the published ones, for tests that need a history of their own. */
+    public function __construct(
+        private readonly ?array $changes = null,
+    ) {}
+
     public function find(string $version): ?LegalChangeData
     {
         return $this->all()[$version] ?? null;
     }
 
+    /**
+     * What changed after $since up to $version, oldest first. Null when a
+     * summary in between is missing, rather than a list with a gap.
+     *
+     * @return list<string>|null
+     */
+    public function changesSince(string $since, string $version): ?array
+    {
+        $catalog = $this->all();
+        $changes = [];
+
+        while ($version !== $since) {
+            $change = $catalog[$version] ?? null;
+
+            if ($change === null) {
+                return null;
+            }
+
+            $changes = [...$change->changes, ...$changes];
+            unset($catalog[$version]);
+            $version = $change->previousVersion;
+        }
+
+        return $changes;
+    }
+
     /** @return array<string, LegalChangeData> keyed by version */
     public function all(): array
     {
+        if ($this->changes !== null) {
+            return array_column($this->changes, null, 'version');
+        }
+
         return [
             'privasi-v2' => new LegalChangeData(
                 document: LegalDocument::PrivacyNotice,

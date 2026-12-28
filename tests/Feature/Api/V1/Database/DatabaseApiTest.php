@@ -7,6 +7,7 @@ use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
 use App\Enums\AgentNodeStatus;
 use App\Enums\DatabaseStatus;
+use App\Enums\WorkspaceRole;
 use App\Models\AgentCommand;
 use App\Models\AuditEvent;
 use App\Models\LimitProfile;
@@ -138,6 +139,43 @@ test('names are required, bounded, and unique among the live databases of a work
     $this->postJson($url, ['name' => 'lama'])->assertCreated();
     $this->postJson($url, ['name' => 'tetangga'])->assertCreated();
     $this->postJson($url, ['name' => 'x', 'region' => 'Bukan Region'])->assertUnprocessable()->assertJsonValidationErrors('region');
+});
+
+test('creating a database needs the current legal terms accepted, and existing ones stay open', function (): void {
+    $node = databaseNode();
+    $team = databaseTeam();
+    $workspaceId = $team['workspace']->id;
+    $user = User::factory()->withoutLegalAcceptance()->create();
+    $team['workspace']->members()->create(['user_id' => $user->id, 'role' => WorkspaceRole::Owner]);
+    $project = Project::factory()->for($team['owner'])->create(['workspace_id' => $workspaceId]);
+
+    foreach ([['name' => 'Toko Data'], ['project_id' => $project->id]] as $body) {
+        $this->actingAs($user, 'web')
+            ->postJson(databasesUrl($workspaceId), $body)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'LEGAL_ACCEPTANCE_REQUIRED');
+    }
+
+    expect(ManagedDatabase::query()->count())->toBe(0)
+        ->and(AgentCommand::query()->count())->toBe(0);
+
+    $database = databaseIn($team['workspace'], $node);
+
+    $this->actingAs($user, 'web')->getJson(databasesUrl($workspaceId))->assertOk();
+    $this->actingAs($user, 'web')->getJson(databasesUrl($workspaceId, "/{$database->id}"))->assertOk();
+    $this->actingAs($user, 'web')->getJson(databasesUrl($workspaceId, "/{$database->id}/credentials"))->assertOk();
+    $this->actingAs($user, 'web')->postJson(databasesUrl($workspaceId, "/{$database->id}/rotate-password"))->assertAccepted();
+});
+
+test('without the current legal terms accepted a database can still be deleted', function (): void {
+    $team = databaseTeam();
+    $user = User::factory()->withoutLegalAcceptance()->create();
+    $team['workspace']->members()->create(['user_id' => $user->id, 'role' => WorkspaceRole::Owner]);
+    $database = databaseIn($team['workspace'], databaseNode());
+
+    $this->actingAs($user, 'web')
+        ->deleteJson(databasesUrl($team['workspace']->id, "/{$database->id}"))
+        ->assertAccepted();
 });
 
 test('renaming changes the display name only, and is audited', function (): void {
