@@ -16,7 +16,7 @@ const ROLE_ONLY_CALLERS = [
     'Policies/WorkspacePolicy.php',
     'Policies/ProjectPolicy.php',
     // A push proves itself to GitHub, not to Sakala.
-    'Actions/GitHub/CreatePushDeploymentsAction.php',
+    'Services/GitHub/PushDeployer.php',
     // Who is told about a project does not depend on two-factor authentication.
     'Services/Notification/UserNotifier.php',
     // Whether another person qualifies as class staff.
