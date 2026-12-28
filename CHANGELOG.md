@@ -19,6 +19,7 @@ All notable changes to Sakala API will be documented in this file. The format fo
 - **What changed, for the acceptance screen.** `GET auth/legal-acceptance` returns the three legal documents as they stand with the account: version, `status` (`needs_agreement`, `changed`, `current`), and the summary of changes. `GET auth/options` is unchanged.
 - `SAKALA_CONTACT_EMAIL` (`info@sakala.dev`): emails about a change of the terms or the acceptable use policy give this address for questions, as the documents do. They also say that the Console asks for agreement again. The email about the privacy notice is unchanged.
 - The receipt of an abuse report says that the reporter's identity is not given to the project's people unless the law requires it, as the policy does.
+- **`institutions:invite-campus-accounts`: one invitation email to accounts whose own email is a campus address** (docs/CAMPUS_VERIFICATION.md, "Mengajak akun yang sudah ada"). Only for a verified account email under `.ac.id` on an account that never used campus verification, at most once per account, and refused before 5 January 2027 00:00 WIB, when `privasi-v6` takes effect. `--dry-run` prints counts only; `--leave-out=<id>` records an objection. Nothing runs it on its own. Migration `2026_12_28_000001` creates `campus_invitations`; the account export gains `account.campus_invitation_sent_at` and `account.campus_invitation_opted_out_at`.
 
 ### Changed
 

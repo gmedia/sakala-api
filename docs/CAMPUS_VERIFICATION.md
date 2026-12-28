@@ -115,6 +115,24 @@ Lima field dasar profil (`max_projects`, `max_active_containers`, `max_active_de
 
 Proyek yang memakai database tetap berjalan setelah database dikunci; aplikasinya gagal saat membuka koneksi.
 
+## Mengajak akun yang sudah ada
+
+`institutions:invite-campus-accounts` mengirim satu email ajakan ke akun yang email akunnya alamat kampus. Perintah ini dijalankan maintainer, tidak dijadwalkan. Aturannya mengikuti teks `privasi-v6`:
+
+- Penerima: email akunnya sendiri berada di bawah `.ac.id` dan sudah terverifikasi sebagai email akun, dan akunnya belum pernah memakai verifikasi kampus. Klaim dengan status apa pun dihitung pernah, termasuk `pending` selama barisnya masih ada. Akun yang hanya pernah meminta kode dan klaimnya sudah dihapus penyapu dihitung belum pernah.
+- Dilewati juga: domain institusi yang diblokir, alamat yang sedang dipegang akun lain, akun yang workspace pribadinya memakai profil batas apa pun, dan akun yang proyek pribadinya sedang ditangguhkan.
+- Paling banyak satu email per akun. Barisnya di `campus_invitations` ditulis sebelum email diantrekan, dan email-nya tidak pernah dicoba ulang. Kalau worker atau server email gagal di tengah jalan, akun itu tidak menerima ajakan, bukan menerima dua.
+- Ditolak sebelum 5 Januari 2027 00.00 WIB, dan selama pemberitahuan privasi yang berlaku masih `privasi-v5` atau lebih lama. Ditolak juga saat pengiriman email mati, dan saat verifikasi kampus mati, profilnya tidak terpasang, atau batas totalnya penuh. Bila batas itu penuh di tengah jalan, pengiriman berhenti.
+- Email ini tidak termasuk kategori di pengaturan notifikasi. Keberatan dikirim pengguna ke `SAKALA_PRIVACY_EMAIL` dan dicatat dengan `--leave-out`, kapan saja, juga sebelum 5 Januari. Email yang masih di antrean ikut ditahan, karena semua syarat di atas diperiksa lagi tepat sebelum dikirim.
+
+```bash
+php artisan institutions:invite-campus-accounts --leave-out=42   # catat keberatan akun dengan ID 42, tidak mengirim apa pun
+php artisan institutions:invite-campus-accounts --dry-run        # hitung saja, tanpa alamat email
+php artisan institutions:invite-campus-accounts --limit=20       # kirim sebagian, misalnya sebanyak "Places left"
+```
+
+Kolom `Places left` adalah sisa batas total. Mengajak jauh lebih banyak akun daripada sisa itu membuat sebagian orang mendapat jawaban `CAMPUS_VERIFICATION_FULL`. Baca kotak masuk `SAKALA_PRIVACY_EMAIL` dan catat keberatan yang ada sebelum mengirim.
+
 ## Admin
 
 Semua di bawah `/api/v1/admin` (`can:admin`), `404` selama flag mati. Mutasi wajib `reason` dan tercatat di audit.
@@ -133,7 +151,7 @@ Audit (`institution_verification.*`, subjek `institution_verification`) menyimpa
 
 Penolakan bisnis (semua kode di atas) tidak dilaporkan sebagai error dan tidak masuk log. Image API memasang `zend.exception_ignore_args=On`, jadi trace exception yang tidak terduga juga tidak memuat argumen fungsi seperti alamat email. Satu jalur sengaja menulis alamat ke log: transport `log` di level `debug` saat uji (lihat [Menyalakan](#menyalakan)).
 
-Alamat disimpan selama klaim `pending`, `verified`, atau `grace`, dan dikosongkan saat `expired`, `released`, atau `revoked`. Hash kode disimpan paling lama sampai masa berlaku kodenya lewat. Ekspor akun memuat klaim di `account.institution_verifications`, dan menghapus akun menghapus klaimnya lewat foreign key.
+Alamat disimpan selama klaim `pending`, `verified`, atau `grace`, dan dikosongkan saat `expired`, `released`, atau `revoked`. Hash kode disimpan paling lama sampai masa berlaku kodenya lewat. Ekspor akun memuat klaim di `account.institution_verifications` dan waktu ajakan di `account.campus_invitation_sent_at` (keberatannya di `account.campus_invitation_opted_out_at`), dan menghapus akun menghapus klaimnya lewat foreign key.
 
 ## Konkurensi
 

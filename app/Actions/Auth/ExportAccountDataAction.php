@@ -35,6 +35,7 @@ final class ExportAccountDataAction
             'twoFactor',
             'githubInstallations',
             'institutionVerifications',
+            'campusInvitation',
             // Learn (ADR-026): the account's own places in classes, with its own
             // submissions and their checks (at most 20 per submission are kept),
             // and the classes it teaches or mentors, without their participants.

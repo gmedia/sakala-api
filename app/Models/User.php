@@ -229,6 +229,16 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
+     * The one campus invitation email of this account, or its objection to it (ADR-025).
+     *
+     * @return HasOne<CampusInvitation, $this>
+     */
+    public function campusInvitation(): HasOne
+    {
+        return $this->hasOne(CampusInvitation::class);
+    }
+
+    /**
      * The account's places in classes (ADR-026).
      *
      * @return HasMany<ClassroomEnrollment, $this>

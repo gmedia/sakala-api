@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Mail;
 
 use App\Actions\Abuse\SuspendScanningProjectAction;
+use App\Data\Institution\CampusOfferData;
 use App\Data\Legal\LegalChangeData;
 use App\Data\Notification\ProjectAlertMailData;
 use App\Data\Notification\UptimeAlertMailData;
@@ -34,6 +35,7 @@ use App\Notifications\Classroom\ClassroomLifecycleNotification;
 use App\Notifications\Edge\EdgeRecoveredNotification;
 use App\Notifications\Edge\EdgeUnhealthyNotification;
 use App\Notifications\Institution\CampusEmailInUseNotification;
+use App\Notifications\Institution\CampusInvitationNotification;
 use App\Notifications\Institution\CampusVerificationCodeNotification;
 use App\Notifications\Institution\CampusVerificationEndedNotification;
 use App\Notifications\Institution\CampusVerificationGraceNotification;
@@ -413,6 +415,11 @@ final class MailPreviewCatalog
             'campus-verification-revoked' => [
                 'trigger' => 'Admin mencabut verifikasi kampus',
                 'notification' => new CampusVerificationEndedNotification(true, true, 'Satu email kampus dipakai bergantian oleh beberapa orang.'),
+                'notifiable' => $user,
+            ],
+            'campus-invitation' => [
+                'trigger' => 'Maintainer menjalankan institutions:invite-campus-accounts',
+                'notification' => new CampusInvitationNotification(new CampusOfferData(maxDatabases: 1, maxDatabaseStorageMb: 256)),
                 'notifiable' => $user,
             ],
             'legal-document-changed' => [
