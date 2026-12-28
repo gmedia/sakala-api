@@ -13,6 +13,7 @@ use App\Services\Institution\CampusInvitationRules;
 use App\Services\Institution\CampusLoginEmailOffer;
 use App\Services\Institution\CampusVerificationPolicy;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Queues the campus invitation to every eligible account that never had it
@@ -84,8 +85,12 @@ final class InviteCampusAccountsAction
      */
     public function leaveOut(User $user): ?CarbonImmutable
     {
-        CampusInvitation::query()->insertOrIgnore(['user_id' => $user->id]);
-        CampusInvitation::query()->whereKey($user->id)->whereNull('opted_out_at')->update(['opted_out_at' => now()]);
+        // One statement: a worker holding an email back may delete the row at any moment before it. The first objection keeps its time.
+        CampusInvitation::query()->upsert(
+            [['user_id' => $user->id, 'opted_out_at' => now()]],
+            ['user_id'],
+            ['opted_out_at' => DB::raw('COALESCE(campus_invitations.opted_out_at, excluded.opted_out_at)')],
+        );
 
         return CampusInvitation::query()->whereKey($user->id)->sole()->sent_at;
     }

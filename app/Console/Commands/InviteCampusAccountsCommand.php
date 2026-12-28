@@ -90,7 +90,7 @@ final class InviteCampusAccountsCommand extends Command
         }
 
         return $offer->current() === null
-            ? 'Campus verification has nothing to offer: it is off, its profile is not installed or gives no more database room than an ordinary account has, or the total limit is reached.'
+            ? 'Campus verification has nothing to offer: it is off, its profile is not installed or gives no more database room than an ordinary account has or lowers another of its limits, or the total limit is reached.'
             : null;
     }
 

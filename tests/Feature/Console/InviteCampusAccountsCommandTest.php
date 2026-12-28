@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\Auth\DeleteAccountAction;
 use App\Actions\Institution\InstallCampusProfileAction;
+use App\Actions\Institution\InviteCampusAccountsAction;
 use App\Actions\Institution\RequestCampusVerificationAction;
 use App\Actions\Workspace\CreatePersonalWorkspaceAction;
 use App\Enums\InstitutionVerificationStatus;
@@ -19,9 +20,11 @@ use App\Models\Workspace;
 use App\Notifications\Institution\CampusInvitationNotification;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Notifications\Dispatcher;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\ChannelManager;
 use Illuminate\Notifications\SendQueuedNotifications;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -122,6 +125,7 @@ test('nobody outside the notice is invited', function (Closure $given): void {
     'feature off' => [fn (User $user) => config(['sakala.campus_verification.enabled' => false])],
     'email off' => [fn (User $user) => config(['sakala.email_delivery_enabled' => false])],
     'no profile installed' => [fn (User $user) => LimitProfile::query()->whereNotNull('automatic_grant')->delete()],
+    'a profile that lowers another limit' => [fn (User $user) => config(['sakala.valkey.default_max_count' => 1, 'sakala.valkey.default_max_memory_mb' => 64])],
     'no place left' => [fn (User $user) => config(['sakala.campus_verification.max_active' => 0])],
 ]);
 
@@ -274,4 +278,26 @@ test('the send time is directly under account in the export and goes with the ac
 
     app(DeleteAccountAction::class)->handle($user);
     expect(CampusInvitation::query()->exists())->toBeFalse();
+});
+
+test('an objection is one statement, so a row a worker deletes meanwhile cannot lose it, and keeps its first time', function (): void {
+    $user = User::factory()->create(['email' => 'rani@kampus.ac.id']);
+    CampusInvitation::query()->insert(['user_id' => $user->id, 'queued_at' => now()]);
+    $first = now()->toImmutable();
+    $writes = [];
+    DB::listen(function (QueryExecuted $query) use (&$writes): void {
+        if (! str_starts_with($query->sql, 'select') && str_contains($query->sql, 'campus_invitations')) {
+            $writes[] = $query->sql;
+        }
+    });
+
+    app(InviteCampusAccountsAction::class)->leaveOut($user);
+    expect($writes)->toHaveCount(1);
+
+    $this->travel(1)->days();
+    app(InviteCampusAccountsAction::class)->leaveOut($user);
+    CampusInvitation::forgetUnsent($user->id);
+
+    expect(CampusInvitation::query()->sole()->opted_out_at?->equalTo($first))->toBeTrue()
+        ->and(CampusInvitation::markSent($user->id))->toBeFalse();
 });
