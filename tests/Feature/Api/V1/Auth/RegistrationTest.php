@@ -6,6 +6,7 @@ use App\Actions\Auth\CreateUserWithUniqueUsernameAction;
 use App\Actions\Auth\RegisterAction;
 use App\Actions\Legal\RecordLegalAcceptanceAction;
 use App\Data\Auth\RegisterData;
+use App\Enums\LegalDocument;
 use App\Enums\UserRole;
 use App\Models\User;
 use App\Notifications\Auth\ExistingAccountRegistrationNotification;
@@ -28,8 +29,8 @@ test('a guest can register and receives a queued verification notification', fun
         'password' => 'password123',
         'password_confirmation' => 'password123',
         'accept_terms' => true,
-        'terms_version' => 'syarat-v1',
-        'acceptable_use_version' => 'penggunaan-wajar-v1',
+        'terms_version' => LegalDocument::Terms->currentVersion(),
+        'acceptable_use_version' => LegalDocument::AcceptableUse->currentVersion(),
     ]);
 
     $response
@@ -85,8 +86,8 @@ test('an existing email gets the same answer as a new one, and the owner an emai
         'password' => 'password123',
         'password_confirmation' => 'password123',
         'accept_terms' => true,
-        'terms_version' => 'syarat-v1',
-        'acceptable_use_version' => 'penggunaan-wajar-v1',
+        'terms_version' => LegalDocument::Terms->currentVersion(),
+        'acceptable_use_version' => LegalDocument::AcceptableUse->currentVersion(),
     ];
 
     $existing = $this->postJson(route('api.v1.auth.register'), $payload(' EXISTING@EXAMPLE.TEST '))->assertAccepted();
@@ -111,8 +112,8 @@ test('a new and an existing email answer byte for byte alike', function () {
         'password' => 'password123',
         'password_confirmation' => 'password123',
         'accept_terms' => true,
-        'terms_version' => 'syarat-v1',
-        'acceptable_use_version' => 'penggunaan-wajar-v1',
+        'terms_version' => LegalDocument::Terms->currentVersion(),
+        'acceptable_use_version' => LegalDocument::AcceptableUse->currentVersion(),
     ])->assertAccepted()->getContent();
 
     $existing = $body('existing@example.test');
@@ -170,8 +171,8 @@ test('registration is rate limited by IP', function () {
         'password' => 'password123',
         'password_confirmation' => 'password123',
         'accept_terms' => true,
-        'terms_version' => 'syarat-v1',
-        'acceptable_use_version' => 'penggunaan-wajar-v1',
+        'terms_version' => LegalDocument::Terms->currentVersion(),
+        'acceptable_use_version' => LegalDocument::AcceptableUse->currentVersion(),
     ];
 
     $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.20'])

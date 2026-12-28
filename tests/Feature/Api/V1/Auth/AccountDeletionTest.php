@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
 use App\Enums\DeploymentStatus;
+use App\Enums\LegalDocument;
 use App\Enums\NotificationCategory;
 use App\Enums\RuntimeStatus;
 use App\Enums\UserRole;
@@ -214,8 +215,8 @@ test('the same email can register again as a new account', function (): void {
         'password' => 'password123',
         'password_confirmation' => 'password123',
         'accept_terms' => true,
-        'terms_version' => 'syarat-v1',
-        'acceptable_use_version' => 'penggunaan-wajar-v1',
+        'terms_version' => LegalDocument::Terms->currentVersion(),
+        'acceptable_use_version' => LegalDocument::AcceptableUse->currentVersion(),
     ])->assertAccepted();
 
     expect(User::query()->where('email', $email)->sole()->id)->not->toBe($id);

@@ -7,6 +7,7 @@ use App\Actions\Edge\GetEdgeRouteTableAction;
 use App\Data\Notification\ProjectAlertMailData;
 use App\Data\Notification\UptimeAlertMailData;
 use App\Enums\DeploymentStatus;
+use App\Enums\LegalDocument;
 use App\Enums\NotificationCategory;
 use App\Enums\ProjectAlert;
 use App\Enums\UptimeFailureReason;
@@ -168,8 +169,8 @@ function registrationPayload(string $email, string $name = 'Rani Lestari'): arra
         'password' => 'kata-sandi-rahasia-123',
         'password_confirmation' => 'kata-sandi-rahasia-123',
         'accept_terms' => true,
-        'terms_version' => 'syarat-v1',
-        'acceptable_use_version' => 'penggunaan-wajar-v1',
+        'terms_version' => LegalDocument::Terms->currentVersion(),
+        'acceptable_use_version' => LegalDocument::AcceptableUse->currentVersion(),
     ];
 }
 
