@@ -78,7 +78,7 @@ Aturan tiap endpoint:
 
 ### Ajakan untuk email akun
 
-`account_email_offer` terisi hanya bila kode untuk email akun bisa diminta sekarang dan ada gunanya: email akun sudah terverifikasi, termasuk alamat kampus yang diterima, tidak diblokir, dan tidak dicabut untuk akun ini; akun tidak punya klaim `verified` atau `grace`; tidak ada profil admin di workspace pribadinya; profil kampus terpasang, memberi ruang database lebih besar dari akun biasa, dan batas total belum penuh; dan pengiriman email menyala. Angkanya dibaca dari profil yang terpasang. Klaim `pending`, `expired`, dan yang dicabut dari alamat lain tidak mengosongkannya, jadi client yang hanya ingin mengajak akun yang belum pernah verifikasi juga membaca `status: none` dan `pending: null`.
+`account_email_offer` terisi hanya bila kode untuk email akun bisa diminta sekarang (di luar batas pengiriman kode, jadi `POST` masih bisa menjawab `429`) dan ada gunanya: email akun sudah terverifikasi, termasuk alamat kampus yang diterima, tidak diblokir, dan tidak dicabut untuk akun ini; akun tidak punya klaim `verified` atau `grace`; tidak ada profil admin di workspace pribadinya; profil kampus terpasang, memberi ruang database lebih besar dari akun biasa tanpa menurunkan batas lain, dan batas total belum penuh; dan pengiriman email menyala. Angkanya dibaca dari profil yang terpasang. Klaim `pending`, `expired`, dan yang dicabut dari alamat lain tidak mengosongkannya, jadi client yang hanya ingin mengajak akun yang belum pernah verifikasi juga membaca `status: none` dan `pending: null`.
 
 Field ini tidak menyebut kalau alamatnya sedang dipegang akun lain. `POST` juga tidak menyebutnya; pemberitahuannya dikirim ke kotak surat itu.
 

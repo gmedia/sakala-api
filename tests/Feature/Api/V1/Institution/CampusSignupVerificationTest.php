@@ -22,6 +22,7 @@ use App\Services\Institution\CampusVerificationCode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Testing\TestResponse;
 
@@ -229,4 +230,14 @@ test('the email says in one sentence what the button does, or falls back to the 
 
     config(['sakala.campus_verification.signup_enabled' => false]);
     expect($text($user))->toContain('setelah masuk kamu juga bisa')->not->toContain('juga menyalakan verifikasi kampus');
+});
+
+test('a failed campus lookup leaves the confirmation page and the button working', function (): void {
+    $user = newCampusAccount();
+    Schema::rename('institution_verifications', 'institution_verifications_away');
+    $query = signupPageQuery($this, $user);
+
+    expect($query)->not->toContain('campus');
+    pressSignupButton($this, $query)->assertOk()->assertJsonPath('data.campus_verification', null);
+    expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
 });

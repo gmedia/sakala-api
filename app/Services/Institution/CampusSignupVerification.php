@@ -7,6 +7,7 @@ namespace App\Services\Institution;
 use App\Data\Institution\CampusOfferData;
 use App\Models\User;
 use App\Services\Auth\EmailLinkConfirmation;
+use Throwable;
 
 /**
  * Campus verification without a code, for an account that registers with its
@@ -33,12 +34,24 @@ final class CampusSignupVerification
             && EmailLinkConfirmation::enabled();
     }
 
-    /** What the button gives this still unverified account besides verifying its email, or null. */
+    /**
+     * What the button gives this still unverified account besides verifying
+     * its email, or null. An extra to that verification, so a failed lookup
+     * is reported and offers nothing.
+     */
     public function offerFor(User $user): ?CampusOfferData
     {
-        return self::enabled() && $user->email_verified_at === null && self::registeredWithPassword($user)
-            ? $this->offer->forNewAccount($user)
-            : null;
+        if (! self::enabled() || $user->email_verified_at !== null) {
+            return null;
+        }
+
+        try {
+            return self::registeredWithPassword($user) ? $this->offer->forNewAccount($user) : null;
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return null;
+        }
     }
 
     public static function registeredWithPassword(User $user): bool
