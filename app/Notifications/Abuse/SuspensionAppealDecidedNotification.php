@@ -6,6 +6,7 @@ namespace App\Notifications\Abuse;
 
 use App\Notifications\Messages\SakalaMailMessage;
 use App\Services\Auth\ConsoleAuthenticationRedirect;
+use App\Support\Abuse\SuspensionContact;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Notifications\Notification;
@@ -46,7 +47,7 @@ final class SuspensionAppealDecidedNotification extends Notification implements 
             ->line("Pesan dari admin: {$this->message}");
 
         if (! $this->lifted) {
-            $mail->lineWithAddress('Kalau ada informasi baru, balas lewat email ke :address dari email akunmu dan sebutkan nama proyeknya.', (string) config('sakala.contact.abuse_email'));
+            $mail->lineWithAddress('Kalau ada informasi baru, '.SuspensionContact::inEmail().'.', (string) config('sakala.contact.abuse_email'));
         }
 
         return $mail
