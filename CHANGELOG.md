@@ -24,6 +24,10 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 - **Creating a database needs the current legal documents accepted**, like a bucket or a Valkey store: `POST app/workspaces/{workspace}/databases` answers `403 LEGAL_ACCEPTANCE_REQUIRED` until then. Existing databases can still be read, renamed, and deleted, and their credentials shown and rotated.
 
+### Security
+
+- Updated nesbot/carbon from 3.15.2 to 3.17.0 for the two Carbon advisories published on 26 December 2026: quadratic time in `Carbon::translateTimeString()` with a long localized date or duration (GHSA-5cvh-686p-h46c), and in `CarbonInterval::createFromFormat()` with a long format and interval (GHSA-3hfg-7jjg-93f8). The API calls neither.
+
 ## [0.17.0] - 2026-12-23
 
 ### Added
