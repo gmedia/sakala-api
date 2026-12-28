@@ -338,8 +338,11 @@ test('resending can name projects or take all, also ones that are shown again', 
     $sent = fn (): int => AgentCommand::query()->where('type', AgentCommandType::UpdateProjectSearchHidden)->count();
 
     $this->artisan('projects:resend-search-hidden')->assertSuccessful();
-    $this->artisan('projects:resend-search-hidden', ['--project' => ['bukan-proyek-ini']])->assertSuccessful();
+    $this->project->update(['search_hidden' => true]);
+    $this->artisan('projects:resend-search-hidden', ['--project' => ['bukan-proyek-ini']])->assertFailed();
+    $this->artisan('projects:resend-search-hidden', ['--project' => ['']])->assertFailed();
     expect($sent())->toBe(0);
+    $this->project->update(['search_hidden' => false]);
 
     $this->artisan('projects:resend-search-hidden', ['--project' => [$this->project->slug]])->assertSuccessful();
     expect(polledCommand($this->node, searchHiddenCommands($this->project)->sole())['payload'])->toBe(['search_hidden' => false]);
@@ -356,9 +359,25 @@ test('resending can name projects or take all, also ones that are shown again', 
 test('each change is recorded with who made it, and other settings are not', function (): void {
     setSearchHidden($this, true)->assertOk();
     setSearchHidden($this, true)->assertOk();
+    $this->actingAs($this->user, 'web')->patchJson("/api/v1/app/projects/{$this->project->id}", ['name' => 'Baru'])->assertOk();
 
     $event = AuditEvent::query()->where('action', WorkloadAudit::SEARCH_HIDDEN_UPDATED)->sole();
     expect($event->actor_id)->toBe((string) $this->user->id)
         ->and($event->subject_id)->toBe($this->project->id)
         ->and($event->metadata['search_hidden'])->toBeTrue();
+});
+
+test('a change made while the last retry waits goes out now, with all its own retries', function (): void {
+    servedOn($this);
+    $this->project->update(['search_hidden' => true]);
+    app(SearchHiddenRouteSync::class)->sync($this->project, SearchHiddenRouteSync::MAX_RETRIES + 1, SearchHiddenRouteSync::RETRY_DELAY_SECONDS);
+
+    setSearchHidden($this, false)->assertOk();
+
+    $command = claimedByNode(searchHiddenCommands($this->project)->sole());
+    expect($command->available_at->isFuture())->toBeFalse();
+    $this->withHeaders(databaseNodeHeaders($this->node))
+        ->postJson("/api/agent/v1/commands/{$command->id}/fail", ['error_code' => 'runtime_error', 'error_message' => 'Reload refused.'])
+        ->assertNoContent();
+    expect(searchHiddenCommands($this->project))->toHaveCount(2);
 });

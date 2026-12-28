@@ -31,12 +31,26 @@ final class ResendSearchHiddenCommand extends Command
     public function handle(SearchHiddenRouteSync $routes): int
     {
         /** @var list<string> $only */
-        $only = array_values(array_filter((array) $this->option('project'), static fn (mixed $value): bool => is_string($value) && $value !== ''));
+        $only = array_values((array) $this->option('project'));
+
+        // An empty value, say of an unset shell variable, must not mean every project.
+        if (in_array('', array_map(trim(...), $only), true)) {
+            $this->components->error('--project needs an ID or a slug. Nothing was sent.');
+
+            return self::INVALID;
+        }
+
         $projects = Project::query()
             ->when($only !== [], fn (Builder $query) => $query->where(fn (Builder $named) => $named
                 ->whereIn('slug', $only)
                 ->orWhereIn('id', array_values(array_filter($only, Str::isUuid(...))))))
             ->when($only === [] && ! $this->option('all'), fn (Builder $query) => $query->where('search_hidden', true));
+
+        if ($only !== [] && $projects->clone()->count() < count(array_unique($only))) {
+            $this->components->error('Not every --project names an existing project. Nothing was sent.');
+
+            return self::FAILURE;
+        }
 
         /** @var array<string, int> $perNode */
         $perNode = [];

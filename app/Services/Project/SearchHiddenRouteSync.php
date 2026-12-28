@@ -107,9 +107,10 @@ final class SearchHiddenRouteSync
             ->first();
 
         if ($pending !== null) {
-            // One that waits its turn does not hold up a change made now.
+            // One that waits its turn, or for a retry, does not hold up a
+            // change made now, which gets all its own retries.
             if ($pending->available_at->greaterThan($availableAt)) {
-                $pending->update(['available_at' => $availableAt]);
+                $pending->update(['available_at' => $availableAt, 'request_context' => [self::ATTEMPT_KEY => $attempt]]);
             }
 
             return null;
