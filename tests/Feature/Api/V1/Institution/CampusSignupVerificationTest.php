@@ -23,10 +23,10 @@ use App\Services\Institution\CampusVerificationCode;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Testing\TestResponse;
 
@@ -59,6 +59,20 @@ function signupPageQuery(object $test, User $user): string
         ->assertRedirect()->headers->get('Location');
 
     return (string) parse_url($location, PHP_URL_QUERY);
+}
+
+/**
+ * While $down is true, every query on the claims fails before it reaches the
+ * database: a real SQL error would abort the transaction a PostgreSQL test
+ * runs in, which a request outside a test does not have.
+ */
+function breakCampusClaims(bool &$down): void
+{
+    DB::connection()->beforeExecuting(function (string $sql) use (&$down): void {
+        if ($down && str_contains($sql, 'institution_verifications')) {
+            throw new RuntimeException('institution_verifications is down');
+        }
+    });
 }
 
 function pressSignupButton(object $test, string $query): TestResponse
@@ -238,8 +252,10 @@ test('the email says in one sentence what the button does, or falls back to the 
 
 test('a failed campus lookup leaves the confirmation page and the button working', function (): void {
     $user = newCampusAccount();
-    Schema::rename('institution_verifications', 'institution_verifications_away');
+    $down = true;
+    breakCampusClaims($down);
     $query = signupPageQuery($this, $user);
+    $down = false;
 
     expect($query)->not->toContain('campus');
     pressSignupButton($this, $query)->assertOk()->assertJsonPath('data.campus_verification', null);
@@ -264,7 +280,8 @@ test('a click that overlaps another waits for it, so it cannot answer before the
 test('a campus table that cannot be read at the click still leaves the email verified and answers', function (): void {
     $user = newCampusAccount();
     $query = signupPageQuery($this, $user);
-    Schema::rename('institution_verifications', 'institution_verifications_away');
+    $down = true;
+    breakCampusClaims($down);
 
     pressSignupButton($this, $query)->assertOk()->assertJsonPath('data.campus_verification', 'refused');
     expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
