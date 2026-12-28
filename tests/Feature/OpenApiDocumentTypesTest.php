@@ -364,3 +364,19 @@ test('the campus offer for the account email is typed, always present, and nulla
         ->and($offer['properties']['max_database_storage_mb']['type'])->toBe('integer')
         ->and($offer['required'])->toBe(['max_databases', 'max_database_storage_mb']);
 });
+
+test('the buttons after an email link are public, take only the signed query, and declare their answers', function (): void {
+    $document = openApiDocumentForTypes();
+
+    foreach (['verify' => ['user', 'hash', 'campus', 'expires', 'signature'], 'change' => ['user', 'hash', 'expires', 'signature']] as $button => $parameters) {
+        $operation = $document['paths']["/v1/public/email/{$button}"]['post'];
+
+        expect(array_column($operation['parameters'], 'name'))->toEqualCanonicalizing($parameters)
+            ->and($operation)->not->toHaveKey('requestBody')
+            ->and(json_encode($operation['responses']))->toContain('EMAIL_LINK_INVALID');
+    }
+
+    expect($document['components']['schemas']['ConfirmedEmailVerificationResource'])
+        ->required->toBe(['email_verified', 'campus_verification'])
+        ->properties->campus_verification->toMatchArray(['type' => ['string', 'null'], 'enum' => ['verified', 'refused', null]]);
+});

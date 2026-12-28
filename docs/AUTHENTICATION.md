@@ -344,6 +344,7 @@ tersedia:
 | `POST /api/v1/auth/register` | Membuat user baru berstatus belum terverifikasi dan mengantrekan email verifikasi. |
 | `POST /api/v1/auth/email/verification-notification` | Mengantrekan ulang email verifikasi dengan response generik. |
 | `GET /auth/email/verify/{user}/{hash}` | Memproses temporary signed URL dari email dan mengarahkan browser ke Console. |
+| `POST /api/v1/public/email/verify` | Tombol di halaman Console, lihat [Tombol Konfirmasi Tautan Email](#tombol-konfirmasi-tautan-email). |
 
 `POST /api/v1/auth/register` selalu menjawab `202` dengan body yang sama
 (`name`, `email`, `verification_required`), baik email itu baru maupun sudah
@@ -361,6 +362,44 @@ Setelah link verifikasi berhasil, API mengarahkan browser ke
 `SAKALA_CONSOLE_URL/email-verified?status=success`. Link yang tidak valid,
 kedaluwarsa, atau tidak cocok diarahkan ke URL yang sama dengan
 `status=error`. User yang belum terverifikasi tetap tidak dapat login.
+
+#### Tombol Konfirmasi Tautan Email
+
+Pemindai tautan di layanan email kampus dan kantor membuka setiap tautan. Dengan
+`SAKALA_EMAIL_LINK_CONFIRMATION_ENABLED=true` (default mati), membuka tautan
+verifikasi atau ganti email tidak mengubah apa pun: API mengarahkan browser ke
+halaman Console yang berisi tombol, dan hanya `POST` dari tombol itu yang
+menerapkannya. Tautannya sama di kedua mode, jadi email yang sudah terkirim tetap
+berlaku sampai kedaluwarsa. Nyalakan hanya bila Console di instalasi itu sudah
+punya kedua halamannya; tanpa halaman itu pendaftaran tidak bisa diselesaikan.
+
+| Tautan di email | Halaman Console | Endpoint tombol |
+| --- | --- | --- |
+| `GET /auth/email/verify/{user}/{hash}` | `/verify-email` | `POST /api/v1/public/email/verify` |
+| `GET /auth/email/change/{user}/{hash}` | `/confirm-email-change` | `POST /api/v1/public/email/change` |
+
+Halaman dibuka dengan query `user`, `hash`, `expires`, `signature`, dan kadang
+`campus=1`. Yang wajib dilakukan Console:
+
+1. Jangan mengirim `POST` saat halaman dimuat, hanya saat tombol ditekan.
+2. Kirim query itu apa adanya, tanpa body, session, atau CSRF token. Urutan dan
+   encoding-nya ikut ditandatangani.
+3. Beri tahu orang yang tidak mendaftar atau tidak meminta ganti email untuk
+   menutup halaman tanpa menekan tombol.
+4. Bila ada `campus=1`, sebut di dekat tombol bahwa tombol itu juga menyalakan
+   [verifikasi kampus](CAMPUS_VERIFICATION.md#pendaftaran-dengan-email-kampus) dan
+   bisa dilepas di Pengaturan, tab Kampus.
+
+| Jawaban | Isi |
+| --- | --- |
+| `200` dari `verify` | `data.email_verified` (selalu `true`) dan `data.campus_verification`: `verified`, `refused` (email akun terverifikasi, verifikasi kampusnya tidak), atau `null` bila tautannya tanpa `campus` |
+| `200` dari `change` | `data.email_changed` (selalu `true`), tanpa alamatnya |
+| `422 EMAIL_LINK_INVALID` | Tautan kedaluwarsa, diubah, sudah digantikan, atau akunnya tidak ada. Satu jawaban untuk semuanya |
+| `429` | Lewat dari `SAKALA_EMAIL_LINK_RATE_LIMIT` per menit per IP |
+
+Menekan tombol lagi dijawab `200` yang sama selama tautannya berlaku dan alamatnya
+masih email akun. Tautan yang salah, kedaluwarsa, atau sudah diterapkan tetap
+diarahkan ke `/email-verified` atau `/email-changed` seperti sebelumnya.
 
 Login dengan kata sandi yang benar untuk email yang belum diverifikasi dijawab
 `403` dengan body berikut, tanpa membuat session:
@@ -405,13 +444,13 @@ ini berjalan sebagai tambahan dari limiter API global.
 | --- | --- | --- |
 | `PUT /api/v1/auth/password` | Session | Mengganti kata sandi dengan `current_password`, `password`, `password_confirmation`. Akun OAuth tanpa kata sandi (`has_password = false`) cukup mengirim dua yang terakhir. Mengembalikan `UserResource`. |
 | `POST /api/v1/auth/email/change` | Session | Meminta ganti email dengan `email` dan `current_password`. Menjawab `202` dengan `pending_email`. |
-| `GET /auth/email/change/{user}/{hash}` | Signed URL | Link di email baru. Menerapkan email lalu mengarahkan ke `/email-changed?status=success` atau `status=error` di console. |
+| `GET /auth/email/change/{user}/{hash}` | Signed URL | Link di email baru. Menerapkan email lalu mengarahkan ke `/email-changed?status=success` atau `status=error` di console, atau ke halaman dengan tombol bila [Tombol Konfirmasi Tautan Email](#tombol-konfirmasi-tautan-email) menyala. |
 | `POST /api/v1/auth/forgot-password` | Tamu | Mengirim link reset dengan `email`. Selalu `202` dengan body yang sama. |
 | `POST /api/v1/auth/reset-password` | Tamu | Menerapkan `token`, `email`, `password`, `password_confirmation`. `204`, atau `422 invalid_reset_token`. |
 
 Mengganti atau mereset kata sandi mengakhiri session lain pada request berikutnya, lewat middleware `AuthenticateConsoleSession` (pemeriksaan `AuthenticateSession` Sanctum untuk guard `web`) yang membandingkan hash kata sandi di session, dan mencabut semua token API (dengan satu event `api_token.revoked_all`, lihat [Token API](#token-api)). Session yang melakukan perubahan tetap login. Akun OAuth yang baru membuat kata sandi pertama tidak mengakhiri session lain, karena sebelumnya tidak ada hash untuk dibandingkan.
 
-Ganti email berlaku hanya setelah link di alamat baru dibuka, dan alamat lama diberi tahu saat diminta dan saat diterapkan. Permintaan baru mengganti `pending_email`, sehingga link lama mati, dan link hanya bisa dipakai sekali. Alamat yang sudah dipakai akun lain dijawab sama tanpa mengirim email apa pun. Akun tanpa kata sandi harus membuatnya dulu.
+Ganti email berlaku hanya setelah link di alamat baru dibuka (atau tombol di halamannya ditekan), dan alamat lama diberi tahu saat diminta dan saat diterapkan. Permintaan baru mengganti `pending_email`, sehingga link lama mati, dan link hanya bisa dipakai sekali. Alamat yang sudah dipakai akun lain dijawab sama tanpa mengirim email apa pun. Akun tanpa kata sandi harus membuatnya dulu.
 
 Keempatnya tercatat di `audit_events` lewat `AccountAudit`, dalam transaksi yang sama dengan perubahannya: `account.email_change_requested`, `account.email_changed`, `account.password_changed` (metadata `first_password`), dan `account.password_reset`. Pelaku dan subjeknya akun itu sendiri. Alamat email, kata sandi, IP, dan user agent tidak pernah ikut dicatat. Permintaan ganti email ke alamat yang sudah dipakai akun lain tercatat sama seperti yang lain.
 
