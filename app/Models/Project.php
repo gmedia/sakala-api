@@ -50,6 +50,7 @@ use Illuminate\Database\Query\Expression;
  * @property string|null $release_command Run once per deployment before the new version takes traffic; only placed on nodes with AgentNode::RELEASE_COMMAND_CAPABILITY.
  * @property string|null $root_directory
  * @property int $replicas Containers the next deployment runs, behind the node's router. Applies from the next deployment.
+ * @property bool $search_hidden Whether the node's router sends `X-Robots-Tag: noindex` for the project's site. Applies without a deployment (SearchHiddenRouteSync).
  * @property string|null $region Region the project runs in; null follows the workspace profile's default_region (PilotRuntimeLimitService::regionFor()).
  * @property CarbonImmutable|null $config_changed_at Last deploy-relevant change; only read for an active deployment without a config_fingerprint.
  * @property string|null $environment_fingerprint DeploymentConfigFingerprint::forEnvironment() of the stored variables; null until the first variable change or deployment after it was introduced.
@@ -93,6 +94,7 @@ use Illuminate\Database\Query\Expression;
     'release_command',
     'root_directory',
     'replicas',
+    'search_hidden',
     'region',
     'config_changed_at',
     'auto_deploy',
@@ -161,10 +163,11 @@ class Project extends Model
      * The column default, so a project answered right after it is created
      * sends 1 instead of null.
      *
-     * @var array<string, int>
+     * @var array<string, int|bool>
      */
     protected $attributes = [
         'replicas' => self::DEFAULT_REPLICAS,
+        'search_hidden' => false,
     ];
 
     /**
@@ -615,6 +618,7 @@ class Project extends Model
             'detected_port' => 'integer',
             'configured_port' => 'integer',
             'replicas' => 'integer',
+            'search_hidden' => 'boolean',
             'config_changed_at' => 'immutable_datetime',
             'auto_deploy' => 'boolean',
             'auto_deploy_paused_at' => 'immutable_datetime',

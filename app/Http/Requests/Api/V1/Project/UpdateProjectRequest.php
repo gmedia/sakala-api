@@ -10,6 +10,7 @@ use App\Http\Requests\Concerns\ValidatesBuildConfiguration;
 use App\Models\Project;
 use App\Rules\GitBranchName;
 use App\Rules\RegionSlug;
+use App\Services\Project\SearchHiddenRouteSync;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -66,6 +67,26 @@ final class UpdateProjectRequest extends FormRequest
 
                     if (is_numeric($value) && (int) $value > $max) {
                         $fail("Proyek di workspace ini paling banyak berjalan dengan {$max} replika. Minta admin menaikkan batasnya bila butuh lebih.");
+                    }
+                },
+            ],
+            /**
+             * `true` asks search engines to leave the site out, on its Sakala address and its custom domains; `false`
+             * lets them index it. Applies within moments, without a deployment. `true` is refused while
+             * `search_hiding_supported` of the project is false.
+             */
+            'search_hidden' => [
+                'sometimes',
+                'required',
+                'boolean',
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    $project = $this->route('project');
+
+                    if ($this->boolean('search_hidden')
+                        && $project instanceof Project
+                        && ! $project->search_hidden
+                        && ! app(SearchHiddenRouteSync::class)->supported($project)) {
+                        $fail('Server tempat proyek ini berjalan belum bisa menyembunyikan situs dari mesin pencari. Coba lagi setelah server diperbarui.');
                     }
                 },
             ],
@@ -132,6 +153,7 @@ final class UpdateProjectRequest extends FormRequest
             replicas: array_key_exists('replicas', $validated) ? $this->integer('replicas') : null,
             region: $region,
             regionProvided: array_key_exists('region', $validated),
+            searchHidden: array_key_exists('search_hidden', $validated) ? $this->boolean('search_hidden') : null,
         );
     }
 }

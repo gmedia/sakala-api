@@ -19,6 +19,7 @@ use App\Services\CustomDomain\CustomDomainRouteSync;
 use App\Services\Database\DatabaseCommandOutcomeService;
 use App\Services\Deployment\DeploymentFailureClassifier;
 use App\Services\Project\ProjectInspectionOutcomeService;
+use App\Services\Project\SearchHiddenRouteSync;
 use App\Services\Schedule\ScheduleRunOutcomeService;
 use App\Services\Valkey\ValkeyCommandOutcomeService;
 use Illuminate\Support\Facades\DB;
@@ -50,6 +51,7 @@ final class ExpireAgentCommandsAction
         private readonly BroadcastRestartOutcomeAction $broadcastRestartOutcome,
         private readonly ScheduleRunOutcomeService $scheduleRunOutcome,
         private readonly CustomDomainRouteSync $customDomainRoutes,
+        private readonly SearchHiddenRouteSync $searchHiddenRoutes,
     ) {}
 
     /**
@@ -143,6 +145,11 @@ final class ExpireAgentCommandsAction
             if ($command->type === AgentCommandType::UpdateProjectDomains && $command->project !== null) {
                 // The node may or may not have written the list: send it again (ADR-024).
                 $this->customDomainRoutes->sync($command->project, CustomDomainRouteSync::REASON_RETRY_AFTER_EXPIRY);
+            }
+
+            if ($command->type === AgentCommandType::UpdateProjectSearchHidden && $command->project !== null) {
+                // Same: the node may or may not have written it.
+                $this->searchHiddenRoutes->sync($command->project);
             }
 
             AuditEvent::create([

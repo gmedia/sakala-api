@@ -39,6 +39,8 @@ Ruang peserta tanpa profil, dan setiap field profil ruang peserta yang `null`, m
 | replika | 1 |
 | database, bucket, Valkey, custom domain, worker, jadwal | 0 |
 
+Proyek yang dibuat di ruang peserta juga mulai dengan `search_hidden: true`, supaya tugas kelas tidak muncul di mesin pencari. Pesertanya boleh mengizinkannya lewat pengaturan proyek, dan pindah ke workspace pribadi tidak mengubah pilihannya. Lihat [Mesin pencari](API_CONVENTIONS.md#mesin-pencari).
+
 Admin yang melepas profil dari ruang peserta (`PUT admin/workspaces/{id}/limit-profile` dengan `null`) mengembalikannya ke profil ruang peserta kelasnya (sumber `classroom`), atau ke default di atas bila host tidak punya profil ruang peserta.
 
 ## Peran

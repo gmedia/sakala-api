@@ -4786,6 +4786,14 @@
                             null
                         ]
                     },
+                    "search_hidden": {
+                        "type": "boolean",
+                        "description": "Whether search engines are asked to leave the site out (`X-Robots-Tag: noindex` on every response, on the\nSakala address and on custom domains). True from the start for a project of a class seat. Applies without\na deployment, so it never makes `redeploy_required` true. While `search_hiding_supported` is false it is\nonly what was asked for."
+                    },
+                    "search_hiding_supported": {
+                        "type": "boolean",
+                        "description": "Whether the project's node can do that, or, before the first deployment, a node it may run on. False\nwith an older agent: do not offer the option then."
+                    },
                     "region": {
                         "type": [
                             "string",
@@ -5555,6 +5563,8 @@
                     "serving_replicas",
                     "replicas_ready",
                     "serving_mode",
+                    "search_hidden",
+                    "search_hiding_supported",
                     "region",
                     "build_command",
                     "start_command",

@@ -15,6 +15,7 @@ use App\Models\ManagedDatabase;
 use App\Models\ManagedValkey;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\Project\SearchHiddenRouteSync;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Support\Project\AutoDeployPausePresenter;
 use App\Support\Project\PendingChangesPresenter;
@@ -185,6 +186,22 @@ final class ProjectResource extends JsonResource
              * @var 'container'|'files'|null
              */
             'serving_mode' => $this->resource->servingMode(),
+            /**
+             * Whether search engines are asked to leave the site out (`X-Robots-Tag: noindex` on every response, on the
+             * Sakala address and on custom domains). True from the start for a project of a class seat. Applies without
+             * a deployment, so it never makes `redeploy_required` true. While `search_hiding_supported` is false it is
+             * only what was asked for.
+             *
+             * @var bool
+             */
+            'search_hidden' => $this->resource->search_hidden,
+            /**
+             * Whether the project's node can do that, or, before the first deployment, a node it may run on. False
+             * with an older agent: do not offer the option then.
+             *
+             * @var bool
+             */
+            'search_hiding_supported' => app(SearchHiddenRouteSync::class)->supported($this->resource),
             /**
              * Region the project runs in, one of `GET app/regions`; `null` follows the workspace's default region, or
              * any region without one. Placement reads it only while the project has no workload on a node.

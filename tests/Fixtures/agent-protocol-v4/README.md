@@ -92,3 +92,9 @@ replace them from the new tag and adjust the API.
   `examples/heartbeat/workload-egress.json` from **sakala-agent branch
   `feat/egress-watch` at `9d1fe01`** (PR #179), before a tagged release;
   **re-check them against the release tag**.
+
+- `commands/update-project-search-hidden.json`,
+  `commands/wake-project-search-hidden.json` — hiding a site from search
+  engines, copied byte for byte from `examples/` of the sakala-agent branch
+  `feat/indexing`, before its merge; **re-check them against the release
+  tag**. `ProjectSearchHiddenTest` replays them.

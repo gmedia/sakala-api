@@ -42,6 +42,7 @@ enum AgentCommandType: string
     case UnlockValkey = 'UnlockValkey';
     case ResizeValkey = 'ResizeValkey';
     case UpdateProjectDomains = 'UpdateProjectDomains';
+    case UpdateProjectSearchHidden = 'UpdateProjectSearchHidden';
 
     /**
      * Capability of a node that hosts the shared PostgreSQL instance of its
@@ -83,6 +84,14 @@ enum AgentCommandType: string
     public const CUSTOM_DOMAINS_CAPABILITY = 'custom-domains';
 
     /**
+     * Capability of a node whose router can ask search engines to leave a
+     * project's site out: it reads `search_hidden` on the route-writing
+     * commands and runs UpdateProjectSearchHidden. As with
+     * CUSTOM_DOMAINS_CAPABILITY, both only go to a node that advertises it.
+     */
+    public const SEARCH_HIDDEN_CAPABILITY = 'search-hidden';
+
+    /**
      * Return the set of node capabilities required to handle this command type.
      * A node is eligible only if its capabilities intersect this set non-empty.
      * An empty set means any authenticated node may execute the command.
@@ -121,6 +130,7 @@ enum AgentCommandType: string
             self::UnlockValkey,
             self::ResizeValkey => [self::MANAGED_VALKEY_CAPABILITY],
             self::UpdateProjectDomains => [self::CUSTOM_DOMAINS_CAPABILITY],
+            self::UpdateProjectSearchHidden => [self::SEARCH_HIDDEN_CAPABILITY],
             self::DrainNode,
             self::ResumeNode => [],
         };
@@ -168,8 +178,9 @@ enum AgentCommandType: string
             self::LockValkey,
             self::UnlockValkey,
             self::ResizeValkey,
-            // Only rewrites the site address line of the route the node keeps.
-            self::UpdateProjectDomains => false,
+            // Only rewrite one line of the route the node keeps.
+            self::UpdateProjectDomains,
+            self::UpdateProjectSearchHidden => false,
         };
     }
 
@@ -351,7 +362,8 @@ enum AgentCommandType: string
             self::LockValkey,
             self::UnlockValkey,
             self::ResizeValkey,
-            self::UpdateProjectDomains => true,
+            self::UpdateProjectDomains,
+            self::UpdateProjectSearchHidden => true,
             default => false,
         };
     }
@@ -359,7 +371,9 @@ enum AgentCommandType: string
     /**
      * Commands that write the route of a project on its node, and so carry
      * the project's custom domains (`custom_domains`, ADR-024) to a node with
-     * CUSTOM_DOMAINS_CAPABILITY. UpdateProjectDomains writes only that list.
+     * CUSTOM_DOMAINS_CAPABILITY, and `search_hidden` to one with
+     * SEARCH_HIDDEN_CAPABILITY. UpdateProjectDomains and
+     * UpdateProjectSearchHidden write only that one setting.
      */
     public function writesProjectRoute(): bool
     {
@@ -385,7 +399,8 @@ enum AgentCommandType: string
      * Valkey commands carry the store ID, and a password or a size where one
      * is set. UpdateProjectDomains carries the project's custom domains.
      * Independently of this, AgentCommandPayloadMaterializer adds
-     * `custom_domains` to the commands that write a project's route.
+     * `custom_domains` and `search_hidden` to the commands that write a
+     * project's route.
      */
     public function carriesPayload(): bool
     {
@@ -415,7 +430,8 @@ enum AgentCommandType: string
             self::LockValkey,
             self::UnlockValkey,
             self::ResizeValkey,
-            self::UpdateProjectDomains => true,
+            self::UpdateProjectDomains,
+            self::UpdateProjectSearchHidden => true,
             default => false,
         };
     }
