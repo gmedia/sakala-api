@@ -10,6 +10,7 @@ use App\Enums\InstitutionVerificationStatus;
 use App\Models\InstitutionDomain;
 use App\Models\InstitutionVerification;
 use App\Models\User;
+use App\Services\Institution\CampusLoginEmailOffer;
 
 /** The account's campus verification as the Console shows it (ADR-025). */
 final class GetCampusVerificationStatusAction
@@ -24,6 +25,7 @@ final class GetCampusVerificationStatusAction
 
     public function __construct(
         private readonly CreatePersonalWorkspaceAction $personalWorkspace,
+        private readonly CampusLoginEmailOffer $offer,
     ) {}
 
     public function handle(User $user): CampusVerificationStatusData
@@ -56,6 +58,7 @@ final class GetCampusVerificationStatusAction
             pending: $pending,
             personalWorkspace: $this->personalWorkspace->handle($user),
             institutionNames: $names,
+            accountEmailOffer: $this->offer->forAccount($user),
         );
     }
 }

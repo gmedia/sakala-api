@@ -6,7 +6,7 @@ Semua email Sakala memakai satu layout bermerek dan punya versi teks biasa. Untu
 
 | Nama pratinjau | Pemicu | Penerima | Subjek | Tombol |
 | --- | --- | --- | --- | --- |
-| `verify-email` | Daftar dengan email, atau minta kirim ulang verifikasi | Alamat yang didaftarkan | Verifikasi email akun Sakala kamu | Verifikasi email (signed URL API, berlaku `AUTH_VERIFICATION_EXPIRE` menit) |
+| `verify-email` | Daftar dengan email, atau minta kirim ulang verifikasi | Alamat yang didaftarkan | Verifikasi email akun Sakala kamu | Verifikasi email (signed URL API, berlaku `AUTH_VERIFICATION_EXPIRE` menit). Alamat kampus mendapat satu kalimat tambahan tentang [verifikasi kampus](CAMPUS_VERIFICATION.md#ajakan-untuk-email-akun) selama verifikasi itu bisa dimulai |
 | `reset-password` | Lupa kata sandi | Pemilik akun | Permintaan reset kata sandi akun Sakala | Buat kata sandi baru (Console `/reset-password`, token sekali pakai) |
 | `existing-account` | Daftar dengan email yang sudah punya akun | Pemilik akun, bukan pendaftar | Email kamu sudah terdaftar di Sakala | Masuk ke Sakala (Console `/login`) |
 | `email-change-confirm` | Ganti email | Alamat baru | Konfirmasi email baru untuk akun Sakala | Konfirmasi email baru (signed URL API) |
