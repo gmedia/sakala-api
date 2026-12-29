@@ -28,14 +28,7 @@ beforeEach(function () {
     $this->artisan('migrate:fresh');
 
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            [
-                'sha' => '3e91b22a2e560a9f42b9d0921ca9b66c94462e5d',
-                'commit' => [
-                    'message' => 'fix: pilot runtime concurrency test commit',
-                ],
-            ],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('3e91b22a2e560a9f42b9d0921ca9b66c94462e5d', 'fix: pilot runtime concurrency test commit'),
     ]);
 });
 

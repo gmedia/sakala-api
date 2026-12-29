@@ -36,9 +36,7 @@ const ROTATION_BRANCH_HEAD = '9c1f0e2d3b4a5968778695a4b3c2d1e0f9a8b7c6';
 function fakeRotationBranchHead(): void
 {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => ROTATION_BRANCH_HEAD, 'commit' => ['message' => 'feat: newer commit']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead(ROTATION_BRANCH_HEAD, 'feat: newer commit'),
     ]);
 }
 

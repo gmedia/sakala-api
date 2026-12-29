@@ -376,9 +376,7 @@ test('the lease endpoint requires agent authentication and a matching identity',
 test('a private project deploys end to end through the credential lease', function (): void {
     fakeInstallationTokenMint();
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => '0123456789abcdef0123456789abcdef01234567', 'commit' => ['message' => 'feat: private']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('0123456789abcdef0123456789abcdef01234567', 'feat: private'),
     ]);
 
     $agent = AgentNode::factory()->create([
@@ -547,7 +545,7 @@ test('a manual deploy by a revoked owner is refused up front', function (): void
     fakeOwnerAccess(Http::response(['message' => 'Not Found'], 404));
 
     $project->update(['branch' => 'main']);
-    $commitLookups = fn (): int => Http::recorded(fn ($request): bool => str_contains($request->url(), '/commits'))->count();
+    $branchReads = fn (): int => Http::recorded(fn ($request): bool => str_contains($request->url(), '/branches/'))->count();
 
     $this->actingAs($project->user, 'web')
         ->postJson("/api/v1/app/projects/{$project->id}/deployments", ['branch' => 'main'])
@@ -555,7 +553,7 @@ test('a manual deploy by a revoked owner is refused up front', function (): void
         ->assertJsonPath('code', 'REPOSITORY_ACCESS_REVOKED');
 
     expect(Deployment::query()->where('project_id', $project->id)->where('sequence', '>', 1)->count())->toBe(0)
-        ->and($commitLookups())->toBe(0);
+        ->and($branchReads())->toBe(0);
 });
 
 test('the access token used for the check never reaches the response', function (): void {

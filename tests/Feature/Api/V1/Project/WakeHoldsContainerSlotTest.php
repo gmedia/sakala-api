@@ -26,9 +26,7 @@ uses(RefreshDatabase::class);
 beforeEach(function (): void {
     Queue::fake();
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => '0123456789abcdef0123456789abcdef01234567', 'commit' => ['message' => 'feat: bangun']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('0123456789abcdef0123456789abcdef01234567', 'feat: bangun'),
         '*' => Http::response([], 404),
     ]);
 
