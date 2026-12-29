@@ -28,6 +28,7 @@ enum AgentCommandType: string
     case LockDatabase = 'LockDatabase';
     case UnlockDatabase = 'UnlockDatabase';
     case InstallDatabaseExtension = 'InstallDatabaseExtension';
+    case ExportDatabase = 'ExportDatabase';
     case CreateBucket = 'CreateBucket';
     case DeleteBucket = 'DeleteBucket';
     case RotateBucketKey = 'RotateBucketKey';
@@ -48,6 +49,15 @@ enum AgentCommandType: string
      * region and runs the database commands (ADR-020).
      */
     public const MANAGED_POSTGRES_CAPABILITY = 'managed-postgres';
+
+    /**
+     * Capability of a database node that runs ExportDatabase: it also runs
+     * the object storage, the export bucket is ready, and PostgreSQL admits
+     * the temporary export role. An older agent fails to read a poll response
+     * that holds an unknown command type, so ExportDatabase only ever goes to
+     * a node that advertises it.
+     */
+    public const DATABASE_EXPORTS_CAPABILITY = 'database-exports';
 
     /**
      * Capability of a node that runs the S3-compatible object storage
@@ -107,6 +117,7 @@ enum AgentCommandType: string
             self::LockDatabase,
             self::UnlockDatabase,
             self::InstallDatabaseExtension => [self::MANAGED_POSTGRES_CAPABILITY],
+            self::ExportDatabase => [self::DATABASE_EXPORTS_CAPABILITY],
             self::CreateBucket,
             self::DeleteBucket,
             self::RotateBucketKey,
@@ -156,6 +167,7 @@ enum AgentCommandType: string
             self::LockDatabase,
             self::UnlockDatabase,
             self::InstallDatabaseExtension,
+            self::ExportDatabase,
             self::CreateBucket,
             self::DeleteBucket,
             self::RotateBucketKey,
@@ -200,7 +212,8 @@ enum AgentCommandType: string
             self::RotateDatabasePassword,
             self::LockDatabase,
             self::UnlockDatabase,
-            self::InstallDatabaseExtension => true,
+            self::InstallDatabaseExtension,
+            self::ExportDatabase => true,
             default => false,
         };
     }
@@ -212,6 +225,16 @@ enum AgentCommandType: string
     public function carriesDatabasePassword(): bool
     {
         return $this === self::CreateDatabase || $this === self::RotateDatabasePassword;
+    }
+
+    /**
+     * ExportDatabase carries a presigned URL, which is a credential: it is
+     * encrypted at rest, decrypted only for the pinned node, and erased once
+     * the command ends.
+     */
+    public function carriesUploadUrl(): bool
+    {
+        return $this === self::ExportDatabase;
     }
 
     /**
@@ -338,6 +361,7 @@ enum AgentCommandType: string
             self::LockDatabase,
             self::UnlockDatabase,
             self::InstallDatabaseExtension,
+            self::ExportDatabase,
             self::CreateBucket,
             self::DeleteBucket,
             self::RotateBucketKey,
@@ -379,7 +403,8 @@ enum AgentCommandType: string
      * optional `remove_images` flag that a project delete sets, and
      * SleepProject at most the optional `page` a suspension sets (SleepPage).
      * Database commands carry the database and role names, and a password
-     * where one is set; bucket commands the bucket name and access key ID,
+     * where one is set, and an export its presigned upload URL and limits;
+     * bucket commands the bucket name and access key ID,
      * and a secret access key where one is set. RunJob carries its command
      * and the live deployment's image identity, variables, and resources.
      * Valkey commands carry the store ID, and a password or a size where one
@@ -403,6 +428,7 @@ enum AgentCommandType: string
             self::LockDatabase,
             self::UnlockDatabase,
             self::InstallDatabaseExtension,
+            self::ExportDatabase,
             self::CreateBucket,
             self::DeleteBucket,
             self::RotateBucketKey,

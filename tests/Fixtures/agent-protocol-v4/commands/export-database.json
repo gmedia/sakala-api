@@ -1,0 +1,21 @@
+{
+  "data": [
+    {
+      "id": "cf628394-7091-42b3-845f-60718293a4b5",
+      "type": "ExportDatabase",
+      "status": "Pending",
+      "project_id": null,
+      "deployment_id": null,
+      "payload": {
+        "database": "p_8k2m4q7x9z1c3v5b6n0d",
+        "role": "p_r4t7y2u9i1o3p5a8s6d0",
+        "upload_url": "https://s3.example.test/x-database-exports/e1798550000-0123456789abcdef0123456789abcdef.dump?X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=EXAMPLEKEY%2F20261229%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261229T010000Z&X-Amz-SignedHeaders=host&X-Amz-Expires=5400&X-Amz-Signature=example-only-not-a-signature",
+        "limits": {
+          "database_bytes": 1073741824,
+          "file_bytes": 536870912,
+          "timeout_seconds": 600
+        }
+      }
+    }
+  ]
+}

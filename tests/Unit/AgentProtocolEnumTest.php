@@ -31,6 +31,7 @@ test('agent command types match the shared Rust protocol', function () {
         'LockDatabase',
         'UnlockDatabase',
         'InstallDatabaseExtension',
+        'ExportDatabase',
         'CreateBucket',
         'DeleteBucket',
         'RotateBucketKey',
