@@ -39,8 +39,8 @@ final class ProjectSecretValues
     /**
      * Values to redact from what a node reports about one command: those of
      * its project, plus, for a database command, the database's password and
-     * the one the command carries (a rotation's new password), and for a
-     * bucket command, the bucket's secret and the one the command carries.
+     * the one the command carries (a rotation's new password, an export's
+     * upload URL), and for a bucket command, the bucket's secret and the one the command carries.
      *
      * @return list<string>
      */
@@ -53,14 +53,18 @@ final class ProjectSecretValues
         $values = $this->forProject($command->project_id);
 
         if ($command->database_id !== null) {
-            $passwords = [
+            $uploadUrl = rescue(fn (): ?string => $this->databaseCommands->uploadUrlOf($command), report: false);
+            $secrets = [
                 ManagedDatabase::withTrashed()->find($command->database_id)?->password,
                 rescue(fn (): ?string => $this->databaseCommands->passwordOf($command), report: false),
+                $uploadUrl,
+                // On its own too: with the rest of the URL guessed, it is all one needs.
+                $uploadUrl === null ? null : $this->signatureOf($uploadUrl),
             ];
 
-            foreach ($passwords as $password) {
-                if (is_string($password)) {
-                    array_push($values, ...$this->partsOf($password));
+            foreach ($secrets as $secret) {
+                if (is_string($secret)) {
+                    array_push($values, ...$this->partsOf($secret));
                 }
             }
         }
@@ -163,6 +167,14 @@ final class ProjectSecretValues
         }
 
         return array_values(array_unique($values));
+    }
+
+    private function signatureOf(string $presignedUrl): ?string
+    {
+        parse_str((string) parse_url($presignedUrl, PHP_URL_QUERY), $query);
+        $signature = $query['X-Amz-Signature'] ?? null;
+
+        return is_string($signature) ? $signature : null;
     }
 
     /**

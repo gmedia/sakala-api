@@ -9,6 +9,7 @@ use App\Enums\ReauthenticationMethod;
 use App\Exceptions\TwoFactor\RecentAuthenticationRequiredException;
 use App\Models\OAuthAccount;
 use App\Models\User;
+use DateTimeInterface;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Http\Request;
 
@@ -36,6 +37,23 @@ final class RecentAuthentication
     public function ensure(Session $session, User $user): void
     {
         if (! $this->isRecent($session)) {
+            throw $this->refusal($user);
+        }
+    }
+
+    /**
+     * The step-up of an action that wants a confirmation made after `$moment`:
+     * the sign-in that opened the session does not count when it came before,
+     * so a stolen fresh session is not enough. Whole seconds, so one made in
+     * the same second is refused.
+     *
+     * @throws RecentAuthenticationRequiredException
+     */
+    public function ensureSince(Session $session, User $user, DateTimeInterface $moment): void
+    {
+        $this->ensure($session, $user);
+
+        if ($session->get(self::SESSION_KEY) <= $moment->getTimestamp()) {
             throw $this->refusal($user);
         }
     }

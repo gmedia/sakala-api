@@ -15,6 +15,7 @@ use App\Services\Auth\PendingTwoFactorLogin;
 use App\Services\Auth\TwoFactorPolicy;
 use App\Services\CustomDomain\Dns\DnsResolver;
 use App\Services\CustomDomain\Dns\NetDnsResolver;
+use App\Services\Database\DatabaseExportRules;
 use App\Support\Abuse\AbuseReportFormRedirect;
 use App\Support\Domains\ProjectDomainGenerator;
 use App\Support\Scramble\TokenApiDocumentation;
@@ -319,6 +320,16 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('suspension-appeal', function (Request $request): Limit {
             return Limit::perHour((int) config('sakala.rate_limits.suspension_appeal', AbuseReportRules::DEFAULT_APPEALS_PER_HOUR))
                 ->by('suspension-appeal:'.(string) ($request->user()?->getAuthIdentifier() ?? $request->ip()));
+        });
+
+        RateLimiter::for('database-export', function (Request $request): Limit {
+            return Limit::perHour(max(1, (int) config('sakala.rate_limits.database_export', DatabaseExportRules::DEFAULT_REQUESTS_PER_HOUR)))
+                ->by('database-export:'.(string) ($request->user()?->getAuthIdentifier() ?? $request->ip()));
+        });
+
+        RateLimiter::for('database-export-link', function (Request $request): Limit {
+            return Limit::perHour(max(1, (int) config('sakala.rate_limits.database_export_link', DatabaseExportRules::DEFAULT_LINKS_PER_HOUR)))
+                ->by('database-export-link:'.(string) ($request->user()?->getAuthIdentifier() ?? $request->ip()));
         });
 
         RateLimiter::for('feedback', function (Request $request): Limit {

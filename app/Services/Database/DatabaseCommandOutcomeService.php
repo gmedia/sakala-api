@@ -26,6 +26,7 @@ final class DatabaseCommandOutcomeService
     public function __construct(
         private readonly DatabaseCommandService $commands,
         private readonly DatabaseDeployRequests $deployRequests,
+        private readonly DatabaseExportOutcomeService $exports,
     ) {}
 
     public function completed(AgentNode $agent, AgentCommand $command): void
@@ -52,6 +53,7 @@ final class DatabaseCommandOutcomeService
                 ...$metadata,
                 'extension' => $command->payload[DatabaseCommandService::EXTENSION_KEY] ?? null,
             ]),
+            AgentCommandType::ExportDatabase => $this->exports->completed($agent, $command, $database),
             default => null,
         };
     }
@@ -83,6 +85,7 @@ final class DatabaseCommandOutcomeService
                 ...$metadata,
                 'extension' => $command->payload[DatabaseCommandService::EXTENSION_KEY] ?? null,
             ]),
+            AgentCommandType::ExportDatabase => $this->exports->failed($actor, $command, $database, $errorCode),
             default => null,
         };
     }

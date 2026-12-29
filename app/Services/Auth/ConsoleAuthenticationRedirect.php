@@ -83,6 +83,11 @@ final class ConsoleAuthenticationRedirect
         return $this->url('/workspaces/'.rawurlencode($workspaceId));
     }
 
+    public function database(string $databaseId): string
+    {
+        return $this->url('/databases/'.rawurlencode($databaseId));
+    }
+
     public function project(string $projectId): string
     {
         return $this->url('/projects/'.rawurlencode($projectId));
