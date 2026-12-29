@@ -1497,9 +1497,78 @@ PostgreSQL tidak punya kuota per database, jadi `databases:enforce-storage-quota
 
 Database yang lock atau unlock-nya masih berjalan tidak dimintai lagi; yang gagal diminta lagi pada sapuan berikutnya. Ukuran hanya berubah saat node mengirim pembacaan baru (paling sering sekali per menit); heartbeat tanpa daftar ukuran tidak mengubah apa pun. Database `provisioning`, `failed`, dan `deleting` tidak dikunci atau dibuka. Selama terkunci, aplikasi tidak bisa terhubung, jadi data di dalamnya tidak bisa dikurangi dari aplikasi: hapus database yang tidak dipakai, atau minta admin menaikkan kuota. Ukuran yang turun setelah `DELETE` atau `VACUUM` baru terlihat setelah node melaporkannya.
 
+### Ekspor isi database
+
+Pemilik workspace bisa meminta satu berkas berisi seluruh isi database: dump PostgreSQL format custom (`.dump`) yang bisa dipulihkan dengan `pg_restore` ke server lain sebagai role biasa. Agent membuatnya di node database dan mengunggahnya langsung ke bucket ekspor; isinya tidak pernah lewat API. Berkas hidup 24 jam sejak diminta, dan satu workspace hanya punya satu berkas. Fitur ini di balik `SAKALA_DATABASE_EXPORTS_ENABLED` ([Konfigurasi](CONFIGURATION.md)); selama mati, atau workspace-nya di luar daftar pilot, `GET` dan kedua `POST` dijawab `404`. `database_exports.enabled` di `GET app/pilot-limits?workspace_id=` menyebutnya untuk satu workspace.
+
+Semua di `/api/v1/app/workspaces/{workspace}/databases/{database}/exports`, hanya dengan sesi Console, tidak pernah dengan token API:
+
+| Endpoint | Owner | Member | Viewer | Admin bukan owner | Hasil |
+| --- | --- | --- | --- | --- | --- |
+| `GET` | ya | ya | `403` | ya | `200` dengan `DatabaseExportStatusResource`. |
+| `POST` | ya | `403` | `403` | `403` | `202` dengan `DatabaseExportResource` berstatus `queued`. Tanpa body. Butuh [konfirmasi baru](AUTHENTICATION.md#konfirmasi-baru) paling lama 15 menit. |
+| `POST .../{export}/link` | ya | `403` | `403` | `403` | `200` dengan `DatabaseExportLinkResource`, `Cache-Control: no-store`. Konfirmasinya harus dibuat **setelah** ekspor diminta, paling lama 15 menit yang lalu. Jadi login yang baru saja tidak cukup. |
+| `DELETE .../{export}` | ya | `403` | `403` | ya | `200` dengan `DatabaseExportResource` berstatus `deleted`. Juga menghentikan ekspor yang masih berjalan. Tetap ada selama fitur mati. Mengulanginya tidak mengubah apa pun. |
+
+Di sini admin Sakala sengaja bukan pengecualian: tanpa peran owner di workspace itu, admin tidak bisa meminta isi database atau mengambil tautannya. Peran dibaca lagi di dalam transaksi, jadi owner yang baru dikeluarkan juga ditolak. Ekspor milik database lain dijawab `404`.
+
+`DatabaseExportStatusResource`:
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `export` | `DatabaseExportResource` atau `null` | Ekspor terbaru database ini, juga yang gagal atau sudah dihapus. `null` bila belum pernah ada, atau yang terakhir sudah berakhir lebih dari 30 hari. |
+| `can_request` | boolean | Akun ini boleh meminta ekspor dan mengambil tautan. |
+| `can_delete` | boolean | Akun ini boleh menghentikan atau menghapus `export`. |
+| `refusal` | object atau `null` | Alasan `POST` akan ditolak sekarang: `code`, `message`, dan `retry_at` (ISO 8601, hanya untuk `DATABASE_EXPORT_LIMIT_REACHED`, selain itu `null`). |
+| `limits` | object | `max_database_bytes`, `max_file_bytes`, `max_per_database`, `max_per_workspace` (keduanya per 24 jam), dan `lifetime_hours`. Semua integer. |
+
+`DatabaseExportResource`:
+
+| Field | Tipe | Keterangan |
+| --- | --- | --- |
+| `id` | string (UUID) | |
+| `status` | string | `queued` (menunggu node, paling lama 1 jam), `running`, `ready`, `failed`, atau `deleted`. Berkas yang melewati `expires_at` langsung tampil `deleted`. |
+| `size_bytes` | integer atau `null` | Ukuran berkas; `null` sampai siap. |
+| `sha256` | string atau `null` | 64 huruf heksadesimal kecil dari seluruh berkas; `null` sampai siap. |
+| `requested_by` | object atau `null` | `id` (integer) dan `name`; `null` bila akunnya sudah dihapus. |
+| `created_at`, `expires_at` | string ISO 8601 | Waktu diminta, dan waktu berkasnya dihapus. |
+| `started_at`, `ready_at` | string ISO 8601 atau `null` | |
+| `last_link` | object atau `null` | Tautan terakhir yang diberikan: `at`, dan `by` (`id`, `name`, atau `null`). Selesai tidaknya unduhan tidak diketahui. |
+| `failure` | object atau `null` | Hanya saat `failed`: `code` dan `message` berbahasa Indonesia. |
+| `deletion` | object atau `null` | Hanya saat `deleted`: `reason` (`expired`, `requested`, `replaced`, `database_deleted`, `database_moved`, `operator`) dan `message`. |
+
+`DatabaseExportLinkResource` berisi `url`, `expires_at` (paling lama 5 menit lagi, dan tidak pernah lewat dari umur berkasnya), `filename`, `size_bytes`, dan `sha256`. Siapa pun yang memegang `url` bisa mengunduh tanpa login, jadi buka langsung dan jangan disimpan, dicatat di log, atau dikirim ke layanan lain. API sendiri tidak menyimpannya. Unduhan yang sudah berjalan tetap selesai setelah 5 menit.
+
+Penolakan `POST` dan `POST .../link`:
+
+| HTTP | `code` | Kapan |
+| --- | --- | --- |
+| 403 | `REAUTHENTICATION_REQUIRED` | Belum ada konfirmasi yang cukup baru. `methods` berisi cara konfirmasinya. |
+| 409 | `DATABASE_EXPORTS_SUSPENDED` | Ada proyek yang ditangguhkan di workspace. Lihat di bawah. |
+| 409 | `DATABASE_NOT_READY` | Status database bukan `ready` atau `locked`. |
+| 409 | `DATABASE_EXPORT_IN_PROGRESS` | Workspace ini masih punya ekspor `queued` atau `running`. |
+| 409 | `DATABASE_EXPORT_TOO_LARGE` | Ukuran database di atas `max_database_bytes`. `locked` (boolean) menyebut apakah database terkunci. |
+| 409 | `DATABASE_EXPORT_UNAVAILABLE` | Node database belum bisa mengekspor, atau object storage-nya bukan yang dipegang API. |
+| 409 | `DATABASE_EXPORT_STORAGE_FULL` | Bucket ekspor tidak punya ruang untuk satu berkas terbesar lagi. |
+| 429 | `DATABASE_EXPORT_LIMIT_REACHED` | Batas per 24 jam. `scope` `database` atau `workspace`, `limit` integer, dan `retry_at`. |
+| 409 | `DATABASE_EXPORT_NOT_READY` | Hanya tautan: berkas belum ada, atau ekspornya gagal. |
+| 410 | `DATABASE_EXPORT_GONE` | Hanya tautan: berkas sudah dihapus. |
+
+Yang dihitung ke batas per 24 jam adalah ekspor yang dump-nya sempat berjalan, termasuk yang gagal di tengah. Ekspor yang ditolak node sebelum mulai atau tidak pernah diambil tidak dihitung. Batas request per jam terpisah: `SAKALA_DATABASE_EXPORT_RATE_LIMIT` dan `SAKALA_DATABASE_EXPORT_LINK_RATE_LIMIT`, dihitung juga untuk yang ditolak.
+
+Semua owner diberi tahu, di aplikasi dan lewat email, saat ekspor diminta dan saat tautannya pertama kali diambil. Pemberitahuan ini mengabaikan preferensi notifikasi, tanpa tautan unduhan di dalamnya.
+
+**Penangguhan.** Sejak sebuah proyek ditangguhkan, semua ekspor workspace itu ditutup: permintaan dan tautan ditolak, dan ekspor yang selesai sesudahnya langsung dihapus. Penutupan disimpan di `workspaces.database_exports_blocked_at`, jadi menghapus proyeknya atau melepas database-nya tidak membukanya, dan penutupan ikut pindah bersama proyek kelas yang dipindah ke ruang pribadi. Terbuka lagi saat admin mencabut penangguhan terakhir. Bila proyeknya sudah terlanjur dihapus, admin membukanya dengan `php artisan database-exports:unblock {workspace} --reason="..."`.
+
+**Penghapusan berkas** berlapis tiga. API menghapus objeknya begitu ekspor berakhir; `database-exports:sweep` (setiap 15 menit, juga saat fitur mati) menghapus semua objek yang sudah lewat waktunya atau tidak dikenal; dan aturan umur bucket di RustFS menghapusnya sendiri setelah satu sampai dua hari, juga bila API mati. `platform:health` melaporkan berkas yang terlambat ([`database_exports`](PLATFORM_HEALTH.md#database_exports)). Menghapus atau memindahkan database, dan menghapus akun, ikut mengakhiri ekspornya.
+
+**Sebelum kembali ke API atau agent versi lama**: matikan `SAKALA_DATABASE_EXPORTS_ENABLED`, lalu jalankan `php artisan database-exports:delete-all` sampai sukses. Perintah itu mengosongkan bucket dan menghapus command `ExportDatabase`, yang tidak bisa dibaca API lama.
+
 ### Audit
 
 Setiap perubahan dicatat di `audit_events` dengan subject database (`App\Models\ManagedDatabase`), berisi ID, nama di node, `command_id`, dan kode, tanpa password atau URL: `database.created` (dengan `project_id` bila dibuat untuk proyek), `database.provisioned`, `database.provisioning_failed`, `database.renamed`, `database.delete_requested`, `database.deleted`, `database.drop_failed`, `database.attached`, `database.detached`, `database.project_deploy_requested` (dengan `project_id` dan `attachment_id`, actor orang yang meminta), `database.project_deploy_started` (dengan `deployment_id`), `database.project_deploy_skipped` (dengan `reason`; actor node atau `system`/`agent:expire-commands` bila pembuatan gagal), `database.credentials_viewed`, `database.password_rotation_requested` (dengan `redeploy_attached`), `database.password_rotated`, `database.password_rotation_failed`, `database.password_rotation_redeploys_queued` (dengan `redeploys`, actor orang yang meminta rotasi), `database.lock_requested`, `database.locked`, `database.lock_failed`, `database.unlock_requested`, `database.unlocked`, `database.unlock_failed`, `database.extension_install_requested`, `database.extension_installed`, dan `database.extension_install_failed`. Peringatan 80% dicatat dengan subject workspace (`workspace.database_storage_warning`). Hasil dari node dicatat dengan actor node itu; command yang kedaluwarsa dengan actor `system`/`agent:expire-commands`, dan sapuan kuota dengan `system`/`databases:enforce-storage-quota`.
+
+Ekspor menambah `database.export_requested`, `database.export_ready`, `database.export_failed` (dengan `error_code`), `database.export_link_issued` (dengan `first`), dan `database.export_deleted` (dengan `reason`), semuanya dengan `export_id`, tanpa nama objek atau tautan. `workspace.database_exports_unblocked` mencatat alasan operator.
 
 ## Bucket
 

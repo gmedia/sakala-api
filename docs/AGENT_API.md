@@ -482,6 +482,7 @@ lifecycle command lain hanya membawa identitas.
 | `RestartProject`, `StopProject`, `SleepProject`, `WakeProject`, `HealthCheck`, `ReconcileWorkload`, `CleanupRuntime` | `docker-runtime` |
 | `RefreshRoute` | `caddy-file-routing` |
 | `CreateDatabase`, `DropDatabase`, `RotateDatabasePassword`, `LockDatabase`, `UnlockDatabase`, `InstallDatabaseExtension` | `managed-postgres` |
+| `ExportDatabase` | `database-exports` |
 | `CreateBucket`, `DeleteBucket`, `RotateBucketKey`, `SetBucketQuota`, `LockBucket`, `UnlockBucket` | `managed-s3` |
 | `CreateValkey`, `DeleteValkey`, `RotateValkeyPassword`, `LockValkey`, `UnlockValkey`, `ResizeValkey` | `managed-valkey` |
 | `DrainNode`, `ResumeNode` | — |
@@ -989,6 +990,28 @@ Efek di API:
 | `database_operation_failed` | tidak | PostgreSQL menolak statement; pesan berisi SQLSTATE. |
 | `database_name_invalid`, `database_password_invalid` | tidak | Bug di API. |
 | `invalid_runtime_command`, `unsupported_runtime_command` | tidak | Payload tidak terbaca, atau node tanpa peran database; bug penempatan. |
+
+### ExportDatabase
+
+Mengekspor isi satu database ke bucket ekspor; cocok dengan sakala-agent `docs/AGENT_API.md` bagian "Ekspor database (ExportDatabase)" dan `examples/commands/export-database.json`. Hanya ditawarkan ke node ber-capability `database-exports`, dan hanya bila `metadata.object_storage.endpoint` di heartbeat node itu sama dengan `SAKALA_DATABASE_EXPORTS_ENDPOINT`. Berbeda dari command database lain, command ini punya `expires_at` 60 menit: yang belum diambil sampai saat itu gagal dengan `command_expired`.
+
+| Field payload | Tipe | Arti |
+| --- | --- | --- |
+| `database`, `role` | string | Nama di node, `^p_[a-z0-9]{16,40}$`. |
+| `upload_url` | string | Presigned `PUT` untuk satu objek di bucket `x-database-exports`, berlaku 90 menit. Hanya header `host` yang ditandatangani. Terenkripsi di `agent_commands.payload`, dikirim plaintext hanya ke node target, dan dihapus dari payload begitu command berakhir. |
+| `limits.database_bytes`, `limits.file_bytes` | integer | Ukuran database dan berkas terbesar, dalam byte. |
+| `limits.timeout_seconds` | integer | Waktu paling lama untuk dump, `600`. |
+
+`complete` harus membawa `result`:
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `database` | string | Sama dengan payload. |
+| `object_key` | string | `^e[0-9]{10}-[0-9a-f]{32}\.dump$`: nama objek dari `upload_url`. Sepuluh angkanya adalah waktu kedaluwarsa (Unix, detik). |
+| `size_bytes` | integer | 1 sampai `limits.file_bytes`. |
+| `sha256` | string | 64 huruf heksadesimal kecil. |
+
+Berbeda dari command database lain, result ini diperiksa: bila tidak cocok dengan yang diminta, ekspornya gagal (`database_export_result_invalid`) dan objeknya dihapus. Command menerima pembatalan biasa (`cancel_requested_at`). API meredaksi `upload_url` dan signature-nya dari semua laporan command ini. Laporan yang datang setelah ekspor berakhir tidak menghidupkannya lagi. Kode kegagalan ada di fixture `failures/database-export-failures.json`; `docs/API_CONVENTIONS.md` menjelaskan yang dilihat pengguna.
 
 ### Repository credential
 

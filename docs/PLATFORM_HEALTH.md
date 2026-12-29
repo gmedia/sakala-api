@@ -156,7 +156,7 @@ URL, teks laporan, dan pelapor tidak pernah ada di sini.
 
 ### `database_exports`
 
-[Berkas isi database](DATABASE.md#ekspor-isi-database) yang seharusnya sudah tidak ada. `problem` bila sebuah berkas masih ada lebih dari 2 jam setelah masa simpannya habis, atau bila bucket ekspor tidak bisa dibaca. Yang dihitung adalah isi bucket, bukan tabel, jadi pemeriksaan ini tetap jalan saat ekspor dimatikan dan saat agent node database mati. `skipped` selama `SAKALA_DATABASE_EXPORTS_ENDPOINT`, `_ACCESS_KEY_ID`, atau `_SECRET_ACCESS_KEY` belum diisi. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`; `platform-alerts.sh` yang belum mengenalnya mengirim alert umum.
+[Berkas isi database](API_CONVENTIONS.md#ekspor-isi-database) yang seharusnya sudah tidak ada. `problem` bila sebuah berkas masih ada lebih dari 2 jam setelah masa simpannya habis, atau bila bucket ekspor tidak bisa dibaca. Yang dihitung adalah isi bucket, bukan tabel, jadi pemeriksaan ini tetap jalan saat ekspor dimatikan dan saat agent node database mati. `skipped` selama `SAKALA_DATABASE_EXPORTS_ENDPOINT`, `_ACCESS_KEY_ID`, atau `_SECRET_ACCESS_KEY` belum diisi. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`; `platform-alerts.sh` yang belum mengenalnya mengirim alert umum.
 
 | Field | Tipe | Arti |
 | --- | --- | --- |

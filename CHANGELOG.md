@@ -4,14 +4,23 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+### Added
+
+- **Owners can download the contents of a managed database, behind `SAKALA_DATABASE_EXPORTS_ENABLED` (off by default)** and, for a pilot, `SAKALA_DATABASE_EXPORTS_WORKSPACE_IDS`. `POST app/workspaces/{workspace}/databases/{database}/exports` has the database's node write a PostgreSQL custom format dump to the bucket `x-database-exports` (`ExportDatabase`, capability `database-exports`), `GET` follows it, `POST .../{export}/link` answers a link of five minutes, and `DELETE` stops or deletes it. Owners of the workspace only, also not a Sakala admin who is not one; asking needs a recent confirmation and a link one made after asking. Both are audited and every owner is told. One file per workspace for 24 hours, three exports per database and five per workspace in 24 hours, databases up to 1 GB, files up to 512 MB. Needs `SAKALA_TWO_FACTOR_ENABLED`, the export bucket with its limited key (`SAKALA_DATABASE_EXPORTS_*`), and an agent that can export. See `docs/API_CONVENTIONS.md`, "Ekspor isi database".
+- **Exports close while a project of the workspace is suspended**, and stay closed when the project is deleted or moved. `database-exports:unblock` opens them once there is no suspension left to lift.
+- `database-exports:sweep` (every 15 minutes, also with the feature off) deletes files past their time, and `platform:health` gains the check `database_exports`. Before going back to an older API, turn the flag off and run `database-exports:delete-all`.
+- `GET app/pilot-limits` gains `database_exports.enabled`, for the requested workspace. `GET auth/account/export` gains `databases`: name, status, size, and dates, never the contents.
+- Migration `2026_12_29_000001` creates `database_exports` and adds `workspaces.database_exports_blocked_at`, set for workspaces that have a suspended project. Run it before the new containers start.
+- **New accounts with a campus address hear about campus verification.** The email that verifies the address at registration gains one sentence, with the numbers of the installed profile, while campus verification is on and has places left. No other email, and nothing for existing accounts.
+- `GET auth/institution-verification` (and the other answers of that endpoint) gains `account_email_offer`: `{max_databases, max_database_storage_mb}` when the account's own login email can be verified as a campus address now, else `null`, so the Console can invite without rules of its own.
+
 ### Changed
 
 - **The head of a project's branch is read from the branch itself** (`GET /repos/{owner}/{repo}/branches/{branch}`), and only a branch with exactly the project's branch name counts, for GitHub App and public repositories. A project whose saved name is no branch answers `422` on `branch` and has to choose one in its settings. A branch missing from a repository the GitHub App can still read now answers that `422` too, no longer `409` as if access were lost. Deploying a chosen commit compares it with the SHA of that head, which takes one GitHub request more unless the commit is the head.
 
-### Added
+### Security
 
-- **New accounts with a campus address hear about campus verification.** The email that verifies the address at registration gains one sentence, with the numbers of the installed profile, while campus verification is on and has places left. No other email, and nothing for existing accounts.
-- `GET auth/institution-verification` (and the other answers of that endpoint) gains `account_email_offer`: `{max_databases, max_database_storage_mb}` when the account's own login email can be verified as a campus address now, else `null`, so the Console can invite without rules of its own.
+- `RecentAuthentication` can require a confirmation newer than a given moment, so a session that has only just signed in cannot use it to get at an export it asked for itself.
 
 ## [0.18.0] - 2026-12-29
 

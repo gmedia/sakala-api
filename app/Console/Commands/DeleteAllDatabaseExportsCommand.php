@@ -8,7 +8,7 @@ use App\Actions\Database\DeleteAllDatabaseExportsAction;
 use App\Services\Database\DatabaseExportRules;
 use Illuminate\Console\Command;
 
-/** Run before going back to an API or agent without database exports (docs/DATABASE.md, "Ekspor isi database"). */
+/** Run before going back to an API or agent without database exports (docs/API_CONVENTIONS.md, "Ekspor isi database"). */
 final class DeleteAllDatabaseExportsCommand extends Command
 {
     protected $signature = 'database-exports:delete-all {--force : Do not ask for confirmation}';
