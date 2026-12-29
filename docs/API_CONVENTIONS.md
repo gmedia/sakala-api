@@ -1519,7 +1519,7 @@ Di sini admin Sakala sengaja bukan pengecualian: tanpa peran owner di workspace 
 | `export` | `DatabaseExportResource` atau `null` | Ekspor terbaru database ini, juga yang gagal atau sudah dihapus. `null` bila belum pernah ada, atau yang terakhir sudah berakhir lebih dari 30 hari. |
 | `can_request` | boolean | Akun ini boleh meminta ekspor dan mengambil tautan. |
 | `can_delete` | boolean | Akun ini boleh menghentikan atau menghapus `export`. |
-| `refusal` | object atau `null` | Alasan `POST` akan ditolak sekarang: `code`, `message`, dan `retry_at` (ISO 8601, hanya untuk `DATABASE_EXPORT_LIMIT_REACHED`, selain itu `null`). |
+| `refusal` | object atau `null` | Alasan `POST` akan ditolak sekarang: `code`, `message`, dan `retry_at` (ISO 8601, hanya untuk `DATABASE_EXPORT_LIMIT_REACHED` dan `DATABASE_EXPORT_CREDENTIALS_NEW`, selain itu `null`). |
 | `limits` | object | `max_database_bytes`, `max_file_bytes`, `max_per_database`, `max_per_workspace` (keduanya per 24 jam), dan `lifetime_hours`. Semua integer. |
 
 `DatabaseExportResource`:
@@ -1544,6 +1544,7 @@ Penolakan `POST` dan `POST .../link`:
 | HTTP | `code` | Kapan |
 | --- | --- | --- |
 | 403 | `REAUTHENTICATION_REQUIRED` | Belum ada konfirmasi yang cukup baru. `methods` berisi cara konfirmasinya. |
+| 409 | `DATABASE_EXPORT_CREDENTIALS_NEW` | Akun ini membuat kata sandi pertama, verifikasi dua langkah, atau kode cadangan baru kurang dari 24 jam yang lalu (`users.credentials_added_at`). `retry_at` menyebut kapan boleh lagi. Pemilik lain tidak terpengaruh. |
 | 409 | `DATABASE_EXPORTS_SUSPENDED` | Ada proyek yang ditangguhkan di workspace. Lihat di bawah. |
 | 409 | `DATABASE_NOT_READY` | Status database bukan `ready` atau `locked`. |
 | 409 | `DATABASE_EXPORT_IN_PROGRESS` | Workspace ini masih punya ekspor `queued` atau `running`. |
@@ -1553,6 +1554,7 @@ Penolakan `POST` dan `POST .../link`:
 | 429 | `DATABASE_EXPORT_LIMIT_REACHED` | Batas per 24 jam. `scope` `database` atau `workspace`, `limit` integer, dan `retry_at`. |
 | 409 | `DATABASE_EXPORT_NOT_READY` | Hanya tautan: berkas belum ada, atau ekspornya gagal. |
 | 410 | `DATABASE_EXPORT_GONE` | Hanya tautan: berkas sudah dihapus. |
+| 503 | `DATABASE_EXPORT_STORAGE_UNAVAILABLE` | Hanya tautan: penyimpanan berkas tidak menjawab. API memeriksa berkasnya dulu supaya browser tidak berakhir di halaman galat penyimpanan. |
 
 Yang dihitung ke batas per 24 jam adalah ekspor yang dump-nya sempat berjalan, termasuk yang gagal di tengah. Ekspor yang ditolak node sebelum mulai atau tidak pernah diambil tidak dihitung. Batas request per jam terpisah: `SAKALA_DATABASE_EXPORT_RATE_LIMIT` dan `SAKALA_DATABASE_EXPORT_LINK_RATE_LIMIT`, dihitung juga untuk yang ditolak.
 

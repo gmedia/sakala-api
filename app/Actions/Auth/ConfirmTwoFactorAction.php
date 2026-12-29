@@ -65,6 +65,7 @@ final class ConfirmTwoFactorAction
             ])->save();
 
             $this->recoveryCodes->replace($locked, $hashes);
+            $locked->forceFill(['credentials_added_at' => now()])->save();
             SessionGeneration::advance($locked);
             TwoFactorAudit::record($locked, TwoFactorAudit::ENABLED);
             $locked->notify(new TwoFactorNotification(TwoFactorNotice::Enabled));

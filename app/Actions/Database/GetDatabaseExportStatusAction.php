@@ -27,10 +27,13 @@ final class GetDatabaseExportStatusAction
             ->orderByDesc('id')
             ->first();
 
+        $canRequest = Gate::forUser($user)->allows('create', [DatabaseExport::class, $database]);
+
         return new DatabaseExportStatusData(
             export: $export,
-            refusal: $this->eligibility->refusal($database->loadMissing('node'), $workspace),
-            canRequest: Gate::forUser($user)->allows('create', [DatabaseExport::class, $database]),
+            refusal: ($canRequest ? $this->eligibility->accountRefusal($user) : null)
+                ?? $this->eligibility->refusal($database->loadMissing('node'), $workspace),
+            canRequest: $canRequest,
             canDelete: $export !== null && Gate::forUser($user)->allows('delete', [$export, $database]),
         );
     }

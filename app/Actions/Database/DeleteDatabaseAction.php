@@ -32,6 +32,9 @@ final class DeleteDatabaseAction
     /** `error_code` of a CreateDatabase cancelled because its database was deleted first. */
     public const CANCELLED_CREATE_CODE = 'database_deleted';
 
+    /** An export asked for between the two locks can still end in a deadlock, which PostgreSQL settles by failing one. */
+    private const int ATTEMPTS = 3;
+
     public function __construct(
         private readonly DatabaseCommandService $commands,
         private readonly DatabaseExportDiscarder $exports,
@@ -82,7 +85,7 @@ final class DeleteDatabaseAction
             ], static fn (mixed $value): bool => $value !== null));
 
             return $locked;
-        });
+        }, self::ATTEMPTS);
     }
 
     /**

@@ -8,12 +8,14 @@ use App\Actions\Database\DeleteDatabaseExportAction;
 use App\Actions\Database\GetDatabaseExportStatusAction;
 use App\Actions\Database\IssueDatabaseExportLinkAction;
 use App\Actions\Database\RequestDatabaseExportAction;
+use App\Exceptions\Database\DatabaseExportCredentialsNewException;
 use App\Exceptions\Database\DatabaseExportGoneException;
 use App\Exceptions\Database\DatabaseExportInProgressException;
 use App\Exceptions\Database\DatabaseExportLimitReachedException;
 use App\Exceptions\Database\DatabaseExportNotReadyException;
 use App\Exceptions\Database\DatabaseExportsSuspendedException;
 use App\Exceptions\Database\DatabaseExportStorageFullException;
+use App\Exceptions\Database\DatabaseExportStorageUnavailableException;
 use App\Exceptions\Database\DatabaseExportTooLargeException;
 use App\Exceptions\Database\DatabaseExportUnavailableException;
 use App\Exceptions\Database\DatabaseNotReadyException;
@@ -58,6 +60,7 @@ final class DatabaseExportController extends Controller
      * told.
      *
      * @throws RecentAuthenticationRequiredException
+     * @throws DatabaseExportCredentialsNewException
      * @throws DatabaseNotReadyException
      * @throws DatabaseExportsSuspendedException
      * @throws DatabaseExportUnavailableException
@@ -85,9 +88,11 @@ final class DatabaseExportController extends Controller
      * is made, never cached; the first link tells every owner.
      *
      * @throws RecentAuthenticationRequiredException
+     * @throws DatabaseExportCredentialsNewException
      * @throws DatabaseExportsSuspendedException
      * @throws DatabaseExportNotReadyException
      * @throws DatabaseExportGoneException
+     * @throws DatabaseExportStorageUnavailableException
      */
     public function link(Request $request, Workspace $workspace, ManagedDatabase $database, DatabaseExport $export, IssueDatabaseExportLinkAction $action): JsonResponse
     {

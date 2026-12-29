@@ -52,6 +52,12 @@ final class DatabaseExportBlock
         }
     }
 
+    /** Whether an admin still has a suspension to lift, which opens the exports by itself. */
+    public function hasLiveSuspension(Workspace $workspace): bool
+    {
+        return Project::query()->where('workspace_id', $workspace->id)->where('status', ProjectStatus::Suspended)->exists();
+    }
+
     /** `database-exports:unblock`. Returns whether they were closed. */
     public function openByOperator(Workspace $workspace, string $reason): bool
     {

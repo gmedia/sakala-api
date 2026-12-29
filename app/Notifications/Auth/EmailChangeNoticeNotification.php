@@ -48,7 +48,7 @@ final class EmailChangeNoticeNotification extends Notification implements Should
             ->subject('Ada permintaan ganti email akun Sakala')
             ->preheader('Email akunmu belum berubah. Kalau bukan kamu yang meminta, reset kata sandimu sekarang.')
             ->headline('Ada permintaan ganti email')
-            ->line("Ada permintaan untuk mengganti email akun Sakala kamu menjadi {$this->newEmail}. Email akunmu belum berubah sampai tautan konfirmasi di alamat baru itu dibuka.")
+            ->line("Ada permintaan untuk mengganti email akun Sakala kamu menjadi {$this->newEmail}. Email akunmu belum berubah sampai permintaan itu dikonfirmasi lewat tautan yang kami kirim ke alamat baru itu.")
             ->line('Kalau kamu yang meminta, abaikan email ini. Kalau bukan kamu, segera reset kata sandi lewat tombol di bawah supaya orang lain tidak bisa masuk ke akunmu.')
             ->action('Reset kata sandi', app(ConsoleAuthenticationRedirect::class)->forgotPassword())
             ->reason('Kamu menerima email ini karena alamat ini adalah email akun Sakala kamu saat ini.');

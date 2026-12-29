@@ -13,8 +13,10 @@ use App\Services\Auth\RecentAuthentication;
 use App\Services\Database\DatabaseExportStorage;
 use Aws\CommandInterface;
 use Aws\Result;
+use Aws\S3\Exception\S3Exception;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Promise\PromiseInterface;
+use GuzzleHttp\Psr7\Response;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 
@@ -25,6 +27,9 @@ final class FakeExportBucket
 {
     /** @var array<string, true> */
     public array $keys = [];
+
+    /** @var list<string> objects the bucket no longer has although the API thinks so */
+    public array $lost = [];
 
     public bool $down = false;
 
@@ -48,6 +53,9 @@ final class FakeExportBucket
                 'IsTruncated' => false,
                 'Contents' => array_map(static fn (string $key): array => ['Key' => $key, 'Size' => 1, 'LastModified' => now()->toDateTime()], array_keys($this->keys)),
             ])),
+            'HeadObject' => in_array($command['Key'], $this->lost, true)
+                ? Create::rejectionFor(new S3Exception('Not found', $command, ['response' => new Response(404)]))
+                : Create::promiseFor(new Result([])),
             'DeleteObject' => $this->remove((string) $command['Key']),
             default => Create::rejectionFor(new LogicException('Unexpected '.$command->getName())),
         };

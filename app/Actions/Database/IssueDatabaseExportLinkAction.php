@@ -8,15 +8,18 @@ use App\Data\Database\DatabaseExportLinkData;
 use App\Enums\DatabaseExportDeletionReason;
 use App\Enums\DatabaseExportStatus;
 use App\Enums\WorkspaceRole;
+use App\Exceptions\Database\DatabaseExportCredentialsNewException;
 use App\Exceptions\Database\DatabaseExportGoneException;
 use App\Exceptions\Database\DatabaseExportNotReadyException;
 use App\Exceptions\Database\DatabaseExportsSuspendedException;
+use App\Exceptions\Database\DatabaseExportStorageUnavailableException;
 use App\Exceptions\TwoFactor\RecentAuthenticationRequiredException;
 use App\Models\DatabaseExport;
 use App\Models\ManagedDatabase;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Auth\RecentAuthentication;
+use App\Services\Database\DatabaseExportEligibility;
 use App\Services\Database\DatabaseExportNotifier;
 use App\Services\Database\DatabaseExportRules;
 use App\Services\Database\DatabaseExportStorage;
@@ -30,13 +33,16 @@ use Illuminate\Support\Facades\DB;
  * Hands an owner a link to a finished export: 5 minutes, for that one file.
  * Everything is checked now, not when the export was asked for: the role in
  * the workspace the database is in today, a suspension since, the lifetime,
- * and a confirmation made after the export was asked for. Recorded before the
+ * and a confirmation made after the export was asked for. The file is looked up
+ * first, because the browser would leave the Console for the storage's own
+ * error page, with the link in its address bar. Recorded before the
  * link exists; the first one tells every owner.
  */
 final class IssueDatabaseExportLinkAction
 {
     public function __construct(
         private readonly DatabaseExportStorage $storage,
+        private readonly DatabaseExportEligibility $eligibility,
         private readonly RecentAuthentication $authentication,
         private readonly DatabaseExportNotifier $notifier,
     ) {}
@@ -47,10 +53,15 @@ final class IssueDatabaseExportLinkAction
      * @throws DatabaseExportsSuspendedException
      * @throws DatabaseExportNotReadyException
      * @throws DatabaseExportGoneException
+     * @throws DatabaseExportCredentialsNewException
+     * @throws DatabaseExportStorageUnavailableException
      */
     public function handle(User $actor, DatabaseExport $export, Session $session): DatabaseExportLinkData
     {
-        $export = DB::transaction(function () use ($actor, $export, $session): DatabaseExport {
+        // Outside the transaction: it waits for the network.
+        $fileIsMissing = $export->isDownloadable() && ! $this->storage->has($export);
+
+        $export = DB::transaction(function () use ($actor, $export, $session, $fileIsMissing): DatabaseExport {
             /** @var DatabaseExport $locked */
             $locked = DatabaseExport::query()->whereKey($export->id)->lockForUpdate()->firstOrFail();
             $database = ManagedDatabase::query()->find($locked->database_id);
@@ -71,7 +82,15 @@ final class IssueDatabaseExportLinkAction
                 };
             }
 
+            if (($refusal = $this->eligibility->accountRefusal($actor)) !== null) {
+                throw $refusal;
+            }
+
             $this->authentication->ensureSince($session, $actor, $locked->created_at);
+
+            if ($fileIsMissing) {
+                throw new DatabaseExportGoneException(DatabaseExportDeletionReason::Expired);
+            }
 
             $first = $locked->first_link_at === null;
             $locked->update([

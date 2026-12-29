@@ -14,10 +14,12 @@ use App\Models\User;
 use App\Models\WorkspaceMember;
 use App\Notifications\Database\DatabaseExportNotification;
 use App\Services\Agent\AgentCommandPayloadMaterializer;
+use App\Services\Auth\SessionGeneration;
 use App\Services\Database\DatabaseExportStorage;
 use App\Support\Database\DatabaseAudit;
 use App\Support\Formatting\ByteSize;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Notification;
 
 /*
@@ -177,6 +179,110 @@ test('a link needs a confirmation made after the export was asked for, so a fres
 
     $this->actingAs($this->team['owner'])->postJson('/api/v1/auth/confirm', ['password' => 'password'])->assertOk();
     $this->postJson(exportsUrl($this->database, "/{$export->id}/link"))->assertOk();
+});
+
+/** Creates a way to confirm the account from inside `$user`'s session, as whoever holds that session could. */
+dataset('credentials made inside a session', [
+    'a first password on a GitHub or Google account' => [
+        static function (User $user): void {
+            $user->forceFill(['password' => null])->save();
+        },
+        static function (): array {
+            test()->putJson('/api/v1/auth/password', ['password' => 'Kata-Sandi-Pencuri-9', 'password_confirmation' => 'Kata-Sandi-Pencuri-9'])->assertSuccessful();
+
+            return ['password' => 'Kata-Sandi-Pencuri-9'];
+        },
+    ],
+    'an authenticator of their own' => [
+        static function (User $user): void {},
+        static function (): null {
+            $secret = test()->postJson('/api/v1/auth/two-factor')->assertSuccessful()->json('data.secret');
+            // Marks the session as confirmed by itself.
+            test()->postJson('/api/v1/auth/two-factor/confirm', ['code' => totpCode($secret)])->assertOk();
+
+            return null;
+        },
+    ],
+    'new recovery codes' => [
+        static function (User $user): void {
+            enrolInTwoFactor($user);
+        },
+        static fn (): array => ['recovery_code' => test()->postJson('/api/v1/auth/two-factor/recovery-codes')->assertOk()->json('data.recovery_codes.0')],
+    ],
+]);
+
+test('a confirmation with a credential made inside the session gets no export for a day', function (Closure $prepare, Closure $create): void {
+    $this->travelTo(now()->startOfSecond());
+    $owner = $this->team['owner'];
+    $prepare($owner);
+    $owner = $owner->fresh();
+    $export = DatabaseExport::factory()->of($this->database)->create(['requested_by' => $owner->id]);
+    $this->travel(1)->minutes();
+    exportSession($owner, 30);
+
+    $confirmation = $create();
+    $this->travel(1)->minutes();
+    Auth::forgetGuards();
+    session()->forget('password_hash_web');
+    $this->actingAs($owner->fresh())->withSession([SessionGeneration::SESSION_KEY => $owner->fresh()->session_generation]);
+
+    if ($confirmation !== null) {
+        $this->postJson('/api/v1/auth/confirm', $confirmation)->assertOk();
+    }
+
+    $retryAt = $owner->fresh()->credentials_added_at?->addDay()->toAtomString();
+    expect($retryAt)->not->toBeNull();
+
+    $this->postJson(exportsUrl($this->database, "/{$export->id}/link"))
+        ->assertConflict()
+        ->assertJsonPath('code', 'DATABASE_EXPORT_CREDENTIALS_NEW')
+        ->assertJsonPath('retry_at', $retryAt);
+    $this->postJson(exportsUrl($this->database))->assertConflict()->assertJsonPath('code', 'DATABASE_EXPORT_CREDENTIALS_NEW');
+    $this->getJson(exportsUrl($this->database))
+        ->assertOk()
+        ->assertJsonPath('data.refusal.code', 'DATABASE_EXPORT_CREDENTIALS_NEW')
+        ->assertJsonPath('data.refusal.retry_at', $retryAt);
+
+    expect(AuditEvent::query()->whereIn('action', [DatabaseAudit::EXPORT_REQUESTED, DatabaseAudit::EXPORT_LINK_ISSUED])->exists())->toBeFalse();
+
+    // Another owner is not held up, and this one only for a day.
+    $second = User::factory()->create();
+    addWorkspaceMember($this->team['workspace'], $second, WorkspaceRole::Owner);
+    session()->flush();
+    exportSession($second);
+    $this->getJson(exportsUrl($this->database))->assertOk()->assertJsonPath('data.refusal', null);
+    $this->travel(24)->hours();
+    session()->flush();
+    exportSession($owner->fresh());
+    session()->put(SessionGeneration::SESSION_KEY, $owner->fresh()->session_generation);
+    $this->getJson(exportsUrl($this->database))->assertOk()->assertJsonPath('data.refusal', null);
+})->with('credentials made inside a session');
+
+test('changing an existing password does not hold up exports', function (): void {
+    exportSession($this->team['owner']);
+    $this->putJson('/api/v1/auth/password', ['current_password' => 'password', 'password' => 'Kata-Sandi-Baru-9', 'password_confirmation' => 'Kata-Sandi-Baru-9'])->assertSuccessful();
+
+    expect($this->team['owner']->fresh()->credentials_added_at)->toBeNull();
+});
+
+test('no link leads to a file the storage does not have or cannot serve', function (): void {
+    $export = DatabaseExport::factory()->of($this->database)->create(['created_at' => now()->subHour()]);
+    exportSession($this->team['owner']);
+
+    $this->bucket->down = true;
+    $this->postJson(exportsUrl($this->database, "/{$export->id}/link"))
+        ->assertServiceUnavailable()
+        ->assertJsonPath('code', 'DATABASE_EXPORT_STORAGE_UNAVAILABLE');
+
+    $this->bucket->down = false;
+    $this->bucket->lost = [$export->object_key];
+    $this->postJson(exportsUrl($this->database, "/{$export->id}/link"))
+        ->assertGone()
+        ->assertJsonPath('code', 'DATABASE_EXPORT_GONE');
+
+    expect($export->refresh()->first_link_at)->toBeNull()
+        ->and(AuditEvent::query()->where('action', DatabaseAudit::EXPORT_LINK_ISSUED)->exists())->toBeFalse();
+    Notification::assertNothingSent();
 });
 
 test('the link downloads one file for five minutes, and is recorded without being written down', function (): void {

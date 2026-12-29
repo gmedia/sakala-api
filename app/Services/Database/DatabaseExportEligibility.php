@@ -7,6 +7,7 @@ namespace App\Services\Database;
 use App\Enums\AgentCommandType;
 use App\Enums\DatabaseExportStatus;
 use App\Enums\DatabaseStatus;
+use App\Exceptions\Database\DatabaseExportCredentialsNewException;
 use App\Exceptions\Database\DatabaseExportInProgressException;
 use App\Exceptions\Database\DatabaseExportLimitReachedException;
 use App\Exceptions\Database\DatabaseExportsSuspendedException;
@@ -17,6 +18,7 @@ use App\Exceptions\Database\DatabaseNotReadyException;
 use App\Exceptions\Database\DatabaseRuleException;
 use App\Models\DatabaseExport;
 use App\Models\ManagedDatabase;
+use App\Models\User;
 use App\Models\Workspace;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,6 +41,18 @@ final class DatabaseExportEligibility
                 ?? $this->limitReached($database, $workspace)
                 ?? $this->storageFull($workspace),
         };
+    }
+
+    /**
+     * Whether `$user` has to wait. A confirmation proves the account's owner is
+     * present only if they, and not whoever holds the session, created what it
+     * was made with; a day gives them time to act on the email about it.
+     */
+    public function accountRefusal(User $user): ?DatabaseExportCredentialsNewException
+    {
+        $retryAt = $user->credentials_added_at?->addHours(DatabaseExportRules::NEW_CREDENTIALS_WAIT_HOURS);
+
+        return $retryAt?->isFuture() === true ? new DatabaseExportCredentialsNewException($retryAt) : null;
     }
 
     /**

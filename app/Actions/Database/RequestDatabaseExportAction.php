@@ -71,7 +71,7 @@ final class RequestDatabaseExportAction
 
         $this->lockSpace();
 
-        $refusal = $this->eligibility->refusal($database, $workspace);
+        $refusal = $this->eligibility->accountRefusal($actor) ?? $this->eligibility->refusal($database, $workspace);
 
         if ($refusal !== null) {
             throw $refusal;

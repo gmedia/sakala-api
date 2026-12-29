@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Database;
 
 use App\Data\Bucket\ObjectStorageData;
+use App\Exceptions\Database\DatabaseExportStorageUnavailableException;
 use App\Models\DatabaseExport;
 use App\Models\ManagedDatabase;
 use App\Notifications\Messages\SakalaMailMessage;
@@ -12,6 +13,7 @@ use DateTimeInterface;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use League\Flysystem\UnableToCheckExistence;
 
 /**
  * The export bucket, reached with a key that can only list it and read,
@@ -95,6 +97,20 @@ final class DatabaseExportStorage
         $name = Str::slug((string) $database?->name) ?: 'database';
 
         return $name.'-'.$export->created_at->setTimezone(SakalaMailMessage::TIMEZONE)->format('Y-m-d').'.dump';
+    }
+
+    /**
+     * Whether the file is still in the bucket.
+     *
+     * @throws DatabaseExportStorageUnavailableException
+     */
+    public function has(DatabaseExport $export): bool
+    {
+        try {
+            return $this->disk()->fileExists($export->object_key);
+        } catch (UnableToCheckExistence) {
+            throw new DatabaseExportStorageUnavailableException;
+        }
     }
 
     /** Deleting an object that is not there succeeds, as S3 answers. */

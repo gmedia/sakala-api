@@ -37,6 +37,7 @@ final class ChangePasswordAction
             $user->forceFill([
                 'password' => $password,
                 'remember_token' => Str::random(60),
+                ...($isFirstPassword ? ['credentials_added_at' => now()] : []),
             ])->save();
 
             // Every personal access token goes with the old password.

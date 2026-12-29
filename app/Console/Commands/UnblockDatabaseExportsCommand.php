@@ -36,6 +36,12 @@ final class UnblockDatabaseExportsCommand extends Command
             return self::FAILURE;
         }
 
+        if ($block->hasLiveSuspension($workspace)) {
+            $this->error('A project of this workspace is still suspended. Lift that suspension instead; it opens the exports too.');
+
+            return self::FAILURE;
+        }
+
         $this->info($block->openByOperator($workspace, $reason)
             ? "Database exports of workspace {$workspace->id} are open again."
             : "Database exports of workspace {$workspace->id} were not closed.");

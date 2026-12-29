@@ -10,7 +10,7 @@ use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Carbon;
 
-/** Sent to the new address; the change applies only after this link is opened. */
+/** Sent to the new address; the change applies only through this link. */
 final class ConfirmEmailChangeNotification extends Notification implements ShouldQueueAfterCommit
 {
     use Queueable;
@@ -42,12 +42,12 @@ final class ConfirmEmailChangeNotification extends Notification implements Shoul
 
         return (new SakalaMailMessage)
             ->subject('Konfirmasi email baru untuk akun Sakala')
-            ->preheader('Email akunmu baru berganti setelah kamu membuka tautan konfirmasi di email ini.')
+            ->preheader('Email akunmu baru berganti setelah kamu mengonfirmasinya lewat tautan di email ini.')
             ->headline('Konfirmasi email baru kamu')
             ->greeting("Halo {$this->name},")
             ->line('Klik tombol di bawah untuk memakai alamat ini sebagai email akun Sakala kamu.')
             ->action('Konfirmasi email baru', $this->url)
-            ->line("{$validity}. Email akunmu tidak berubah sebelum tautan ini dibuka.")
+            ->line("{$validity}. Email akunmu tidak berubah sebelum kamu mengonfirmasinya.")
             ->line('Kalau bukan kamu yang meminta, abaikan email ini.')
             ->reason('Kamu menerima email ini karena ada permintaan memakai alamat ini sebagai email akun Sakala.');
     }

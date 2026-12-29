@@ -603,7 +603,7 @@ const MAIL_NAMES = [
     'account-deleted', 'api-token-created', 'database-export-requested', 'database-export-link-issued',
     'two-factor-enabled', 'two-factor-disabled', 'two-factor-reset', 'two-factor-codes-regenerated', 'two-factor-code-used', 'two-factor-failures', 'workspace-two-factor-required',
     'campus-verification-code', 'campus-email-in-use', 'campus-verification-reminder', 'campus-verification-grace',
-    'campus-verification-released', 'campus-verification-expired', 'campus-verification-revoked', 'legal-document-changed',
+    'campus-verification-released', 'campus-verification-expired', 'campus-verification-revoked', 'campus-invitation', 'legal-document-changed',
     'classroom-invitation', 'classroom-ending-soon', 'classroom-ended', 'classroom-purge-soon', 'classroom-participant-removed',
     'legal-documents-changed',
 ];

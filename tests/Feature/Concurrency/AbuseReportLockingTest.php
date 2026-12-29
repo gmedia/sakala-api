@@ -94,7 +94,7 @@ test('a double click on suspend suspends and records once', function (): void {
     $blocked = whileTransactionHoldsLocks($suspend, $suspend);
     $suspend();
 
-    expect(lockTimeoutTable($blocked))->toBe('projects')
+    expect(lockTimeoutTable($blocked))->toBe('workspaces')
         ->and(ProjectControlRequest::query()->count())->toBe(1)
         ->and($report->events()->count())->toBe(1);
 });

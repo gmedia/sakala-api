@@ -46,6 +46,7 @@ class UserFactory extends Factory
             'onboarding_role' => null,
             'onboarding_completed_at' => null,
             'last_login_at' => null,
+            'credentials_added_at' => null,
             'remember_token' => Str::random(10),
         ];
     }

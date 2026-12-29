@@ -42,6 +42,7 @@ final class RegenerateRecoveryCodesAction
 
             $twoFactor->update(['recovery_codes_generated_at' => now()]);
             $this->recoveryCodes->replace($locked, $hashes);
+            $locked->forceFill(['credentials_added_at' => now()])->save();
             TwoFactorAudit::record($locked, TwoFactorAudit::RECOVERY_CODES_REGENERATED);
             $locked->notify(new TwoFactorNotification(TwoFactorNotice::RecoveryCodesRegenerated));
         });

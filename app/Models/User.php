@@ -50,6 +50,7 @@ use Laravel\Sanctum\TransientToken;
  * @property CarbonImmutable|null $onboarding_completed_at
  * @property CarbonImmutable|null $last_login_at
  * @property UserRole $role
+ * @property CarbonImmutable|null $credentials_added_at When a session of the account last created a way to confirm it: a first password, two-factor authentication, or new recovery codes.
  * @property int $session_generation Raised to end every session started before (SessionGeneration).
  * @property int|null $max_owned_teams Null follows config('sakala.workspaces.max_owned_teams_per_user').
  */
@@ -229,6 +230,16 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
+     * The one campus invitation email of this account, or its objection to it (ADR-025).
+     *
+     * @return HasOne<CampusInvitation, $this>
+     */
+    public function campusInvitation(): HasOne
+    {
+        return $this->hasOne(CampusInvitation::class);
+    }
+
+    /**
      * The account's places in classes (ADR-026).
      *
      * @return HasMany<ClassroomEnrollment, $this>
@@ -322,6 +333,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'onboarding_role' => OnboardingProfile::class,
             'onboarding_completed_at' => 'immutable_datetime',
             'last_login_at' => 'immutable_datetime',
+            'credentials_added_at' => 'immutable_datetime',
             'notification_preferences' => 'array',
             'notification_email_preferences' => 'array',
             'created_at' => 'immutable_datetime',

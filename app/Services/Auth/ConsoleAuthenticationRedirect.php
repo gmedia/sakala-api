@@ -83,9 +83,10 @@ final class ConsoleAuthenticationRedirect
         return $this->url('/workspaces/'.rawurlencode($workspaceId));
     }
 
-    public function database(string $databaseId): string
+    /** In its workspace, whichever one is active in the Console. */
+    public function database(string $databaseId, string $workspaceId): string
     {
-        return $this->url('/databases/'.rawurlencode($databaseId));
+        return $this->url('/databases/'.rawurlencode($databaseId).'?workspace='.rawurlencode($workspaceId));
     }
 
     public function project(string $projectId): string
@@ -143,6 +144,21 @@ final class ConsoleAuthenticationRedirect
     public function notificationUnsubscribe(string $signedQuery): string
     {
         return $this->url('/notifications/unsubscribe').($signedQuery === '' ? '' : '?'.$signedQuery);
+    }
+
+    /**
+     * The page whose button verifies the login email. Like the unsubscribe
+     * page, it POSTs this signed query back unchanged (EmailLinkConfirmation).
+     */
+    public function emailVerificationConfirm(string $signedQuery): string
+    {
+        return $this->url('/verify-email').'?'.$signedQuery;
+    }
+
+    /** The page whose button applies an email change, with a signed query of the same kind. */
+    public function emailChangeConfirm(string $signedQuery): string
+    {
+        return $this->url('/confirm-email-change').'?'.$signedQuery;
     }
 
     public function login(): string

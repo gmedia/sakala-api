@@ -10,7 +10,6 @@ use App\Notifications\Auth\EmailChangeNoticeNotification;
 use App\Services\Notification\UserNotifier;
 use App\Support\User\AccountAudit;
 use Illuminate\Database\UniqueConstraintViolationException;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 
@@ -21,16 +20,13 @@ final class ConfirmEmailChangeAction
     ) {}
 
     /**
-     * Applies the pending email when the signed link matches it. A newer
+     * Applies the pending email when the link matches it; the caller has
+     * checked its signature. A newer
      * request replaces `pending_email`, which is what kills older links; a
      * used link finds nothing pending and also fails.
      */
-    public function handle(Request $request, int $userId, string $hash): bool
+    public function handle(int $userId, string $hash): bool
     {
-        if (! $request->hasValidSignature()) {
-            return false;
-        }
-
         try {
             $applied = DB::transaction(function () use ($userId, $hash): ?array {
                 $user = User::query()->lockForUpdate()->find($userId);
@@ -72,5 +68,13 @@ final class ConfirmEmailChangeAction
         }
 
         return $applied !== null;
+    }
+
+    /** Whether the change this link is about is in place already, so a repeated click is not an error. */
+    public function applied(int $userId, string $hash): bool
+    {
+        $user = User::query()->find($userId);
+
+        return $user !== null && $user->email_verified_at !== null && hash_equals(sha1($user->email), $hash);
     }
 }

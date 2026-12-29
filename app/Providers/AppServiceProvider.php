@@ -303,6 +303,13 @@ class AppServiceProvider extends ServiceProvider
                 ->by('project-wake:'.(string) $request->ip().'|'.(is_string($slug) ? $slug : ''));
         });
 
+        // Anonymous: the button after an email link, per IP. A class that
+        // registers together shares one campus NAT.
+        RateLimiter::for('email-link', function (Request $request): Limit {
+            return Limit::perMinute((int) config('sakala.rate_limits.email_link', 60))
+                ->by('email-link:'.(string) $request->ip());
+        });
+
         // Anonymous: the signed unsubscribe link in alert emails, per IP.
         RateLimiter::for('notification-unsubscribe', function (Request $request): Limit {
             return Limit::perMinute((int) config('sakala.rate_limits.notification_unsubscribe', 10))

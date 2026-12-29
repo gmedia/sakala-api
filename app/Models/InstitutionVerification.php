@@ -31,7 +31,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property CarbonImmutable|null $code_expires_at
  * @property int $code_attempts Wrong codes typed for the current code.
  * @property CarbonImmutable|null $code_sent_at
- * @property CarbonImmutable|null $verified_at When the code was last confirmed.
+ * @property CarbonImmutable|null $verified_at When the mailbox was last proven: by the code, or by the button that verified a new account's login email.
  * @property CarbonImmutable|null $verified_until
  * @property CarbonImmutable|null $grace_ends_at Set when the claim enters `grace`.
  * @property CarbonImmutable|null $ended_at When it became `expired`, `released`, or `revoked`.

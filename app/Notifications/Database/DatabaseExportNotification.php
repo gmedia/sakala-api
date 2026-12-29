@@ -105,7 +105,7 @@ final class DatabaseExportNotification extends Notification implements ShouldQue
             ->preheader('Kalau ini bukan kamu atau rekanmu, hapus berkasnya di Console lalu amankan akun itu.')
             ->headline($this->title())
             ->line($this->message())
-            ->action('Buka halaman database', app(ConsoleAuthenticationRedirect::class)->database($this->databaseId))
+            ->action('Buka halaman database', app(ConsoleAuthenticationRedirect::class)->database($this->databaseId, $this->workspaceId))
             ->reason("Kamu menerima email ini karena kamu pemilik workspace {$this->workspaceName} di Sakala.");
     }
 

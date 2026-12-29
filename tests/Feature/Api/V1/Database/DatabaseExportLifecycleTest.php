@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Actions\Agent\ExpireAgentCommandsAction;
 use App\Enums\AgentCommandType;
 use App\Enums\DatabaseExportStatus;
+use App\Enums\ProjectStatus;
 use App\Enums\UserRole;
 use App\Models\AgentCommand;
 use App\Models\AuditEvent;
@@ -240,8 +241,13 @@ test('an operator opens them when the suspended project is gone', function (): v
 
     $this->artisan('database-exports:unblock', ['workspace' => $workspace->id])->assertFailed();
     $this->artisan('database-exports:unblock', ['workspace' => (string) Str::uuid7(), '--reason' => 'x'])->assertFailed();
+
+    // A suspension still in place is lifted, not gone around.
+    $suspended = Project::factory()->create(['workspace_id' => $workspace->id, 'status' => ProjectStatus::Suspended]);
+    $this->artisan('database-exports:unblock', ['workspace' => $workspace->id, '--reason' => 'x'])->assertFailed();
     expect($workspace->refresh()->database_exports_blocked_at)->not->toBeNull();
 
+    $suspended->delete();
     $this->artisan('database-exports:unblock', ['workspace' => $workspace->id, '--reason' => 'Banding diterima'])->assertSuccessful();
     expect($workspace->refresh()->database_exports_blocked_at)->toBeNull()
         ->and(AuditEvent::query()->where('action', DatabaseAudit::EXPORTS_UNBLOCKED)->sole()->metadata)->toMatchArray(['reason' => 'Banding diterima']);
