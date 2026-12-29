@@ -69,6 +69,7 @@ final class RespondToWorkspaceInvitationAction
                 'workspace_id' => $workspace->id,
                 'user_id' => $user->id,
                 'role' => $locked->role,
+                'owner_since' => $locked->role === WorkspaceRole::Owner ? now() : null,
             ]);
 
             $locked->update(['status' => WorkspaceInvitationStatus::Accepted, 'closed_at' => now()]);

@@ -14,7 +14,7 @@ All notable changes to Sakala API will be documented in this file. The format fo
 - **Exports close while a project of the workspace is suspended**, and stay closed when the project is deleted or moved. `database-exports:unblock` opens them once there is no suspension left to lift.
 - `database-exports:sweep` (every 15 minutes, also with the feature off) deletes files past their time, and `platform:health` gains the check `database_exports`. Before going back to an older API, turn the flag off and run `database-exports:delete-all`.
 - `GET app/pilot-limits` gains `database_exports.enabled`, for the requested workspace. `GET auth/account/export` gains `databases`: name, status, size, and dates, never the contents.
-- Migration `2026_12_29_000001` creates `database_exports` and adds `workspaces.database_exports_blocked_at`, set for workspaces that have a suspended project, and `users.credentials_added_at`. It gives up after waiting 5 seconds for a lock; run it again then. Run it before the new containers start.
+- Migration `2026_12_29_000001` adds `workspaces.database_exports_blocked_at`, set for workspaces that have a suspended project, `users.credentials_added_at`, and `workspace_members.owner_since`; `2026_12_29_000002` creates `database_exports`. Each gives up after waiting 5 seconds for a lock; run them again then. Run them before the new containers start.
 - **New accounts with a campus address hear about campus verification.** The email that verifies the address at registration gains one sentence, with the numbers of the installed profile, while campus verification is on and has places left. No other email, and nothing for existing accounts.
 - `GET auth/institution-verification` (and the other answers of that endpoint) gains `account_email_offer`: `{max_databases, max_database_storage_mb}` when the account's own login email can be verified as a campus address now, else `null`, so the Console can invite without rules of its own.
 - **Verification and email change links can ask for a click, behind `SAKALA_EMAIL_LINK_CONFIRMATION_ENABLED` (off by default).** Link scanners open every link in an email, so with the switch on, opening one changes nothing: it leads to `/verify-email` or `/confirm-email-change` on the Console, whose button sends the signed query to `POST /api/v1/public/email/verify` or `POST /api/v1/public/email/change`. Links already sent keep working. Turn it on only with a Console that has both pages. `SAKALA_EMAIL_LINK_RATE_LIMIT` (default 60) limits the buttons per minute per IP. The email change emails say "confirm" instead of "open the link", whatever the switch.
@@ -25,7 +25,7 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ### Security
 
-- `RecentAuthentication` can require a confirmation newer than a given moment, and an export waits 24 hours after the account gained its first password, two-factor authentication, or new recovery codes (`users.credentials_added_at`).
+- `RecentAuthentication` can require a confirmation newer than a given moment, and an export waits 24 hours after the account gained its first password, two-factor authentication, or new recovery codes (`users.credentials_added_at`), or became an owner through another one (`workspace_members.owner_since`).
 
 ## [0.18.0] - 2026-12-29
 

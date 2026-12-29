@@ -31,7 +31,7 @@ final class GetDatabaseExportStatusAction
 
         return new DatabaseExportStatusData(
             export: $export,
-            refusal: ($canRequest ? $this->eligibility->accountRefusal($user) : null)
+            refusal: ($canRequest ? $this->eligibility->accountRefusal($user, $workspace) : null)
                 ?? $this->eligibility->refusal($database->loadMissing('node'), $workspace),
             canRequest: $canRequest,
             canDelete: $export !== null && Gate::forUser($user)->allows('delete', [$export, $database]),

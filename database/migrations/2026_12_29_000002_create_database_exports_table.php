@@ -11,34 +11,12 @@ use Illuminate\Support\Facades\Schema;
  * Files an owner asked for with "Unduh isi database" (docs/DATABASE.md,
  * "Ekspor isi database"). A row outlives its database, workspace, and
  * requester, so an object that still exists is never without a record.
- *
- * `workspaces.database_exports_blocked_at` closes exports of a workspace from
- * the moment one of its projects is suspended until an admin lifts it, also
- * after the project itself is deleted. Workspaces with a suspended project
- * today start closed.
- *
- * `users.credentials_added_at`: when a session of the account last created a
- * way to confirm it; exports wait a day after it.
  */
 return new class extends Migration
 {
     public function up(): void
     {
         $this->limitLockWaits();
-
-        // Before the foreign keys below lock agent_commands and databases: a
-        // deploy or suspension reads workspaces first, then writes those.
-        Schema::table('workspaces', function (Blueprint $table): void {
-            $table->timestampTz('database_exports_blocked_at')->nullable();
-        });
-
-        DB::table('workspaces')
-            ->whereIn('id', DB::table('projects')->select('workspace_id')->where('status', 'suspended')->whereNotNull('workspace_id'))
-            ->update(['database_exports_blocked_at' => now()]);
-
-        Schema::table('users', function (Blueprint $table): void {
-            $table->timestampTz('credentials_added_at')->nullable();
-        });
 
         Schema::create('database_exports', function (Blueprint $table): void {
             $table->uuid('id')->primary();
@@ -83,12 +61,6 @@ return new class extends Migration
     {
         $this->limitLockWaits();
 
-        Schema::table('workspaces', function (Blueprint $table): void {
-            $table->dropColumn('database_exports_blocked_at');
-        });
-        Schema::table('users', function (Blueprint $table): void {
-            $table->dropColumn('credentials_added_at');
-        });
         DB::statement('DROP INDEX IF EXISTS database_exports_workspace_id_open_unique');
         Schema::dropIfExists('database_exports');
     }

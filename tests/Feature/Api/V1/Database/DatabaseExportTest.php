@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Actions\Workspace\ChangeWorkspaceMemberRoleAction;
+use App\Actions\Workspace\RespondToWorkspaceInvitationAction;
 use App\Enums\AgentCommandType;
 use App\Enums\DatabaseExportStatus;
 use App\Enums\DatabaseStatus;
@@ -11,6 +13,8 @@ use App\Models\AuditEvent;
 use App\Models\DatabaseExport;
 use App\Models\ManagedDatabase;
 use App\Models\User;
+use App\Models\Workspace;
+use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceMember;
 use App\Notifications\Database\DatabaseExportNotification;
 use App\Services\Agent\AgentCommandPayloadMaterializer;
@@ -248,11 +252,49 @@ test('a confirmation with a credential made inside the session gets no export fo
 
     // Another owner is not held up, and this one only for a day.
     $rules = app(DatabaseExportEligibility::class);
-    expect($rules->accountRefusal(User::factory()->create()))->toBeNull()
-        ->and($rules->accountRefusal($owner->fresh()))->not->toBeNull();
+    expect($rules->accountRefusal(User::factory()->create(), $this->team['workspace']))->toBeNull()
+        ->and($rules->accountRefusal($owner->fresh(), $this->team['workspace']))->not->toBeNull();
     $this->travel(24)->hours();
-    expect($rules->accountRefusal($owner->fresh()))->toBeNull();
+    expect($rules->accountRefusal($owner->fresh(), $this->team['workspace']))->toBeNull();
 })->with('credentials made inside a session');
+
+test('an account that another owner made an owner waits a day', function (Closure $makeOwner): void {
+    $this->travelTo(now()->startOfSecond());
+    $account = User::factory()->create();
+    $makeOwner($this->team['workspace'], $this->team['owner'], $account);
+    $export = DatabaseExport::factory()->of($this->database)->create(['created_at' => now()->subHour()]);
+    exportSession($account);
+
+    foreach (['', "/{$export->id}/link"] as $path) {
+        $this->postJson(exportsUrl($this->database, $path))
+            ->assertConflict()
+            ->assertJsonPath('code', 'DATABASE_EXPORT_OWNER_NEW')
+            ->assertJsonPath('retry_at', now()->addDay()->toAtomString());
+    }
+
+    $this->getJson(exportsUrl($this->database))->assertOk()->assertJsonPath('data.refusal.code', 'DATABASE_EXPORT_OWNER_NEW');
+    expect(AuditEvent::query()->whereIn('action', [DatabaseAudit::EXPORT_REQUESTED, DatabaseAudit::EXPORT_LINK_ISSUED])->exists())->toBeFalse();
+
+    $this->travel(24)->hours();
+    exportSession($account);
+    $this->getJson(exportsUrl($this->database))->assertOk()->assertJsonPath('data.refusal', null);
+})->with([
+    'by invitation' => [static function (Workspace $workspace, User $owner, User $account): void {
+        $invitation = WorkspaceInvitation::query()->create([
+            'workspace_id' => $workspace->id,
+            'invited_by' => $owner->id,
+            'email' => $account->email,
+            'role' => WorkspaceRole::Owner,
+            'token_hash' => WorkspaceInvitation::hashToken('undangan'),
+            'expires_at' => now()->addDay(),
+        ]);
+        app(RespondToWorkspaceInvitationAction::class)->accept($account, $invitation, null);
+    }],
+    'by promotion' => [static function (Workspace $workspace, User $owner, User $account): void {
+        $member = addWorkspaceMember($workspace, $account, WorkspaceRole::Member);
+        app(ChangeWorkspaceMemberRoleAction::class)->handle($owner, $workspace, $member, WorkspaceRole::Owner);
+    }],
+]);
 
 test('changing an existing password does not hold up exports', function (): void {
     exportSession($this->team['owner']);

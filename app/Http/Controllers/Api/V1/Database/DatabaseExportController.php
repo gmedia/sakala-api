@@ -13,6 +13,7 @@ use App\Exceptions\Database\DatabaseExportGoneException;
 use App\Exceptions\Database\DatabaseExportInProgressException;
 use App\Exceptions\Database\DatabaseExportLimitReachedException;
 use App\Exceptions\Database\DatabaseExportNotReadyException;
+use App\Exceptions\Database\DatabaseExportOwnerNewException;
 use App\Exceptions\Database\DatabaseExportsSuspendedException;
 use App\Exceptions\Database\DatabaseExportStorageFullException;
 use App\Exceptions\Database\DatabaseExportStorageUnavailableException;
@@ -61,6 +62,7 @@ final class DatabaseExportController extends Controller
      *
      * @throws RecentAuthenticationRequiredException
      * @throws DatabaseExportCredentialsNewException
+     * @throws DatabaseExportOwnerNewException
      * @throws DatabaseNotReadyException
      * @throws DatabaseExportsSuspendedException
      * @throws DatabaseExportUnavailableException
@@ -89,6 +91,7 @@ final class DatabaseExportController extends Controller
      *
      * @throws RecentAuthenticationRequiredException
      * @throws DatabaseExportCredentialsNewException
+     * @throws DatabaseExportOwnerNewException
      * @throws DatabaseExportsSuspendedException
      * @throws DatabaseExportNotReadyException
      * @throws DatabaseExportGoneException

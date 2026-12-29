@@ -10,6 +10,7 @@ use App\Enums\DatabaseStatus;
 use App\Exceptions\Database\DatabaseExportCredentialsNewException;
 use App\Exceptions\Database\DatabaseExportInProgressException;
 use App\Exceptions\Database\DatabaseExportLimitReachedException;
+use App\Exceptions\Database\DatabaseExportOwnerNewException;
 use App\Exceptions\Database\DatabaseExportsSuspendedException;
 use App\Exceptions\Database\DatabaseExportStorageFullException;
 use App\Exceptions\Database\DatabaseExportTooLargeException;
@@ -20,6 +21,7 @@ use App\Models\DatabaseExport;
 use App\Models\ManagedDatabase;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceMember;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -44,15 +46,34 @@ final class DatabaseExportEligibility
     }
 
     /**
-     * Whether `$user` has to wait. A confirmation proves the account's owner is
-     * present only if they, and not whoever holds the session, created what it
-     * was made with; a day gives them time to act on the email about it.
+     * Whether `$user` has to wait a day. Whoever holds a session that is not
+     * theirs can create a way to confirm it, or make an account of their own
+     * an owner; both would pass for the owner's consent. A day gives the real
+     * owner time to act on the notice about it.
      */
-    public function accountRefusal(User $user): ?DatabaseExportCredentialsNewException
+    public function accountRefusal(User $user, Workspace $workspace): ?DatabaseRuleException
     {
-        $retryAt = $user->credentials_added_at?->addHours(DatabaseExportRules::NEW_CREDENTIALS_WAIT_HOURS);
+        $credentials = $this->waitAfter($user->credentials_added_at);
 
-        return $retryAt?->isFuture() === true ? new DatabaseExportCredentialsNewException($retryAt) : null;
+        if ($credentials !== null) {
+            return new DatabaseExportCredentialsNewException($credentials);
+        }
+
+        $ownership = $this->waitAfter(WorkspaceMember::query()
+            ->where('workspace_id', $workspace->id)
+            ->where('user_id', $user->id)
+            ->first(['id', 'owner_since'])
+            ?->owner_since);
+
+        return $ownership === null ? null : new DatabaseExportOwnerNewException($ownership);
+    }
+
+    /** When the wait that began at `$moment` ends; null once it did, or when there is none. */
+    private function waitAfter(?CarbonImmutable $moment): ?CarbonImmutable
+    {
+        $end = $moment?->addHours(DatabaseExportRules::ACCOUNT_WAIT_HOURS);
+
+        return $end?->isFuture() === true ? $end : null;
     }
 
     /**

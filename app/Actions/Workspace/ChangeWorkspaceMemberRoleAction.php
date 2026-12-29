@@ -61,7 +61,10 @@ final class ChangeWorkspaceMemberRoleAction
                 WorkspaceOwnership::ensureCanOwnAnotherTeam($target, actingForSelf: $target->id === $actor->id);
             }
 
-            $locked->update(['role' => $role]);
+            $locked->update([
+                'role' => $role,
+                'owner_since' => $role === WorkspaceRole::Owner ? now() : null,
+            ]);
 
             if ($previous === WorkspaceRole::Owner) {
                 WorkspaceOwnership::revokeInvitationsSentBy($actor, $locked->user_id, reason: 'inviter_lost_role', workspace: $workspace);

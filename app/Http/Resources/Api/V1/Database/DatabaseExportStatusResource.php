@@ -31,8 +31,9 @@ final class DatabaseExportStatusResource extends JsonResource
             'can_delete' => $status->canDelete,
             /**
              * Why `POST` would be refused now; `null` when it would be accepted. The same `code` and `message` as that
-             * refusal. `retry_at` is set for `DATABASE_EXPORT_LIMIT_REACHED` and `DATABASE_EXPORT_CREDENTIALS_NEW`
-             * only; the latter is about the account that asks, and the rest apply to every owner.
+             * refusal. `retry_at` is set for `DATABASE_EXPORT_LIMIT_REACHED`, `DATABASE_EXPORT_CREDENTIALS_NEW`,
+             * and `DATABASE_EXPORT_OWNER_NEW` only; the last two are about the account that asks, and the rest
+             * apply to every owner.
              *
              * @var array{code: string, message: string, retry_at: string|null}|null
              */

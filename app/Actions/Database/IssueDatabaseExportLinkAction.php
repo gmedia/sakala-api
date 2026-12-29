@@ -11,6 +11,7 @@ use App\Enums\WorkspaceRole;
 use App\Exceptions\Database\DatabaseExportCredentialsNewException;
 use App\Exceptions\Database\DatabaseExportGoneException;
 use App\Exceptions\Database\DatabaseExportNotReadyException;
+use App\Exceptions\Database\DatabaseExportOwnerNewException;
 use App\Exceptions\Database\DatabaseExportsSuspendedException;
 use App\Exceptions\Database\DatabaseExportStorageUnavailableException;
 use App\Exceptions\TwoFactor\RecentAuthenticationRequiredException;
@@ -54,6 +55,7 @@ final class IssueDatabaseExportLinkAction
      * @throws DatabaseExportNotReadyException
      * @throws DatabaseExportGoneException
      * @throws DatabaseExportCredentialsNewException
+     * @throws DatabaseExportOwnerNewException
      * @throws DatabaseExportStorageUnavailableException
      */
     public function handle(User $actor, DatabaseExport $export, Session $session): DatabaseExportLinkData
@@ -82,14 +84,14 @@ final class IssueDatabaseExportLinkAction
                 };
             }
 
-            if (($refusal = $this->eligibility->accountRefusal($actor)) !== null) {
+            if (($refusal = $this->eligibility->accountRefusal($actor, $workspace)) !== null) {
                 throw $refusal;
             }
 
             $this->authentication->ensureSince($session, $actor, $locked->created_at);
 
             if ($fileIsMissing) {
-                throw new DatabaseExportGoneException(DatabaseExportDeletionReason::Expired);
+                throw new DatabaseExportGoneException(DatabaseExportDeletionReason::Operator);
             }
 
             $first = $locked->first_link_at === null;

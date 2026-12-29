@@ -1519,7 +1519,7 @@ Di sini admin Sakala sengaja bukan pengecualian: tanpa peran owner di workspace 
 | `export` | `DatabaseExportResource` atau `null` | Ekspor terbaru database ini, juga yang gagal atau sudah dihapus. `null` bila belum pernah ada, atau yang terakhir sudah berakhir lebih dari 30 hari. |
 | `can_request` | boolean | Akun ini boleh meminta ekspor dan mengambil tautan. |
 | `can_delete` | boolean | Akun ini boleh menghentikan atau menghapus `export`. |
-| `refusal` | object atau `null` | Alasan `POST` akan ditolak sekarang: `code`, `message`, dan `retry_at` (ISO 8601, hanya untuk `DATABASE_EXPORT_LIMIT_REACHED` dan `DATABASE_EXPORT_CREDENTIALS_NEW`, selain itu `null`). |
+| `refusal` | object atau `null` | Alasan `POST` akan ditolak sekarang: `code`, `message`, dan `retry_at` (ISO 8601, hanya untuk `DATABASE_EXPORT_LIMIT_REACHED`, `DATABASE_EXPORT_CREDENTIALS_NEW`, dan `DATABASE_EXPORT_OWNER_NEW`, selain itu `null`). |
 | `limits` | object | `max_database_bytes`, `max_file_bytes`, `max_per_database`, `max_per_workspace` (keduanya per 24 jam), dan `lifetime_hours`. Semua integer. |
 
 `DatabaseExportResource`:
@@ -1545,6 +1545,7 @@ Penolakan `POST` dan `POST .../link`:
 | --- | --- | --- |
 | 403 | `REAUTHENTICATION_REQUIRED` | Belum ada konfirmasi yang cukup baru. `methods` berisi cara konfirmasinya. |
 | 409 | `DATABASE_EXPORT_CREDENTIALS_NEW` | Akun ini membuat kata sandi pertama, verifikasi dua langkah, atau kode cadangan baru kurang dari 24 jam yang lalu (`users.credentials_added_at`). `retry_at` menyebut kapan boleh lagi. Pemilik lain tidak terpengaruh. |
+| 409 | `DATABASE_EXPORT_OWNER_NEW` | Akun ini dijadikan pemilik oleh pemilik lain kurang dari 24 jam yang lalu (`workspace_members.owner_since`). `retry_at` menyebut kapan boleh. Pembuat workspace tidak menunggu. |
 | 409 | `DATABASE_EXPORTS_SUSPENDED` | Ada proyek yang ditangguhkan di workspace. Lihat di bawah. |
 | 409 | `DATABASE_NOT_READY` | Status database bukan `ready` atau `locked`. |
 | 409 | `DATABASE_EXPORT_IN_PROGRESS` | Workspace ini masih punya ekspor `queued` atau `running`. |
@@ -1560,7 +1561,7 @@ Yang dihitung ke batas per 24 jam adalah ekspor yang dump-nya sempat berjalan, t
 
 Semua owner diberi tahu, di aplikasi dan lewat email, saat ekspor diminta dan saat tautannya pertama kali diambil. Pemberitahuan ini mengabaikan preferensi notifikasi, tanpa tautan unduhan di dalamnya.
 
-**Penangguhan.** Sejak sebuah proyek ditangguhkan, semua ekspor workspace itu ditutup: permintaan dan tautan ditolak, dan ekspor yang selesai sesudahnya langsung dihapus. Penutupan disimpan di `workspaces.database_exports_blocked_at`, jadi menghapus proyeknya atau melepas database-nya tidak membukanya, dan penutupan ikut pindah bersama proyek kelas yang dipindah ke ruang pribadi. Terbuka lagi saat admin mencabut penangguhan terakhir. Bila proyeknya sudah terlanjur dihapus, admin membukanya dengan `php artisan database-exports:unblock {workspace} --reason="..."`.
+**Penangguhan.** Sejak sebuah proyek ditangguhkan, semua ekspor workspace itu ditutup: permintaan dan tautan ditolak, dan ekspor yang selesai sesudahnya langsung dihapus. Penutupan disimpan di `workspaces.database_exports_blocked_at`, jadi menghapus proyeknya atau melepas database-nya tidak membukanya, dan penutupan ikut pindah bersama proyek kelas yang dipindah ke ruang pribadi. Terbuka lagi saat admin mencabut penangguhan terakhir. Bila proyeknya sudah terlanjur dihapus, admin membukanya dengan `php artisan database-exports:unblock {workspace} --reason="..."`. Pemeriksaannya hanya melihat proyek yang masih tercatat di workspace itu. Karena itu, sebelum mencabut penangguhan terakhir, admin perlu ingat dua keadaan yang ikut membuka ekspor: penutupannya terbawa dari ruang kelas yang proyeknya masih ditangguhkan, dan proyek lain yang ditangguhkan sudah dihapus permanen.
 
 **Penghapusan berkas** berlapis tiga. API menghapus objeknya begitu ekspor berakhir; `database-exports:sweep` (setiap 15 menit, juga saat fitur mati) menghapus semua objek yang sudah lewat waktunya atau tidak dikenal; dan aturan umur bucket di RustFS menghapusnya sendiri setelah satu sampai dua hari, juga bila API mati. `platform:health` melaporkan berkas yang terlambat ([`database_exports`](PLATFORM_HEALTH.md#database_exports)). Menghapus atau memindahkan database, dan menghapus akun, ikut mengakhiri ekspornya.
 

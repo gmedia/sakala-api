@@ -37,8 +37,8 @@ final class DatabaseExportRules
     /** Window of max_per_database and max_per_workspace. */
     public const int WINDOW_HOURS = 24;
 
-    /** How long exports wait after the account gained a way to confirm itself. */
-    public const int NEW_CREDENTIALS_WAIT_HOURS = 24;
+    /** How long exports wait after the account gained a way to confirm itself, or became an owner. */
+    public const int ACCOUNT_WAIT_HOURS = 24;
 
     /** How long the agent lets pg_dump run; its own limit is the same. */
     public const int DUMP_TIMEOUT_SECONDS = 600;
