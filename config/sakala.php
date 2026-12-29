@@ -8,6 +8,7 @@ use App\Services\Abuse\DetectorRules;
 use App\Services\ApiToken\ApiTokenPolicy;
 use App\Services\Bucket\BucketQuotaPolicy;
 use App\Services\CustomDomain\CustomDomainPolicy;
+use App\Services\Database\DatabaseExportRules;
 use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Services\Schedule\SchedulePolicy;
@@ -98,6 +99,10 @@ return [
         // Per hour per user: creating and regenerating personal access tokens
         // (api #130). Each one is a new credential and a notification.
         'api_token_create' => env('SAKALA_API_TOKEN_CREATE_RATE_LIMIT', ApiTokenPolicy::DEFAULT_CREATE_PER_HOUR),
+        // Per hour per user: asking for a database export, and download links
+        // for one. Each is audited and tells every owner.
+        'database_export' => env('SAKALA_DATABASE_EXPORT_RATE_LIMIT', DatabaseExportRules::DEFAULT_REQUESTS_PER_HOUR),
+        'database_export_link' => env('SAKALA_DATABASE_EXPORT_LINK_RATE_LIMIT', DatabaseExportRules::DEFAULT_LINKS_PER_HOUR),
         // Per minute per personal access token: every request to /api/token/v1.
         'token_api' => env('SAKALA_TOKEN_API_RATE_LIMIT', ApiTokenPolicy::DEFAULT_REQUESTS_PER_MINUTE),
         // Per minute per personal access token, on top of token_api: deploy,
@@ -299,6 +304,29 @@ return [
         // values fall back to the defaults below.
         'default_max_count' => env('SAKALA_DATABASE_DEFAULT_MAX_COUNT', PilotRuntimeLimitService::DEFAULT_MAX_DATABASES),
         'default_max_storage_mb' => env('SAKALA_DATABASE_DEFAULT_MAX_STORAGE_MB', PilotRuntimeLimitService::DEFAULT_MAX_DATABASE_STORAGE_MB),
+    ],
+
+    // "Unduh isi database" (docs/DATABASE.md, "Ekspor isi database"): an owner
+    // asks for a pg_dump file and downloads it through a link. Off by default:
+    // the endpoints answer 404 and nothing is sent to a node. Also needs
+    // SAKALA_TWO_FACTOR_ENABLED, because confirming one's identity answers 404
+    // without it, and the endpoint and key of the export bucket below
+    // (config/filesystems.php). Turned off again, new exports and links are
+    // refused while deleting files keeps running.
+    'database_exports' => [
+        'enabled' => (bool) env('SAKALA_DATABASE_EXPORTS_ENABLED', false),
+        // Workspaces that see the feature, comma separated; empty means all.
+        'workspace_ids' => env('SAKALA_DATABASE_EXPORTS_WORKSPACE_IDS', ''),
+        // How long a file is kept, from the moment the export is asked for.
+        'lifetime_hours' => env('SAKALA_DATABASE_EXPORT_LIFETIME_HOURS', DatabaseExportRules::DEFAULT_LIFETIME_HOURS),
+        // Largest database and largest file, in MB.
+        'max_database_mb' => env('SAKALA_DATABASE_EXPORT_MAX_DATABASE_MB', DatabaseExportRules::DEFAULT_MAX_DATABASE_MB),
+        'max_file_mb' => env('SAKALA_DATABASE_EXPORT_MAX_FILE_MB', DatabaseExportRules::DEFAULT_MAX_FILE_MB),
+        // Exports per 24 hours whose dump ran, also the ones that failed.
+        'max_per_database' => env('SAKALA_DATABASE_EXPORT_MAX_PER_DATABASE', DatabaseExportRules::DEFAULT_MAX_PER_DATABASE),
+        'max_per_workspace' => env('SAKALA_DATABASE_EXPORT_MAX_PER_WORKSPACE', DatabaseExportRules::DEFAULT_MAX_PER_WORKSPACE),
+        // Quota of the export bucket in MB, as the operator set it on RustFS.
+        'bucket_quota_mb' => env('SAKALA_DATABASE_EXPORT_BUCKET_QUOTA_MB', DatabaseExportRules::DEFAULT_BUCKET_QUOTA_MB),
     ],
 
     'buckets' => [

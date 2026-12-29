@@ -11,6 +11,7 @@ use App\Data\Notification\UptimeAlertMailData;
 use App\Data\Workspace\QuotaGaugeData;
 use App\Enums\AbuseReportCategory;
 use App\Enums\ClassroomNotice;
+use App\Enums\DatabaseExportNotice;
 use App\Enums\DeploymentStatus;
 use App\Enums\EdgeHealthReason;
 use App\Enums\LegalDocument;
@@ -31,6 +32,7 @@ use App\Notifications\Auth\ResetPasswordNotification;
 use App\Notifications\Auth\VerifyEmailNotification;
 use App\Notifications\Classroom\ClassroomInvitationNotification;
 use App\Notifications\Classroom\ClassroomLifecycleNotification;
+use App\Notifications\Database\DatabaseExportNotification;
 use App\Notifications\Edge\EdgeRecoveredNotification;
 use App\Notifications\Edge\EdgeUnhealthyNotification;
 use App\Notifications\Institution\CampusEmailInUseNotification;
@@ -80,6 +82,8 @@ final class MailPreviewCatalog
         $classEnd = CarbonImmutable::parse('2027-01-31 10:00:00', 'UTC');
         $campusAddress = (new AnonymousNotifiable)->route('mail', 'rani@mhs.kampus.ac.id');
         $campusUntil = CarbonImmutable::parse('2027-11-30 05:00:00', 'UTC');
+        $workspaceId = '019a0000-0000-7000-8000-000000000031';
+        $databaseId = '019a0000-0000-7000-8000-000000000032';
         $projectId = '019a0000-0000-7000-8000-000000000003';
         $deploymentId = '019a0000-0000-7000-8000-000000000004';
         $failedDeployment = new ProjectAlertMailData(
@@ -343,6 +347,16 @@ final class MailPreviewCatalog
             'api-token-created' => [
                 'trigger' => 'Pengguna membuat token API di Console (api #130), saat pengiriman email menyala',
                 'notification' => new ApiTokenCreatedNotification('github-actions', 'Tim Proyek Akhir', CarbonImmutable::parse('2027-03-12 08:00:00', 'UTC')),
+                'notifiable' => $user,
+            ],
+            'database-export-requested' => [
+                'trigger' => 'Pemilik workspace meminta berkas isi database, saat pengiriman email menyala',
+                'notification' => new DatabaseExportNotification(DatabaseExportNotice::Requested, $databaseId, 'toko', $workspaceId, 'Tim Proyek Akhir', 'Rina Wulandari', CarbonImmutable::parse('2027-01-12 03:00:00', 'UTC')),
+                'notifiable' => $user,
+            ],
+            'database-export-link-issued' => [
+                'trigger' => 'Pemilik workspace pertama kali mengambil tautan unduhan berkas isi database',
+                'notification' => new DatabaseExportNotification(DatabaseExportNotice::LinkIssued, $databaseId, 'toko', $workspaceId, 'Tim Proyek Akhir', 'Rina Wulandari', CarbonImmutable::parse('2027-01-12 03:00:00', 'UTC')),
                 'notifiable' => $user,
             ],
             'two-factor-enabled' => [
