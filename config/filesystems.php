@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Services\Database\DatabaseExportStorage;
+
 $s3Config = [
     'driver' => 's3',
     'key' => env('AWS_ACCESS_KEY_ID'),
@@ -76,6 +78,28 @@ return [
             : [...$s3Config],
 
         's3' => $s3Config,
+
+        // Files of "Unduh isi database" (docs/DATABASE.md, "Ekspor isi
+        // database"): a private bucket on the object storage of the database
+        // node, with a key limited to it. Reached at the public endpoint, so
+        // the URLs it signs work both for the node and for the browser. The
+        // SDK must not add a checksum header to the presigned PUT: the agent
+        // sends only `Host`. Short timeouts, because platform:health reads it.
+        DatabaseExportStorage::DISK => [
+            'driver' => 's3',
+            'key' => env('SAKALA_DATABASE_EXPORTS_ACCESS_KEY_ID'),
+            'secret' => env('SAKALA_DATABASE_EXPORTS_SECRET_ACCESS_KEY'),
+            'region' => env('SAKALA_DATABASE_EXPORTS_REGION') ?: DatabaseExportStorage::DEFAULT_REGION,
+            'bucket' => DatabaseExportStorage::BUCKET,
+            'endpoint' => env('SAKALA_DATABASE_EXPORTS_ENDPOINT'),
+            'use_path_style_endpoint' => true,
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
+            'retries' => 0,
+            'http' => ['connect_timeout' => 3, 'timeout' => 8],
+            'throw' => true,
+            'report' => false,
+        ],
 
     ],
 

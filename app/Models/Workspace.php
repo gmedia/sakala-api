@@ -39,6 +39,7 @@ use Illuminate\Database\Eloquent\Relations\HasOneThrough;
  * @property LimitProfileSource|null $limit_profile_source Who attached the profile; null without one (ADR-025).
  * @property CarbonImmutable|null $database_storage_warned_at When owners and members were told the workspace's databases passed 80 % of the storage quota; cleared below it.
  * @property CarbonImmutable|null $two_factor_required_at Since when a team requires two-factor authentication of its members; null when it does not, and on every other type.
+ * @property CarbonImmutable|null $database_exports_blocked_at Since when database exports are closed because of a suspended project (DatabaseExportBlock); null while they are open.
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property WorkspaceMember|null $membership Present when loaded through User::workspaces().
@@ -339,6 +340,7 @@ class Workspace extends Model
             'limit_profile_source' => LimitProfileSource::class,
             'database_storage_warned_at' => 'immutable_datetime',
             'two_factor_required_at' => 'immutable_datetime',
+            'database_exports_blocked_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

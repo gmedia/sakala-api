@@ -73,11 +73,34 @@ final class DatabaseAudit
 
     public const EXTENSION_INSTALL_FAILED = 'database.extension_install_failed';
 
+    /** Metadata of the export events: IDs, sizes, and codes, never the name of the file in the bucket or a link to it. */
+    public const EXPORT_REQUESTED = 'database.export_requested';
+
+    public const EXPORT_READY = 'database.export_ready';
+
+    public const EXPORT_FAILED = 'database.export_failed';
+
+    /** A download link is about to be handed out. Whether the download finished is not known. */
+    public const EXPORT_LINK_ISSUED = 'database.export_link_issued';
+
+    /** `reason` is a DatabaseExportDeletionReason value. */
+    public const EXPORT_DELETED = 'database.export_deleted';
+
+    /** Subject is the workspace: an operator opened exports again (`database-exports:unblock`). */
+    public const EXPORTS_UNBLOCKED = 'workspace.database_exports_unblocked';
+
     /** Subject is the workspace: its databases passed the warning share of the storage quota. */
     public const STORAGE_WARNING = 'workspace.database_storage_warning';
 
     /** `actor_id` of what the storage quota sweep does. */
     public const STORAGE_SWEEP_ACTOR = 'databases:enforce-storage-quota';
+
+    /** `actor_id` of the export commands. */
+    public const EXPORT_SWEEP_ACTOR = 'database-exports:sweep';
+
+    public const EXPORT_DELETE_ALL_ACTOR = 'database-exports:delete-all';
+
+    public const EXPORT_UNBLOCK_ACTOR = 'database-exports:unblock';
 
     /**
      * @param  array<string, mixed>  $metadata
@@ -100,10 +123,10 @@ final class DatabaseAudit
     }
 
     /** @param  array<string, mixed>  $metadata */
-    public static function recordForWorkspace(string $action, Workspace $workspace, array $metadata = []): void
+    public static function recordForWorkspace(string $action, Workspace $workspace, array $metadata = [], string $actor = self::STORAGE_SWEEP_ACTOR): void
     {
         AuditEvent::query()->create([
-            ...self::actor(self::STORAGE_SWEEP_ACTOR),
+            ...self::actor($actor),
             'action' => $action,
             'subject_type' => Workspace::class,
             'subject_id' => $workspace->id,

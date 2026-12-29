@@ -55,7 +55,7 @@ test('an admin suspending at the same time: one suspension, theirs', function ()
         fn () => ($this->suspend)($report),
     );
 
-    expect(lockTimeoutTable($blocked))->toBe('projects')
+    expect(lockTimeoutTable($blocked))->toBe('workspaces')
         ->and(($this->suspend)($report))->toBeFalse()
         ->and(ProjectControlRequest::query()->sole()->actor_id)->toEqual($this->admin->id)
         ->and($report->fresh()->project_control_request_id)->toBeNull();
@@ -72,7 +72,7 @@ test('an admin lifting at the same time: it stays lifted', function (): void {
         fn () => ($this->suspend)($report),
     );
 
-    expect(lockTimeoutTable($blocked))->toBe('projects')
+    expect(lockTimeoutTable($blocked))->toBe('workspaces')
         ->and(($this->suspend)($report))->toBeFalse()
         ->and($this->project->fresh()->status)->toBe(ProjectStatus::Active);
 });

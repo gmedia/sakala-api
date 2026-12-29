@@ -28,6 +28,7 @@ use App\Models\Project;
 use App\Models\ProjectControlRequest;
 use App\Models\User;
 use App\Services\Abuse\SuspensionAppeals;
+use App\Services\Database\DatabaseExportBlock;
 use App\Services\Notification\UserNotifier;
 use App\Services\Runtime\ContainerSlotLock;
 use App\Services\Runtime\PilotRuntimeLimitService;
@@ -60,6 +61,7 @@ final class UnsuspendProjectAction
         private readonly ValkeySuspensionLock $valkeyLocks,
         private readonly ContainerSlotLock $slotLock,
         private readonly SuspensionAppeals $appeals,
+        private readonly DatabaseExportBlock $databaseExports,
     ) {}
 
     /**
@@ -138,6 +140,7 @@ final class UnsuspendProjectAction
                 ->exists();
 
             $locked->update(['status' => $hasSucceeded ? ProjectStatus::Active : ProjectStatus::Draft]);
+            $this->databaseExports->openAfterUnsuspension($locked->workspace_id);
 
             [$wake, $wakeCommand] = $this->wake($locked, $user, $classroom);
 

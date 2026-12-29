@@ -8,6 +8,7 @@ use App\Models\AbuseReport;
 use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\Feedback;
+use App\Models\ManagedDatabase;
 use App\Models\PersonalAccessToken;
 use App\Models\Project;
 use App\Models\ProjectUsageDay;
@@ -21,6 +22,7 @@ final readonly class AccountExportData
 {
     /**
      * @param  Collection<int, Project>  $projects
+     * @param  Collection<int, ManagedDatabase>  $databases
      * @param  Collection<int, Deployment>  $deployments
      * @param  Collection<int, EnvironmentVariable>  $environmentVariables
      * @param  Collection<int, DatabaseNotification>  $notifications
@@ -35,6 +37,7 @@ final readonly class AccountExportData
         public CarbonImmutable $exportedAt,
         public User $user,
         public Collection $projects,
+        public Collection $databases,
         public Collection $deployments,
         public Collection $environmentVariables,
         public Collection $notifications,

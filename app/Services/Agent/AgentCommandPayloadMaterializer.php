@@ -26,6 +26,9 @@ final class AgentCommandPayloadMaterializer
     /** Key of the encrypted secret access key in CreateBucket and RotateBucketKey payloads. */
     public const SECRET_KEY = 'secret_access_key';
 
+    /** Key of the encrypted presigned URL in ExportDatabase payloads. */
+    public const UPLOAD_URL_KEY = 'upload_url';
+
     /** Key of a project's custom domains on the route-writing commands and UpdateProjectDomains (ADR-024). */
     public const CUSTOM_DOMAINS_KEY = 'custom_domains';
 
@@ -67,6 +70,17 @@ final class AgentCommandPayloadMaterializer
 
             if (is_string($payload[self::PASSWORD_KEY] ?? null)) {
                 $payload[self::PASSWORD_KEY] = Crypt::decryptString($payload[self::PASSWORD_KEY]);
+            }
+        }
+
+        if ($command->type->carriesUploadUrl()) {
+            if ($command->agent_node_id !== $viewer->id) {
+                // The URL may write one object; it never leaves for another node.
+                throw new CommandConflictException($command);
+            }
+
+            if (is_string($payload[self::UPLOAD_URL_KEY] ?? null)) {
+                $payload[self::UPLOAD_URL_KEY] = Crypt::decryptString($payload[self::UPLOAD_URL_KEY]);
             }
         }
 

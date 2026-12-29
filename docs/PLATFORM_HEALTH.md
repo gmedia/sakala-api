@@ -55,7 +55,8 @@ Dengan `--json`, stdout berisi tepat satu baris JSON. Ini kontrak stabil, dikunc
     "custom_domains": { "status": "ok", "hostnames": ["www.contoh.ac.id"] },
     "usage_metering": { "status": "ok", "usage_last_metered_day": "2026-12-21", "expected_day": "2026-12-21" },
     "realtime": { "status": "ok", "reachable": true },
-    "abuse_reports": { "status": "ok", "open": 0, "urgent": 0, "urgent_reports": [] }
+    "abuse_reports": { "status": "ok", "open": 0, "urgent": 0, "urgent_reports": [] },
+    "database_exports": { "status": "ok", "readable": true, "files": 1, "overdue": 0 }
   }
 }
 ```
@@ -152,6 +153,18 @@ Apakah Reverb menjawab `GET /up` di `REVERB_HOST`, ditanya langsung saat pemerik
 | `urgent_reports[].received_at` | string | Kapan masuk. |
 
 URL, teks laporan, dan pelapor tidak pernah ada di sini.
+
+### `database_exports`
+
+[Berkas isi database](API_CONVENTIONS.md#ekspor-isi-database) yang seharusnya sudah tidak ada. `problem` bila sebuah berkas masih ada lebih dari 2 jam setelah masa simpannya habis, atau bila bucket ekspor tidak bisa dibaca. Yang dihitung adalah isi bucket, bukan tabel, jadi pemeriksaan ini tetap jalan saat ekspor dimatikan dan saat agent node database mati. `skipped` selama `SAKALA_DATABASE_EXPORTS_ENDPOINT`, `_ACCESS_KEY_ID`, atau `_SECRET_ACCESS_KEY` belum diisi. Pemeriksaan ini ditambahkan tanpa menaikkan `schema_version`; `platform-alerts.sh` yang belum mengenalnya mengirim alert umum.
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `readable` | boolean \| `null` | `false` bila bucket tidak bisa dibaca; `null` saat `skipped`. |
+| `files` | integer \| `null` | Jumlah berkas di bucket; `null` bila tidak bisa dibaca. |
+| `overdue` | integer \| `null` | Jumlah berkas yang terlambat dihapus, termasuk objek dengan nama yang tidak dikenal. |
+
+Nama objek, database, dan workspace tidak pernah ada di sini.
 
 ## Yang tidak ada di output
 

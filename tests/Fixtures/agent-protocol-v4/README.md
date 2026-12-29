@@ -92,3 +92,10 @@ replace them from the new tag and adjust the API.
   `examples/heartbeat/workload-egress.json` from **sakala-agent branch
   `feat/egress-watch` at `9d1fe01`** (PR #179), before a tagged release;
   **re-check them against the release tag**.
+
+- `commands/export-database.json`, `results/export-database.json`,
+  `failures/database-export-failures.json` — exporting the contents of a
+  database, copied byte for byte from `examples/` of **sakala-agent branch
+  `feat/database-exports` at `30e6a93`** (PR #182), before a tagged release;
+  **re-check them against the release tag**. The export tests replay every
+  `fail` body and compare the payload the API sends with the command's fields.

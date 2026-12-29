@@ -19,10 +19,11 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  * @property string $workspace_id
  * @property int $user_id
  * @property WorkspaceRole $role
+ * @property CarbonImmutable|null $owner_since When another owner made this member one; null for whoever created the workspace.
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
-#[Fillable(['workspace_id', 'user_id', 'role'])]
+#[Fillable(['workspace_id', 'user_id', 'role', 'owner_since'])]
 class WorkspaceMember extends Pivot
 {
     use HasUuids;
@@ -107,6 +108,7 @@ class WorkspaceMember extends Pivot
     {
         return [
             'role' => WorkspaceRole::class,
+            'owner_since' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

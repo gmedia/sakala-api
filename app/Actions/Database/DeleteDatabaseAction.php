@@ -6,6 +6,7 @@ namespace App\Actions\Database;
 
 use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
+use App\Enums\DatabaseExportDeletionReason;
 use App\Enums\DatabaseStatus;
 use App\Exceptions\Database\DatabaseBusyException;
 use App\Exceptions\Database\DatabaseInUseException;
@@ -13,6 +14,7 @@ use App\Models\AgentCommand;
 use App\Models\ManagedDatabase;
 use App\Models\User;
 use App\Services\Database\DatabaseCommandService;
+use App\Services\Database\DatabaseExportDiscarder;
 use App\Support\Database\DatabaseAudit;
 use Illuminate\Support\Facades\DB;
 
@@ -22,15 +24,20 @@ use Illuminate\Support\Facades\DB;
  * project uses can be deleted, so no running application loses its data by
  * accident. A CreateDatabase no node has claimed yet is cancelled instead,
  * since nothing exists on the node. Asking again while a drop is on its way
- * changes nothing; asking after a failed drop sends another one.
+ * changes nothing; asking after a failed drop sends another one. The file of
+ * an export goes with the database, and one still running is stopped.
  */
 final class DeleteDatabaseAction
 {
     /** `error_code` of a CreateDatabase cancelled because its database was deleted first. */
     public const CANCELLED_CREATE_CODE = 'database_deleted';
 
+    /** An export asked for between the two locks can still end in a deadlock, which PostgreSQL settles by failing one. */
+    private const int ATTEMPTS = 3;
+
     public function __construct(
         private readonly DatabaseCommandService $commands,
+        private readonly DatabaseExportDiscarder $exports,
     ) {}
 
     /**
@@ -40,6 +47,9 @@ final class DeleteDatabaseAction
     public function handle(User|string $actor, ManagedDatabase $database, ?string $reason = null, ?string $expectedWorkspaceId = null): ManagedDatabase
     {
         return DB::transaction(function () use ($actor, $database, $reason, $expectedWorkspaceId): ManagedDatabase {
+            // A report on an export locks its command before the database.
+            $this->exports->lockCommands($database->id);
+
             /** @var ManagedDatabase $locked */
             $locked = ManagedDatabase::query()->whereKey($database->id)->lockForUpdate()->firstOrFail();
 
@@ -63,6 +73,9 @@ final class DeleteDatabaseAction
                 return $this->cancelProvisioning($actor, $locked, $reason);
             }
 
+            // An export still running would fail anyway: dropping the database ends its session.
+            $this->exports->discardAllOf($actor, $locked, DatabaseExportDeletionReason::DatabaseDeleted);
+
             $locked->update(['status' => DatabaseStatus::Deleting]);
             $command = $this->commands->drop($locked);
 
@@ -72,7 +85,7 @@ final class DeleteDatabaseAction
             ], static fn (mixed $value): bool => $value !== null));
 
             return $locked;
-        });
+        }, self::ATTEMPTS);
     }
 
     /**

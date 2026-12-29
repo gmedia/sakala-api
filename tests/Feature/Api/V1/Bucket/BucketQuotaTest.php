@@ -110,6 +110,18 @@ test('admins are exempt from the workspace limits but not from node capacity', f
     expect(ManagedBucket::query()->count())->toBe(1);
 });
 
+test('the bucket of database exports takes its quota from the node it is on, also while exports are off', function (): void {
+    enableDatabaseExports();
+    config(['sakala.database_exports.enabled' => false, 'filesystems.disks.database_exports.endpoint' => STORAGE_NODE_ENDPOINT]);
+    storageNode(capacityMb: 1536 + 64);
+    $team = bucketTeam();
+
+    createBucketAs($team['owner'], $team['workspace']->id, ['name' => 'Kebesaran', 'quota_mb' => 65])
+        ->assertConflict()
+        ->assertJsonPath('code', 'BUCKET_CAPACITY_UNAVAILABLE');
+    createBucketAs($team['owner'], $team['workspace']->id, ['name' => 'Pas', 'quota_mb' => 64])->assertCreated();
+});
+
 test('placement picks the node with the most free allocation, never one without room, and failed buckets reserve nothing', function (): void {
     $small = storageNode(capacityMb: 90);
     $large = storageNode(capacityMb: 1000);

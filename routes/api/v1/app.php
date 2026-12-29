@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\V1\Classroom\ParticipantAssignmentController;
 use App\Http\Controllers\Api\V1\CustomDomain\ProjectDomainController;
 use App\Http\Controllers\Api\V1\Database\DatabaseAttachmentController;
 use App\Http\Controllers\Api\V1\Database\DatabaseController;
+use App\Http\Controllers\Api\V1\Database\DatabaseExportController;
 use App\Http\Controllers\Api\V1\Deployment\DeploymentController;
 use App\Http\Controllers\Api\V1\Feedback\FeedbackController;
 use App\Http\Controllers\Api\V1\GitHub\GithubInstallationController;
@@ -49,6 +50,7 @@ use App\Http\Controllers\Api\V1\Workspace\WorkspaceController;
 use App\Http\Controllers\Api\V1\Workspace\WorkspaceInvitationController;
 use App\Http\Controllers\Api\V1\Workspace\WorkspaceMemberController;
 use App\Http\Controllers\Api\V1\Workspace\WorkspaceQuotaController;
+use App\Http\Middleware\EnsureDatabaseExportsEnabled;
 use App\Http\Middleware\EnsureEmailDeliveryAvailable;
 use App\Http\Middleware\EnsureLegalAcceptance;
 use App\Http\Middleware\EnsureRuntimeFeatureEnabled;
@@ -342,6 +344,23 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
             ->name('api.v1.app.workspaces.databases.rotate-password');
         Route::post('/workspaces/{workspace}/databases/{database}/extensions', [DatabaseController::class, 'installExtension'])
             ->name('api.v1.app.workspaces.databases.extensions.store');
+    });
+
+    // "Unduh isi database" (docs/DATABASE.md): the endpoints answer 404 while
+    // it is off or the workspace is outside the pilot, except deleting.
+    Route::scopeBindings()->whereUuid(['workspace', 'database', 'export'])->group(function (): void {
+        Route::middleware(EnsureDatabaseExportsEnabled::class)->group(function (): void {
+            Route::get('/workspaces/{workspace}/databases/{database}/exports', [DatabaseExportController::class, 'show'])
+                ->name('api.v1.app.workspaces.databases.exports.show');
+            Route::post('/workspaces/{workspace}/databases/{database}/exports', [DatabaseExportController::class, 'store'])
+                ->middleware('throttle:database-export')
+                ->name('api.v1.app.workspaces.databases.exports.store');
+            Route::post('/workspaces/{workspace}/databases/{database}/exports/{export}/link', [DatabaseExportController::class, 'link'])
+                ->middleware('throttle:database-export-link')
+                ->name('api.v1.app.workspaces.databases.exports.link');
+        });
+        Route::delete('/workspaces/{workspace}/databases/{database}/exports/{export}', [DatabaseExportController::class, 'destroy'])
+            ->name('api.v1.app.workspaces.databases.exports.destroy');
     });
 
     // The project is not a child of the database before it is attached, so

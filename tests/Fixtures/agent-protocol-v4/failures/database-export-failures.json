@@ -1,0 +1,135 @@
+[
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_export_url_invalid",
+      "error_message": "ExportDatabase upload_url is not a presigned URL for an object of x-database-exports"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_export_database_too_large",
+      "error_message": "the database is 1363148800 bytes, above the export limit of 1073741824"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_export_file_too_large",
+      "error_message": "the export file passed 536870912 bytes and was stopped"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_export_row_too_large",
+      "error_message": "pg_dump ran out of memory on a large row"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_export_refused",
+      "error_message": "PostgreSQL refused the export's connection or a read"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_export_timeout",
+      "error_message": "pg_dump did not finish within 600 seconds"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_export_lock_timeout",
+      "error_message": "a table stayed locked for 30 seconds"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_export_disk_full",
+      "error_message": "the node has 900 MiB free, below the 2048 MiB an export needs"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_export_storage_full",
+      "error_message": "the export bucket has no room for the file"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_export_upload_failed",
+      "error_message": "the file could not be uploaded: HTTP status 403"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_export_busy",
+      "error_message": "another export is running on this node"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "runtime_cancelled",
+      "error_message": "the export was cancelled"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_export_failed",
+      "error_message": "pg_dump failed (exit code 1)"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_export_storage_unavailable",
+      "error_message": "RUSTFS_ADDRESS is not an address and port"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_operation_failed",
+      "error_message": "PostgreSQL refused the statement: tuple concurrently updated (SQLSTATE XX000)"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_admin_unavailable",
+      "error_message": "the PostgreSQL instance cannot be reached: error connecting to server"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_not_found",
+      "error_message": "database p_8k2m4q7x9z1c3v5b6n0d does not exist"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_conflict",
+      "error_message": "database p_8k2m4q7x9z1c3v5b6n0d belongs to another role"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "unsupported_runtime_command",
+      "error_message": "ExportDatabase needs a node with SAKALA_DATABASE_EXPORTS_ENABLED=true"
+    }
+  }
+]

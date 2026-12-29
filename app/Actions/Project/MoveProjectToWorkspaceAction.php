@@ -8,6 +8,7 @@ use App\Actions\Workspace\CreatePersonalWorkspaceAction;
 use App\Data\Learn\ProjectMoveShortfallData;
 use App\Data\Runtime\WorkspaceLimitsData;
 use App\Enums\CustomDomainStatus;
+use App\Enums\DatabaseExportDeletionReason;
 use App\Enums\DatabaseStatus;
 use App\Enums\ManagedResourceType;
 use App\Enums\ProjectMoveResource;
@@ -29,6 +30,8 @@ use App\Models\ProjectSchedule;
 use App\Models\User;
 use App\Models\ValkeyAttachment;
 use App\Models\Workspace;
+use App\Services\Database\DatabaseExportBlock;
+use App\Services\Database\DatabaseExportDiscarder;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Support\Formatting\ByteSize;
 use App\Support\Learn\ClassroomAudit;
@@ -65,7 +68,11 @@ use Illuminate\Support\Facades\DB;
  * `project_moved_at` set): staff see "dipindahkan peserta"; what was
  * submitted before stays until the class is purged.
  *
- * Locks, in the order every path keeps: both workspaces (ID order), then the
+ * An export of that database is deleted, and exports closed by a suspension
+ * in the seat stay closed in the personal workspace (DatabaseExportBlock).
+ *
+ * Locks, in the order every path keeps: the database's open export command,
+ * both workspaces (ID order), then the
  * attached database, bucket, and Valkey store (attaching locks the resource
  * before the project), then the project. A deployment holds the workspace it
  * read before locking the project, and refuses with PROJECT_MOVED when the
@@ -89,6 +96,8 @@ final class MoveProjectToWorkspaceAction
     public function __construct(
         private readonly CreatePersonalWorkspaceAction $personalWorkspaces,
         private readonly PilotRuntimeLimitService $limits,
+        private readonly DatabaseExportDiscarder $databaseExports,
+        private readonly DatabaseExportBlock $databaseExportBlock,
     ) {}
 
     /**
@@ -123,6 +132,11 @@ final class MoveProjectToWorkspaceAction
         $attached = $this->attachedIds($projectId);
 
         return DB::transaction(function () use ($actor, $projectId, $sourceId, $personalId, $attached): ?Project {
+            // A report on an export locks its command before the database.
+            if ($attached['database'] !== null) {
+                $this->databaseExports->lockCommands($attached['database']);
+            }
+
             $workspaces = Workspace::query()->whereKey([$sourceId, $personalId])->orderBy('id')->lockForUpdate()->with('limitProfile')->get()->keyBy('id');
             /** @var Workspace|null $seat */
             $seat = $workspaces->get($sourceId);
@@ -155,6 +169,13 @@ final class MoveProjectToWorkspaceAction
 
             $this->ensureMovable($locked, $personal, $database, $bucket, $valkey);
             $this->ensureFits($locked, $personal, $database, $bucket, $valkey);
+
+            // An export belongs to the workspace that asked for it.
+            if ($database !== null) {
+                $this->databaseExports->discardAllOf($actor, $database, DatabaseExportDeletionReason::DatabaseMoved);
+            }
+
+            $this->databaseExportBlock->follow($seat, $personal);
 
             $locked->update(['workspace_id' => $personal->id]);
             $this->moveResource($database, ManagedResourceType::Database, $personal);

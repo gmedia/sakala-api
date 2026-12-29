@@ -121,8 +121,15 @@ class ManagedDatabase extends Model
         return $this->hasMany(AgentCommand::class, 'database_id');
     }
 
+    /** @return HasMany<DatabaseExport, $this> */
+    public function exports(): HasMany
+    {
+        return $this->hasMany(DatabaseExport::class, 'database_id');
+    }
+
     /**
-     * The newest command of the database, for `last_failure`. Not
+     * The newest command of the database, for `last_failure`; an export has its
+     * own status (DatabaseExport) and never hides or becomes that failure. Not
      * latestOfMany(), for the reason Project::latestDeployment() gives:
      * PostgreSQL has no max(uuid). UUIDv7 IDs break a tie within one second.
      *
@@ -130,7 +137,11 @@ class ManagedDatabase extends Model
      */
     public function latestCommand(): HasOne
     {
-        return $this->hasOne(AgentCommand::class, 'database_id')->orderByDesc('created_at')->orderByDesc('id')->limit(1);
+        return $this->hasOne(AgentCommand::class, 'database_id')
+            ->where('type', '!=', AgentCommandType::ExportDatabase)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit(1);
     }
 
     /**

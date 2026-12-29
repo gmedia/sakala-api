@@ -15,6 +15,7 @@ use App\Models\Deployment;
 use App\Models\Project;
 use App\Services\Agent\AgentCommandEligibilityService;
 use App\Services\Agent\ProjectCommandEligibilityService;
+use App\Services\Database\DatabaseExportOutcomeService;
 use App\Services\Schedule\SchedulePolicy;
 use App\Services\Schedule\ScheduleRunLauncher;
 use App\Services\Schedule\ScheduleRunOutcomeService;
@@ -26,6 +27,7 @@ final class ClaimAgentCommandAction
         private readonly AgentCommandEligibilityService $eligibility,
         private readonly ProjectCommandEligibilityService $projectEligibility,
         private readonly ScheduleRunOutcomeService $scheduleRunOutcome,
+        private readonly DatabaseExportOutcomeService $databaseExports,
     ) {}
 
     /**
@@ -109,6 +111,10 @@ final class ClaimAgentCommandAction
 
             if ($command->type === AgentCommandType::RunJob) {
                 $this->scheduleRunOutcome->claimed($command);
+            }
+
+            if ($command->type === AgentCommandType::ExportDatabase) {
+                $this->databaseExports->claimed($command);
             }
 
             return $command->fresh();

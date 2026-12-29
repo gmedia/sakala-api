@@ -11,6 +11,7 @@ use App\Models\ManagedValkey;
 use App\Services\Abuse\AbuseReportRules;
 use App\Services\ApiToken\ApiTokenPolicy;
 use App\Services\CustomDomain\CustomDomainPolicy;
+use App\Services\Database\DatabaseExportRules;
 use App\Services\Deployment\RuntimeLogPolicy;
 use App\Services\Schedule\SchedulePolicy;
 use App\Services\Uptime\UptimePolicy;
@@ -380,6 +381,16 @@ final class PilotLimitsResource extends JsonResource
             'abuse_reports' => [
                 'enabled' => RuntimeFeatures::abuseReportsEnabled(),
                 'max_appeal_length' => AbuseReportRules::MAX_APPEAL_LENGTH,
+            ],
+            /**
+             * Downloading the contents of a managed database. `enabled` is about this workspace: it follows
+             * `SAKALA_DATABASE_EXPORTS_ENABLED` and, during a pilot, `SAKALA_DATABASE_EXPORTS_WORKSPACE_IDS`; while it
+             * is false the export endpoints answer 404 and the Console hides them.
+             *
+             * @var array{enabled: bool}
+             */
+            'database_exports' => [
+                'enabled' => DatabaseExportRules::enabledFor($this->resource->workspace_id),
             ],
         ];
     }

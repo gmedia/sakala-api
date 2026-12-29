@@ -7,6 +7,7 @@ namespace App\Actions\Auth;
 use App\Actions\ApiToken\RevokeAllApiTokensAction;
 use App\Enums\NotificationCategory;
 use App\Models\User;
+use App\Services\Database\DatabaseExportNotifier;
 use App\Services\Notification\UserNotifier;
 use App\Support\ApiToken\ApiTokenAudit;
 use App\Support\User\AccountAudit;
@@ -26,6 +27,7 @@ final class ChangePasswordAction
 {
     public function __construct(
         private readonly UserNotifier $notifier,
+        private readonly DatabaseExportNotifier $exportNotifier,
         private readonly RevokeAllApiTokensAction $revokeTokens,
     ) {}
 
@@ -37,6 +39,7 @@ final class ChangePasswordAction
             $user->forceFill([
                 'password' => $password,
                 'remember_token' => Str::random(60),
+                ...($isFirstPassword ? ['credentials_added_at' => now()] : []),
             ])->save();
 
             // Every personal access token goes with the old password.
@@ -50,6 +53,10 @@ final class ChangePasswordAction
             $isFirstPassword ? 'Kata sandi dibuat' : 'Kata sandi diganti',
             'Kata sandi akun Sakala kamu baru saja diperbarui. Kalau ini bukan kamu, segera reset kata sandi.',
         );
+
+        if ($isFirstPassword) {
+            $this->exportNotifier->firstPasswordSet($user);
+        }
 
         return $user;
     }
