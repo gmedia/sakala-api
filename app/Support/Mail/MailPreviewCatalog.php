@@ -13,7 +13,6 @@ use App\Enums\AbuseReportCategory;
 use App\Enums\ClassroomNotice;
 use App\Enums\DeploymentStatus;
 use App\Enums\EdgeHealthReason;
-use App\Enums\LegalDocument;
 use App\Enums\ProjectAlert;
 use App\Enums\TwoFactorNotice;
 use App\Enums\UptimeFailureReason;
@@ -418,8 +417,18 @@ final class MailPreviewCatalog
             'legal-document-changed' => [
                 'trigger' => 'Maintainer menjalankan legal:announce-change untuk versi dokumen hukum yang baru',
                 'notification' => new LegalDocumentChangedNotification(
-                    change: app(LegalChangeCatalog::class)->find('privasi-v6') ?? throw new LogicException('privasi-v6 has no summary.'),
-                    effectiveAt: CarbonImmutable::parse('2027-01-05 00:00:00', SakalaMailMessage::TIMEZONE),
+                    change: app(LegalChangeCatalog::class)->find('privasi-v7') ?? throw new LogicException('privasi-v7 has no summary.'),
+                    // PLACEHOLDER: the date is not decided.
+                    effectiveAt: CarbonImmutable::parse('2099-01-01 00:00:00', SakalaMailMessage::TIMEZONE),
+                ),
+                'notifiable' => $user,
+            ],
+            'legal-document-changed-asks-again' => [
+                'trigger' => 'Maintainer menjalankan legal:announce-change untuk versi baru Syarat Layanan atau Kebijakan Penggunaan Wajar',
+                'notification' => new LegalDocumentChangedNotification(
+                    change: app(LegalChangeCatalog::class)->find('penggunaan-wajar-v2') ?? throw new LogicException('penggunaan-wajar-v2 has no summary.'),
+                    // PLACEHOLDER: the date is not decided.
+                    effectiveAt: CarbonImmutable::parse('2099-01-01 00:00:00', SakalaMailMessage::TIMEZONE),
                 ),
                 'notifiable' => $user,
             ],
@@ -457,13 +466,12 @@ final class MailPreviewCatalog
             'legal-documents-changed' => [
                 'trigger' => 'Maintainer menjalankan legal:announce-change dengan --with untuk beberapa dokumen yang berlaku di waktu yang sama',
                 'notification' => new LegalDocumentsChangedNotification(
-                    changes: [
-                        // Made up: neither document has had a second version yet.
-                        new LegalChangeData(LegalDocument::Terms, 'syarat-v2', 'syarat-v1', ['Contoh perubahan Syarat Layanan.', 'Contoh perubahan kedua.']),
-                        new LegalChangeData(LegalDocument::AcceptableUse, 'penggunaan-wajar-v2', 'penggunaan-wajar-v1', ['Contoh perubahan Kebijakan Penggunaan Wajar.']),
-                        new LegalChangeData(LegalDocument::PrivacyNotice, 'privasi-v3', 'privasi-v2', app(LegalChangeCatalog::class)->find('privasi-v3')->changes ?? throw new LogicException('privasi-v3 has no summary.')),
-                    ],
-                    effectiveAt: CarbonImmutable::parse('2027-03-01 00:00:00', SakalaMailMessage::TIMEZONE),
+                    changes: array_map(
+                        static fn (string $version): LegalChangeData => app(LegalChangeCatalog::class)->find($version) ?? throw new LogicException("{$version} has no summary."),
+                        ['syarat-v2', 'penggunaan-wajar-v2', 'privasi-v7'],
+                    ),
+                    // PLACEHOLDER: the date is not decided.
+                    effectiveAt: CarbonImmutable::parse('2099-01-01 00:00:00', SakalaMailMessage::TIMEZONE),
                 ),
                 'notifiable' => $user,
             ],

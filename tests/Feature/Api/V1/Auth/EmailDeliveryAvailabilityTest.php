@@ -67,18 +67,20 @@ test('the flag follows the mailer and the env overrides it', function (?string $
     'an unreadable value stays closed' => ['smtp', 'maybe', false],
 ]);
 
-/** @return array<string, array{string, array<string, string>}> */
+/** @return array<string, array{string, array<string, string>|Closure}> */
 function guestEmailEndpoints(): array
 {
     return [
-        'register' => ['api.v1.auth.register', [
+        // A closure, because the versions come from the configuration, which
+        // is not loaded yet when Pest reads the dataset.
+        'register' => ['api.v1.auth.register', fn (): array => [
             'name' => 'Rani',
             'email' => 'rani@example.test',
             'password' => 'password123',
             'password_confirmation' => 'password123',
             'accept_terms' => true,
-            'terms_version' => 'syarat-v1',
-            'acceptable_use_version' => 'penggunaan-wajar-v1',
+            'terms_version' => LegalDocument::Terms->currentVersion(),
+            'acceptable_use_version' => LegalDocument::AcceptableUse->currentVersion(),
         ]],
         'forgot password' => ['api.v1.auth.password.forgot', ['email' => 'rani@example.test']],
         'resend verification' => ['api.v1.auth.email.verification-notification', ['email' => 'rani@example.test']],
@@ -100,8 +102,8 @@ test('auth options are public, need no database, and report what is configured',
             'email_delivery_enabled' => false,
             'providers' => ['github' => true, 'google' => false],
             'legal' => [
-                'terms_version' => 'syarat-v1',
-                'acceptable_use_version' => 'penggunaan-wajar-v1',
+                'terms_version' => LegalDocument::Terms->currentVersion(),
+                'acceptable_use_version' => LegalDocument::AcceptableUse->currentVersion(),
                 'privacy_notice_version' => LegalDocument::PrivacyNotice->currentVersion(),
             ],
         ]]);
@@ -120,8 +122,8 @@ test('auth options report delivery and providers when they are on', function ():
             'email_delivery_enabled' => true,
             'providers' => ['github' => false, 'google' => true],
             'legal' => [
-                'terms_version' => 'syarat-v1',
-                'acceptable_use_version' => 'penggunaan-wajar-v1',
+                'terms_version' => LegalDocument::Terms->currentVersion(),
+                'acceptable_use_version' => LegalDocument::AcceptableUse->currentVersion(),
                 'privacy_notice_version' => LegalDocument::PrivacyNotice->currentVersion(),
             ],
         ]]);
@@ -281,8 +283,8 @@ test('endpoints that send email work while delivery is on', function (): void {
         'password' => 'password123',
         'password_confirmation' => 'password123',
         'accept_terms' => true,
-        'terms_version' => 'syarat-v1',
-        'acceptable_use_version' => 'penggunaan-wajar-v1',
+        'terms_version' => LegalDocument::Terms->currentVersion(),
+        'acceptable_use_version' => LegalDocument::AcceptableUse->currentVersion(),
     ])->assertAccepted();
 
     $this->postJson(route('api.v1.auth.email.verification-notification'), ['email' => $unverified->email])

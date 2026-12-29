@@ -4,6 +4,10 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+### Changed
+
+- The published documents are `syarat-v2`, `penggunaan-wajar-v2`, and `privasi-v7`, all in force from [EFFECTIVE DATE] 00:00 WIB; until then the API keeps reporting and recording `syarat-v1`, `penggunaan-wajar-v1`, and `privasi-v6`. The terms and the acceptable use policy get an effective date and a previous version of their own, as the privacy notice has (`SAKALA_LEGAL_TERMS_EFFECTIVE_AT`, `SAKALA_LEGAL_TERMS_PREVIOUS_VERSION`, `SAKALA_LEGAL_ACCEPTABLE_USE_EFFECTIVE_AT`, `SAKALA_LEGAL_ACCEPTABLE_USE_PREVIOUS_VERSION`). `LegalChangeCatalog` has a summary of each. Announce them together, in one email: `legal:announce-change syarat-v2 --with=penggunaan-wajar-v2 --with=privasi-v7`. **Do not release before 5 January 2027 00:00 WIB**: until then `privasi-v5` is in force, and this release would record `privasi-v6` too early.
+
 ## [0.18.0] - 2026-12-29
 
 ### Added

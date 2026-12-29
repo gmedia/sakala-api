@@ -23,6 +23,11 @@ beforeEach(function (): void {
     config()->set('sakala.legal.versions.privacy_notice', 'privasi-v2');
     config()->set('sakala.legal.effective_at.privacy_notice', '2026-11-30T00:00:00+07:00');
     config()->set('sakala.legal.previous_versions.privacy_notice', 'privasi-v1');
+    // The other two without a date, so their version is in force.
+    config()->set('sakala.legal.versions.terms', 'syarat-v1');
+    config()->set('sakala.legal.effective_at.terms', null);
+    config()->set('sakala.legal.versions.acceptable_use', 'penggunaan-wajar-v1');
+    config()->set('sakala.legal.effective_at.acceptable_use', null);
     $this->travelTo(CarbonImmutable::parse('2026-11-24 10:00:00', 'Asia/Jakarta'));
 });
 
@@ -258,10 +263,35 @@ test('without an effective date the newest version applies at once', function ()
     expect(LegalDocument::PrivacyNotice->currentVersion())->toBe('privasi-v2');
 });
 
-test('the shipped defaults publish privasi-v6 from 5 January 2027 WIB', function (): void {
+test('the shipped defaults publish the three new versions at one moment', function (LegalDocument $document, string $version, string $previous): void {
     $defaults = require config_path('sakala.php');
 
-    expect($defaults['legal']['versions']['privacy_notice'])->toBe('privasi-v6')
-        ->and($defaults['legal']['previous_versions']['privacy_notice'])->toBe('privasi-v5')
-        ->and(CarbonImmutable::parse($defaults['legal']['effective_at']['privacy_notice'])->eq(CarbonImmutable::parse('2027-01-05 00:00:00', 'Asia/Jakarta')))->toBeTrue();
+    expect($defaults['legal']['versions'][$document->value])->toBe($version)
+        ->and($defaults['legal']['previous_versions'][$document->value])->toBe($previous)
+        // PLACEHOLDER: the date is not decided.
+        ->and(CarbonImmutable::parse($defaults['legal']['effective_at'][$document->value])->eq(CarbonImmutable::parse('2099-01-01 00:00:00', 'Asia/Jakarta')))->toBeTrue();
+})->with([
+    'terms' => [LegalDocument::Terms, 'syarat-v2', 'syarat-v1'],
+    'acceptable use' => [LegalDocument::AcceptableUse, 'penggunaan-wajar-v2', 'penggunaan-wajar-v1'],
+    'privacy notice' => [LegalDocument::PrivacyNotice, 'privasi-v7', 'privasi-v6'],
+]);
+
+test('new terms and a new acceptable use version of the same moment are accepted once', function (): void {
+    foreach (['terms' => 'syarat', 'acceptable_use' => 'penggunaan-wajar'] as $document => $name) {
+        config()->set("sakala.legal.versions.{$document}", "{$name}-v2");
+        config()->set("sakala.legal.previous_versions.{$document}", "{$name}-v1");
+        config()->set("sakala.legal.effective_at.{$document}", '2027-03-01T00:00:00+07:00');
+    }
+
+    $this->travelTo(CarbonImmutable::parse('2027-02-28 23:59:59', 'Asia/Jakarta'));
+    $user = User::factory()->create();
+    expect($user->requiresLegalAcceptance())->toBeFalse();
+
+    $this->travelTo(CarbonImmutable::parse('2027-03-01 00:00:00', 'Asia/Jakarta'));
+    expect($user->requiresLegalAcceptance())->toBeTrue();
+
+    $this->actingAs($user, 'web')
+        ->postJson(route('api.v1.auth.legal-acceptance'), [...acceptance(), 'terms_version' => 'syarat-v2', 'acceptable_use_version' => 'penggunaan-wajar-v2'])
+        ->assertOk()
+        ->assertJsonPath('data.legal_acceptance_required', false);
 });

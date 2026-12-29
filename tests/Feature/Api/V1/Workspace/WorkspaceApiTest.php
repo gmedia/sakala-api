@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\Workspace\AssignLimitProfileAction;
+use App\Enums\LegalDocument;
 use App\Enums\UserRole;
 use App\Enums\WorkspaceRole;
 use App\Enums\WorkspaceType;
@@ -45,8 +46,8 @@ test('registration creates the personal workspace with the account', function ()
         'password' => 'Str0ng-Password!x',
         'password_confirmation' => 'Str0ng-Password!x',
         'accept_terms' => true,
-        'terms_version' => 'syarat-v1',
-        'acceptable_use_version' => 'penggunaan-wajar-v1',
+        'terms_version' => LegalDocument::Terms->currentVersion(),
+        'acceptable_use_version' => LegalDocument::AcceptableUse->currentVersion(),
     ])->assertSuccessful();
 
     $user = User::query()->where('email', 'budi@example.test')->firstOrFail();
