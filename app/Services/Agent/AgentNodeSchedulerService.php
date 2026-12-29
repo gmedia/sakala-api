@@ -27,6 +27,8 @@ use App\Models\ManagedBucket;
 use App\Models\ManagedDatabase;
 use App\Models\ManagedValkey;
 use App\Models\Project;
+use App\Services\Database\DatabaseExportRules;
+use App\Services\Database\DatabaseExportStorage;
 use App\Services\Runtime\PilotRuntimeLimitService;
 use App\Support\Database\RowLock;
 use App\Support\Runtime\RuntimeFeatures;
@@ -325,7 +327,7 @@ final class AgentNodeSchedulerService
      */
     public function ensureBucketNodeFits(AgentNode $lockedNode, int $quotaMb, ?string $exceptBucketId = null): void
     {
-        $capacity = $lockedNode->objectStorage()?->capacityMb;
+        $capacity = $this->bucketCapacityMb($lockedNode);
 
         if ($capacity === null || $capacity - ManagedBucket::reservedMbOnNode($lockedNode->id, except: $exceptBucketId) < $quotaMb) {
             throw new BucketCapacityUnavailableException;
@@ -541,6 +543,20 @@ final class AgentNodeSchedulerService
     }
 
     /**
+     * What a node may give to managed buckets: its reported capacity without
+     * the quota of the export bucket, which counts towards the same total but
+     * has no ManagedBucket. Also while exports are off, as the bucket stays.
+     */
+    private function bucketCapacityMb(AgentNode $node): ?int
+    {
+        $storage = $node->objectStorage();
+
+        return DatabaseExportStorage::isOn($storage)
+            ? $storage->capacityMb - DatabaseExportRules::bucketQuotaMb()
+            : $storage?->capacityMb;
+    }
+
+    /**
      * MB each node may still allocate: reported `capacity_mb` minus what its
      * live buckets reserve. A node that has not reported capacity is absent.
      * One query for the sums, whatever the number of nodes.
@@ -563,7 +579,7 @@ final class AgentNodeSchedulerService
         $free = [];
 
         foreach ($nodes as $node) {
-            $capacity = $node->objectStorage()?->capacityMb;
+            $capacity = $this->bucketCapacityMb($node);
 
             if ($capacity !== null) {
                 $free[$node->id] = $capacity - ($reserved[$node->id] ?? 0);

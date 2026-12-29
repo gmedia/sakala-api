@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Database;
 
+use App\Data\Bucket\ObjectStorageData;
 use App\Models\DatabaseExport;
 use App\Models\ManagedDatabase;
 use App\Notifications\Messages\SakalaMailMessage;
@@ -53,6 +54,12 @@ final class DatabaseExportStorage
     public static function endpoint(): string
     {
         return rtrim((string) config('filesystems.disks.'.self::DISK.'.endpoint'), '/');
+    }
+
+    /** Whether the export bucket is on this storage: the agent refuses an upload URL of any other origin. */
+    public static function isOn(?ObjectStorageData $storage): bool
+    {
+        return $storage !== null && self::isConfigured() && rtrim($storage->endpoint, '/') === self::endpoint();
     }
 
     public static function newKey(DateTimeInterface $expiresAt): string

@@ -103,9 +103,14 @@ final class DatabaseExportRules
         return self::positive('max_per_workspace', self::DEFAULT_MAX_PER_WORKSPACE);
     }
 
+    public static function bucketQuotaMb(): int
+    {
+        return self::positive('bucket_quota_mb', self::DEFAULT_BUCKET_QUOTA_MB);
+    }
+
     public static function bucketQuotaBytes(): int
     {
-        return self::positive('bucket_quota_mb', self::DEFAULT_BUCKET_QUOTA_MB) * ByteSize::BYTES_PER_MEGABYTE;
+        return self::bucketQuotaMb() * ByteSize::BYTES_PER_MEGABYTE;
     }
 
     public static function windowStart(): CarbonImmutable

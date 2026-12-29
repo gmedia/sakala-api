@@ -48,12 +48,10 @@ final class DatabaseExportEligibility
     private function nodeCanExport(ManagedDatabase $database): bool
     {
         $node = $database->node;
-        $storage = $node?->objectStorage();
 
         return $node !== null
-            && $storage !== null
             && $node->hasCapability(AgentCommandType::DATABASE_EXPORTS_CAPABILITY)
-            && rtrim($storage->endpoint, '/') === DatabaseExportStorage::endpoint();
+            && DatabaseExportStorage::isOn($node->objectStorage());
     }
 
     private function hasOpenExport(Workspace $workspace): bool
