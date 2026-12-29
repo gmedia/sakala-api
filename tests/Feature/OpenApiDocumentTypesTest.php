@@ -353,3 +353,14 @@ test('usage and quota answers have their counts typed as numbers', function (): 
         expect(untypedOpenApiProperties($schemas[$schema], $schema))->toBe([]);
     }
 });
+
+test('the campus offer for the account email is typed, always present, and nullable', function (): void {
+    $schema = openApiDocumentForTypes()['components']['schemas']['InstitutionVerificationStatusResource'];
+    $offer = $schema['properties']['account_email_offer'];
+
+    expect($schema['required'])->toContain('account_email_offer')
+        ->and($offer['type'])->toBe(['object', 'null'])
+        ->and($offer['properties']['max_databases']['type'])->toBe('integer')
+        ->and($offer['properties']['max_database_storage_mb']['type'])->toBe('integer')
+        ->and($offer['required'])->toBe(['max_databases', 'max_database_storage_mb']);
+});

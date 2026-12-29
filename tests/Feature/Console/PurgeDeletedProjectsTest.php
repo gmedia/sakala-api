@@ -178,7 +178,7 @@ test('a live project and its data are never touched, however old', function (): 
 });
 
 test('a purged slug stays reserved, so a new project gets another address', function (): void {
-    Http::fake(['api.github.com/repos/*/commits*' => Http::response([['sha' => str_repeat('a', 40), 'commit' => ['message' => 'init']]], 200)]);
+    Http::fake(['api.github.com/repos/*/branches/*' => githubBranchHead(str_repeat('a', 40), 'init')]);
     $user = User::factory()->create();
     $this->actingAs($user, 'web');
     $body = ['name' => 'Same Name', 'repository_url' => 'https://github.com/example/same', 'branch' => 'main'];

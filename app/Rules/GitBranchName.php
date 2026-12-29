@@ -14,7 +14,8 @@ use Illuminate\Contracts\Validation\ValidationRule;
  * `/` or `.`, and none of space, control characters, `~ ^ : ? * [ \`.
  * GitHub only creates names like these, so a real branch always passes; the
  * rule keeps a typed one from becoming path segments such as `..` when the
- * name goes into a GitHub URL path (GithubBranchService::getCommitOnBranch()).
+ * name goes into a GitHub URL path. Whether the branch exists is not decided
+ * here but where its head is read (GithubBranchService::getBranchCommit()).
  */
 final class GitBranchName implements ValidationRule
 {

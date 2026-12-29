@@ -322,9 +322,7 @@ test('effective_port falls back to the deploy default and follows detected_port'
 
 test('the port sent to the agent is the effective_port the console shows', function (?int $detected): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => '0123456789abcdef0123456789abcdef01234567', 'commit' => ['message' => 'feat: initial']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('0123456789abcdef0123456789abcdef01234567', 'feat: initial'),
     ]);
 
     $user = User::factory()->create();
@@ -470,9 +468,7 @@ test('the OpenAPI document describes the new fields with their real types', func
 
 test('serving_port stays on the deployed port until a new deployment replaces it', function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => '0123456789abcdef0123456789abcdef01234567', 'commit' => ['message' => 'feat: initial']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('0123456789abcdef0123456789abcdef01234567', 'feat: initial'),
     ]);
 
     $user = User::factory()->create();

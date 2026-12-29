@@ -26,8 +26,8 @@ const INSPECT_SHA = '0123456789abcdef0123456789abcdef01234567';
 function fakeBranchHead(int $status = 200): void
 {
     Http::fake([
-        'api.github.com/repos/*/commits*' => $status === 200
-            ? Http::response([['sha' => INSPECT_SHA, 'commit' => ['message' => 'feat: initial']]], 200)
+        'api.github.com/repos/*/branches/*' => $status === 200
+            ? githubBranchHead(INSPECT_SHA, 'feat: initial')
             : Http::response(['message' => 'error'], $status),
     ]);
 }
@@ -201,9 +201,9 @@ test('the agent inspects the project and the console sees the stable preview fie
 
 test('a stale inspection never overwrites a newer one', function (): void {
     // First call resolves the original head, the second a newer commit.
-    Http::fakeSequence('api.github.com/repos/*/commits*')
-        ->push([['sha' => INSPECT_SHA, 'commit' => ['message' => 'feat: initial']]])
-        ->push([['sha' => str_repeat('b', 40), 'commit' => ['message' => 'newer']]]);
+    Http::fakeSequence('api.github.com/repos/*/branches/*')
+        ->push(githubBranchBody(INSPECT_SHA, 'feat: initial'))
+        ->push(githubBranchBody(str_repeat('b', 40), 'newer'));
     $node = inspectorNode();
     ['project' => $project, 'command' => $old] = createProjectWithPreview(User::factory()->create());
     // Stay inside the node's heartbeat window so the newer request is still

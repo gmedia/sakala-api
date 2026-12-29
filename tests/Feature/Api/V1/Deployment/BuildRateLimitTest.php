@@ -27,9 +27,7 @@ const BUILD_RATE_NOW = '2026-11-18 10:00:00';
 beforeEach(function (): void {
     Queue::fake();
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => '3e91b22a2e560a9f42b9d0921ca9b66c94462e5d', 'commit' => ['message' => 'feat: build rate']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('3e91b22a2e560a9f42b9d0921ca9b66c94462e5d', 'feat: build rate'),
         '*' => Http::response([], 404),
     ]);
 

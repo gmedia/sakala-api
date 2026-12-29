@@ -17,7 +17,7 @@ final class SuspensionContact
         return AbuseReportRules::enabled() ? "ajukan banding dari halaman proyek ini di Console, atau {$email}" : $email;
     }
 
-    /** As inApp(), with `:address` for SakalaMailMessage::lineWithAddress(). */
+    /** Follows that or "Kalau ada informasi baru, ", with `:address` for SakalaMailMessage::lineWithAddress(). */
     public static function inEmail(): string
     {
         $email = 'kirim email ke :address dari email akunmu, lalu sebutkan nama proyeknya';

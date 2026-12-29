@@ -42,9 +42,7 @@ const REUSE_CAPABILITIES = ['docker-runtime', 'dockerfile-build', 'railpack-buil
 
 beforeEach(function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => REUSE_BRANCH_HEAD, 'commit' => ['message' => 'feat: live version']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead(REUSE_BRANCH_HEAD, 'feat: live version'),
     ]);
 });
 

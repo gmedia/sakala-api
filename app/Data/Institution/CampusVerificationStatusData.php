@@ -18,5 +18,7 @@ final readonly class CampusVerificationStatusData
         public ?InstitutionVerification $pending,
         public Workspace $personalWorkspace,
         public array $institutionNames,
+        /** What verifying the account's own email would give; null when that is not worth offering. */
+        public ?CampusOfferData $accountEmailOffer,
     ) {}
 }

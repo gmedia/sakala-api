@@ -27,9 +27,7 @@ const GIB = 1024 * 1024 * 1024;
 
 beforeEach(function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => '3e91b22a2e560a9f42b9d0921ca9b66c94462e5d', 'commit' => ['message' => 'feat: regions']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('3e91b22a2e560a9f42b9d0921ca9b66c94462e5d', 'feat: regions'),
     ]);
 });
 

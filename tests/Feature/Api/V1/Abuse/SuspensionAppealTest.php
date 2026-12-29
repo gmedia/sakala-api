@@ -110,6 +110,15 @@ test('lifting from the appeal unsuspends, answers, and works once', function ():
         ->assertJsonPath('data.0.decision_message', 'Terima kasih, sudah jelas.');
 });
 
+test('the email about a refused appeal points to a new appeal only while the flag is on', function (bool $enabled): void {
+    enableAbuseReports($enabled);
+    $text = html_entity_decode(strip_tags((string) (new SuspensionAppealDecidedNotification($this->project->id, $this->project->name, false, 'Halamannya masih ada.'))
+        ->toMail($this->owner)->render()));
+
+    expect(str_contains($text, 'ajukan banding dari halaman proyeknya di Console.'))->toBe($enabled)
+        ->and($text)->toContain('abuse@sakala.test');
+})->with(['on' => true, 'off' => false]);
+
 test('upholding keeps the suspension, and the project can appeal again', function (): void {
     suspendedProject($this->admin, $this->project);
     $appeal = sentAppeal($this->project, $this->owner);
