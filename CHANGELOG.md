@@ -22,6 +22,7 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ### Changed
 
+- The privacy notice default is `privasi-v6`, announced on 29 December 2026 and in force from 5 January 2027 00:00 WIB; until then the API keeps reporting and recording `privasi-v5`. `LegalChangeCatalog` gains the `privasi-v6` summary (API tokens, two-factor authentication, daily usage kept 13 months, quota notices, operational alerts through Telegram, the status page on GitHub, three additions for data already processed: the log of blocked or over-limit outgoing connections, project metrics, and the copy of container logs on the runtime node, and a correction of when the audit trail keeps an IP address), so `legal:announce-change privasi-v6` can announce it, and `mail:preview legal-document-changed` shows it. **Do not release before 29 December 2026 00:00 WIB**: until then `privasi-v4` is in force, and this release would record `privasi-v5` too early.
 - **Creating a database needs the current legal documents accepted**, like a bucket or a Valkey store: `POST app/workspaces/{workspace}/databases` answers `403 LEGAL_ACCEPTANCE_REQUIRED` until then. Existing databases can still be read, renamed, and deleted, and their credentials shown and rotated.
 
 ### Security
