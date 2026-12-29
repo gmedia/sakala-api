@@ -101,7 +101,7 @@
     "type": "ExportDatabase",
     "body": {
       "error_code": "database_operation_failed",
-      "error_message": "PostgreSQL refused the statement (SQLSTATE 53100)"
+      "error_message": "PostgreSQL refused the statement: tuple concurrently updated (SQLSTATE XX000)"
     }
   },
   {
