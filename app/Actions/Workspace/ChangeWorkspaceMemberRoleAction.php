@@ -10,6 +10,7 @@ use App\Exceptions\Classroom\ClassroomLastTeacherException;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
+use App\Services\Database\DatabaseExportNotifier;
 use App\Services\Learn\ClassroomStaffAccess;
 use App\Services\Notification\UserNotifier;
 use App\Support\Workspace\WorkspaceAudit;
@@ -26,6 +27,7 @@ final class ChangeWorkspaceMemberRoleAction
 {
     public function __construct(
         private readonly UserNotifier $notifier,
+        private readonly DatabaseExportNotifier $exportNotifier,
         private readonly ClassroomStaffAccess $classroomStaff,
     ) {}
 
@@ -89,6 +91,10 @@ final class ChangeWorkspaceMemberRoleAction
                     "{$actor->name} mengubah peranmu di {$workspace->name} dari {$previous->label()} menjadi {$role->label()}.",
                     workspaceId: $workspace->id,
                 );
+            }
+
+            if (isset($target)) {
+                $this->exportNotifier->ownerAdded($target, $workspace);
             }
 
             return $locked;

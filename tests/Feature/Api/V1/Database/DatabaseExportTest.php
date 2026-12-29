@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\Auth\ChangePasswordAction;
 use App\Actions\Workspace\ChangeWorkspaceMemberRoleAction;
 use App\Actions\Workspace\RespondToWorkspaceInvitationAction;
 use App\Enums\AgentCommandType;
@@ -16,6 +17,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceMember;
+use App\Notifications\Database\DatabaseExportAccessNotification;
 use App\Notifications\Database\DatabaseExportNotification;
 use App\Services\Agent\AgentCommandPayloadMaterializer;
 use App\Services\Auth\SessionGeneration;
@@ -194,6 +196,7 @@ dataset('credentials made inside a session', [
         },
         static function (): array {
             test()->putJson('/api/v1/auth/password', ['password' => 'Kata-Sandi-Pencuri-9', 'password_confirmation' => 'Kata-Sandi-Pencuri-9'])->assertSuccessful();
+            Notification::assertSentTo(auth()->user(), DatabaseExportAccessNotification::class);
 
             return ['password' => 'Kata-Sandi-Pencuri-9'];
         },
@@ -260,8 +263,15 @@ test('a confirmation with a credential made inside the session gets no export fo
 
 test('an account that another owner made an owner waits a day', function (Closure $makeOwner): void {
     $this->travelTo(now()->startOfSecond());
+    config()->set('sakala.email_delivery_enabled', true);
+    $second = User::factory()->create();
+    addWorkspaceMember($this->team['workspace'], $second, WorkspaceRole::Owner);
     $account = User::factory()->create();
     $makeOwner($this->team['workspace'], $this->team['owner'], $account);
+    // The day is for the others to act, so they all hear of it, whoever's session did it.
+    Notification::assertSentTo([$this->team['owner'], $second], DatabaseExportAccessNotification::class, static fn (DatabaseExportAccessNotification $notice, array $channels): bool => in_array('mail', $channels, true) && $notice->ownerName === $account->name);
+    Notification::assertNotSentTo($account, DatabaseExportAccessNotification::class);
+
     $export = DatabaseExport::factory()->of($this->database)->create(['created_at' => now()->subHour()]);
     exportSession($account);
 
@@ -295,6 +305,18 @@ test('an account that another owner made an owner waits a day', function (Closur
         app(ChangeWorkspaceMemberRoleAction::class)->handle($owner, $workspace, $member, WorkspaceRole::Owner);
     }],
 ]);
+
+test('the notices about who can export later stay off with exports', function (): void {
+    config()->set('sakala.database_exports.enabled', false);
+    $account = User::factory()->create();
+    $member = addWorkspaceMember($this->team['workspace'], $account, WorkspaceRole::Member);
+    app(ChangeWorkspaceMemberRoleAction::class)->handle($this->team['owner'], $this->team['workspace'], $member, WorkspaceRole::Owner);
+    app(ChangePasswordAction::class)->handle(User::factory()->create(['password' => null]), 'Kata-Sandi-Baru-9');
+
+    Notification::assertSentTimes(DatabaseExportAccessNotification::class, 0);
+    // The wait itself counts from here, also when exports are turned on later.
+    expect($member->fresh()->owner_since)->not->toBeNull();
+});
 
 test('changing an existing password does not hold up exports', function (): void {
     exportSession($this->team['owner']);

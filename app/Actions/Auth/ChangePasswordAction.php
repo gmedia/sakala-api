@@ -7,6 +7,7 @@ namespace App\Actions\Auth;
 use App\Actions\ApiToken\RevokeAllApiTokensAction;
 use App\Enums\NotificationCategory;
 use App\Models\User;
+use App\Services\Database\DatabaseExportNotifier;
 use App\Services\Notification\UserNotifier;
 use App\Support\ApiToken\ApiTokenAudit;
 use App\Support\User\AccountAudit;
@@ -26,6 +27,7 @@ final class ChangePasswordAction
 {
     public function __construct(
         private readonly UserNotifier $notifier,
+        private readonly DatabaseExportNotifier $exportNotifier,
         private readonly RevokeAllApiTokensAction $revokeTokens,
     ) {}
 
@@ -51,6 +53,10 @@ final class ChangePasswordAction
             $isFirstPassword ? 'Kata sandi dibuat' : 'Kata sandi diganti',
             'Kata sandi akun Sakala kamu baru saja diperbarui. Kalau ini bukan kamu, segera reset kata sandi.',
         );
+
+        if ($isFirstPassword) {
+            $this->exportNotifier->firstPasswordSet($user);
+        }
 
         return $user;
     }

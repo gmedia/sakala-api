@@ -21,6 +21,7 @@ use App\Enums\TwoFactorNotice;
 use App\Enums\UptimeFailureReason;
 use App\Enums\WorkspaceQuota;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Notifications\Abuse\AbuseReportReceivedNotification;
 use App\Notifications\Abuse\SuspensionAppealDecidedNotification;
 use App\Notifications\Account\AccountDeletedNotification;
@@ -33,6 +34,7 @@ use App\Notifications\Auth\ResetPasswordNotification;
 use App\Notifications\Auth\VerifyEmailNotification;
 use App\Notifications\Classroom\ClassroomInvitationNotification;
 use App\Notifications\Classroom\ClassroomLifecycleNotification;
+use App\Notifications\Database\DatabaseExportAccessNotification;
 use App\Notifications\Database\DatabaseExportNotification;
 use App\Notifications\Edge\EdgeRecoveredNotification;
 use App\Notifications\Edge\EdgeUnhealthyNotification;
@@ -354,6 +356,20 @@ final class MailPreviewCatalog
             'database-export-requested' => [
                 'trigger' => 'Pemilik workspace meminta berkas isi database, saat pengiriman email menyala',
                 'notification' => new DatabaseExportNotification(DatabaseExportNotice::Requested, $databaseId, 'toko', $workspaceId, 'Tim Proyek Akhir', 'Rina Wulandari', CarbonImmutable::parse('2027-01-12 03:00:00', 'UTC')),
+                'notifiable' => $user,
+            ],
+            'database-export-new-owner' => [
+                'trigger' => 'Pemilik workspace menjadikan akun lain pemilik, saat ekspor database menyala',
+                'notification' => DatabaseExportAccessNotification::newOwner(
+                    (new User)->forceFill(['name' => 'Rina Wulandari']),
+                    (new Workspace)->forceFill(['id' => $workspaceId, 'name' => 'Tim Proyek Akhir']),
+                    CarbonImmutable::parse('2027-01-12 03:00:00', 'UTC'),
+                ),
+                'notifiable' => $user,
+            ],
+            'database-export-first-password' => [
+                'trigger' => 'Akun tanpa kata sandi membuat kata sandi pertamanya, saat ekspor database menyala',
+                'notification' => DatabaseExportAccessNotification::firstPassword(CarbonImmutable::parse('2027-01-12 03:00:00', 'UTC')),
                 'notifiable' => $user,
             ],
             'database-export-link-issued' => [

@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceMember;
+use App\Services\Database\DatabaseExportNotifier;
 use App\Services\Notification\UserNotifier;
 use App\Support\Workspace\WorkspaceAudit;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +37,7 @@ final class RespondToWorkspaceInvitationAction
 {
     public function __construct(
         private readonly UserNotifier $notifier,
+        private readonly DatabaseExportNotifier $exportNotifier,
     ) {}
 
     public function accept(User $user, WorkspaceInvitation $invitation, ?string $token): Workspace
@@ -91,6 +93,10 @@ final class RespondToWorkspaceInvitationAction
                 invitationId: $locked->id,
                 workspaceId: $workspace->id,
             );
+
+            if ($locked->role === WorkspaceRole::Owner) {
+                $this->exportNotifier->ownerAdded($user, $workspace);
+            }
 
             /** @var Workspace */
             return $user->workspaces()->withSummaryCounts()->withTwoFactorStateOf($user)->whereKey($workspace->id)->firstOrFail();
