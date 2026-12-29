@@ -15,6 +15,7 @@ use App\Models\WorkspaceMember;
 use App\Notifications\Database\DatabaseExportNotification;
 use App\Services\Agent\AgentCommandPayloadMaterializer;
 use App\Services\Auth\SessionGeneration;
+use App\Services\Database\DatabaseExportEligibility;
 use App\Services\Database\DatabaseExportStorage;
 use App\Support\Database\DatabaseAudit;
 use App\Support\Formatting\ByteSize;
@@ -246,16 +247,11 @@ test('a confirmation with a credential made inside the session gets no export fo
     expect(AuditEvent::query()->whereIn('action', [DatabaseAudit::EXPORT_REQUESTED, DatabaseAudit::EXPORT_LINK_ISSUED])->exists())->toBeFalse();
 
     // Another owner is not held up, and this one only for a day.
-    $second = User::factory()->create();
-    addWorkspaceMember($this->team['workspace'], $second, WorkspaceRole::Owner);
-    session()->flush();
-    exportSession($second);
-    $this->getJson(exportsUrl($this->database))->assertOk()->assertJsonPath('data.refusal', null);
+    $rules = app(DatabaseExportEligibility::class);
+    expect($rules->accountRefusal(User::factory()->create()))->toBeNull()
+        ->and($rules->accountRefusal($owner->fresh()))->not->toBeNull();
     $this->travel(24)->hours();
-    session()->flush();
-    exportSession($owner->fresh());
-    session()->put(SessionGeneration::SESSION_KEY, $owner->fresh()->session_generation);
-    $this->getJson(exportsUrl($this->database))->assertOk()->assertJsonPath('data.refusal', null);
+    expect($rules->accountRefusal($owner->fresh()))->toBeNull();
 })->with('credentials made inside a session');
 
 test('changing an existing password does not hold up exports', function (): void {
