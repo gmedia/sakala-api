@@ -22,9 +22,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => '7a1f0e2d3b4a5968778695a4b3c2d1e0f9a8b7c6', 'commit' => ['message' => 'feat: bucket']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('7a1f0e2d3b4a5968778695a4b3c2d1e0f9a8b7c6', 'feat: bucket'),
     ]);
 });
 

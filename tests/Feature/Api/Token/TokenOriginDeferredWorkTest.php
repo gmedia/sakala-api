@@ -50,9 +50,7 @@ beforeEach(function (): void {
     enableApiTokens();
     Queue::fake();
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => '4e5f60718293a4b5c6d7e8f9012345678a1b2c3d', 'commit' => ['message' => 'feat: later']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('4e5f60718293a4b5c6d7e8f9012345678a1b2c3d', 'feat: later'),
         '*' => Http::response([], 404),
     ]);
 });

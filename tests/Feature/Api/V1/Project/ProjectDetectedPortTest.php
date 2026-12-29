@@ -21,9 +21,7 @@ const DETECTED_PORT_SHA = 'abcdef0123456789abcdef0123456789abcdef01';
 
 beforeEach(function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => DETECTED_PORT_SHA, 'commit' => ['message' => 'feat: serve with nginx']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead(DETECTED_PORT_SHA, 'feat: serve with nginx'),
     ]);
 
     $this->portNode = AgentNode::factory()->create([

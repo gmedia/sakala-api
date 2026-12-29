@@ -43,9 +43,7 @@ beforeEach(function (): void {
     config(['sakala.learn.enabled' => true]);
     Queue::fake();
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => CLASS_LIMIT_SHA, 'commit' => ['message' => 'feat: kelas']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead(CLASS_LIMIT_SHA, 'feat: kelas'),
         // The push test's repository, read with the owner's token.
         'api.github.com/repositories/778' => Http::response(['id' => 778]),
         '*' => Http::response([], 404),

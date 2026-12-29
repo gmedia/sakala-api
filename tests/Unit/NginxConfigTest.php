@@ -2,6 +2,13 @@
 
 declare(strict_types=1);
 
+function leftOutOfAccessLog(string $uri): bool
+{
+    preg_match_all('/^\s*~(\S+) 0;$/m', (string) file_get_contents(base_path('docker/nginx/default.conf')), $patterns);
+
+    return array_any($patterns[1], fn (string $pattern): bool => preg_match('#'.$pattern.'#', $uri) === 1);
+}
+
 test('nginx resolves the php upstream while running, not once at startup', function (): void {
     $config = (string) file_get_contents(base_path('docker/nginx/default.conf'));
 
@@ -39,3 +46,16 @@ test('the abuse report form is left out of the access log', function (): void {
         ->toMatch('#^\s*~\^/api/v1/public/abuse-reports 0;$#m')
         ->toContain('if=$sakala_access_loggable;');
 });
+
+test('the signed links of emails are left out of the access log', function (string $uri): void {
+    expect(leftOutOfAccessLog($uri))->toBeTrue();
+})->with([
+    'verify an address' => '/auth/email/verify/1/abc?expires=1&signature=x',
+    'change an address' => '/auth/email/change/1/abc?expires=1&signature=x',
+    'the button of either' => '/api/v1/public/email/verify?expires=1&signature=x',
+    'end a subscription' => '/api/v1/public/notifications/unsubscribe?signature=x',
+]);
+
+test('other requests stay in the access log', function (string $uri): void {
+    expect(leftOutOfAccessLog($uri))->toBeFalse();
+})->with(['/up', '/auth/google/callback', '/api/v1/auth/login', '/api/v1/app/projects', '/api/v1/public/projects/a/wake']);
