@@ -10,6 +10,7 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ### Added
 
+- **`institutions:invite-campus-accounts`: one invitation email to accounts whose own email is a campus address** (docs/CAMPUS_VERIFICATION.md, "Mengajak akun yang sudah ada"). Only for a verified account email under `.ac.id` on an account that never used campus verification, at most once per account, and refused before 5 January 2027 00:00 WIB, when `privasi-v6` takes effect. `--dry-run` prints counts only; `--leave-out=<id>` records an objection. Nothing runs it on its own. Migration `2026_12_28_000001` creates `campus_invitations`; the account export gains `account.campus_invitation_sent_at` and `account.campus_invitation_opted_out_at`.
 - **New accounts with a campus address hear about campus verification.** The email that verifies the address at registration gains one sentence, with the numbers of the installed profile, while campus verification is on and has places left. No other email, and nothing for existing accounts.
 - `GET auth/institution-verification` (and the other answers of that endpoint) gains `account_email_offer`: `{max_databases, max_database_storage_mb}` when the account's own login email can be verified as a campus address now, else `null`, so the Console can invite without rules of its own.
 

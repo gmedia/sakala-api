@@ -100,6 +100,10 @@ final class AccountExportResource extends JsonResource
                     'ended_at' => $claim->ended_at?->toAtomString(),
                     'created_at' => $claim->created_at?->toAtomString(),
                 ])->all(),
+                /** When the one-time campus invitation email was sent (ADR-025); null when it was not. */
+                'campus_invitation_sent_at' => $user->campusInvitation?->sent_at?->toAtomString(),
+                /** When this account's objection to that email was recorded; null without one. */
+                'campus_invitation_opted_out_at' => $user->campusInvitation?->opted_out_at?->toAtomString(),
                 /**
                  * Places in classes (ADR-026): the class, the status, the student number given when joining (this
                  * account's own; never another participant's), when, and this account's submissions with their
