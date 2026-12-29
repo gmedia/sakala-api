@@ -7,6 +7,7 @@ use App\Enums\ClassroomEnrollmentStatus;
 use App\Enums\WorkspaceRole;
 use App\Models\ClassroomEnrollment;
 use App\Models\ClassroomStaff;
+use App\Models\DatabaseExport;
 use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
 use App\Models\ManagedBucket;
@@ -73,6 +74,7 @@ test('every route into a requiring team refuses an owner without two-factor auth
         'source' => ClassroomEnrollmentSource::Csv,
         'invited_email' => fake()->unique()->safeEmail(),
     ])->id;
+    $database = ManagedDatabase::factory()->inWorkspace($team)->create();
     $ids = [
         'workspace' => $team->id,
         'member' => WorkspaceMember::query()->where('workspace_id', $team->id)->where('user_id', $compliant->id)->value('id'),
@@ -83,7 +85,8 @@ test('every route into a requiring team refuses an owner without two-factor auth
         'schedule' => $schedule->id,
         'run' => ScheduleRun::factory()->for($schedule, 'schedule')->create()->id,
         'domain' => ProjectDomain::factory()->for($project)->create()->id,
-        'database' => ManagedDatabase::factory()->inWorkspace($team)->create()->id,
+        'database' => $database->id,
+        'export' => DatabaseExport::factory()->of($database)->create()->id,
         'bucket' => ManagedBucket::factory()->inWorkspace($team)->create()->id,
         'valkey' => ManagedValkey::factory()->inWorkspace($team)->create()->id,
         'classroom' => $classroom->id,
@@ -99,6 +102,7 @@ test('every route into a requiring team refuses an owner without two-factor auth
         'expires_at' => now()->addDay(),
     ])->id;
     enableTwoFactor();
+    enableDatabaseExports();
     requireTwoFactorOf($team);
     $this->actingAs($user, 'web');
 

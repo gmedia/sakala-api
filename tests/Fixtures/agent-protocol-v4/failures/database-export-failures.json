@@ -93,6 +93,20 @@
   {
     "type": "ExportDatabase",
     "body": {
+      "error_code": "database_export_storage_unavailable",
+      "error_message": "RUSTFS_ADDRESS is not an address and port"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
+      "error_code": "database_operation_failed",
+      "error_message": "PostgreSQL refused the statement (SQLSTATE 53100)"
+    }
+  },
+  {
+    "type": "ExportDatabase",
+    "body": {
       "error_code": "database_admin_unavailable",
       "error_message": "the PostgreSQL instance cannot be reached: error connecting to server"
     }

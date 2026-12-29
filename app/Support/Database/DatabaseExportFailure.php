@@ -33,6 +33,8 @@ final class DatabaseExportFailure
 
     public const string STORAGE_FULL = 'database_export_storage_full';
 
+    public const string STORAGE_UNAVAILABLE = 'database_export_storage_unavailable';
+
     public const string UPLOAD_FAILED = 'database_export_upload_failed';
 
     public const string URL_INVALID = 'database_export_url_invalid';
@@ -55,8 +57,10 @@ final class DatabaseExportFailure
         DatabaseCommandFailure::NOT_FOUND,
         DatabaseCommandFailure::CONFLICT,
         DatabaseCommandFailure::ADMIN_UNAVAILABLE,
+        DatabaseCommandFailure::OPERATION_FAILED,
         self::URL_INVALID,
         self::BUSY,
+        self::STORAGE_UNAVAILABLE,
         self::DISK_FULL,
         self::DATABASE_TOO_LARGE,
         ExpireAgentCommandsAction::CODE_QUEUE_EXPIRED,
@@ -81,6 +85,7 @@ final class DatabaseExportFailure
             self::BUSY, ExpireAgentCommandsAction::CODE_QUEUE_EXPIRED => 'Server database belum sempat mengerjakan ekspor ini, jadi ekspor dibatalkan. Coba lagi nanti.',
             DatabaseCommandFailure::ADMIN_UNAVAILABLE => 'Server database tidak menjawab, jadi ekspor belum dibuat. Coba lagi nanti.',
             FailAgentCommandAction::CODE_CANCELLED, ExpireAgentCommandsAction::CODE_LEASE_EXPIRED => 'Ekspor terhenti di tengah jalan karena server database dimulai ulang atau tidak menjawab. Database tidak berubah. Coba lagi.',
+            self::STORAGE_UNAVAILABLE => 'Penyimpanan berkas ekspor tidak menjawab, jadi ekspor belum dibuat. Coba lagi nanti.',
             self::UPLOAD_FAILED => 'Berkas ekspor gagal disimpan. Database tidak berubah. Coba lagi beberapa saat lagi.',
             default => 'Ekspor gagal dibuat. Database tidak berubah. Coba lagi; kalau terulang, hubungi admin Sakala.',
         };
