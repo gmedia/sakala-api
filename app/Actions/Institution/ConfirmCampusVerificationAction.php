@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Actions\Institution;
 
+use App\Data\Institution\CampusEmailData;
 use App\Enums\InstitutionVerificationStatus;
 use App\Exceptions\Institution\CampusEmailDomainBlockedException;
+use App\Exceptions\Institution\CampusEmailNotEligibleException;
 use App\Exceptions\Institution\CampusEmailRevokedException;
 use App\Exceptions\Institution\CampusEmailTakenException;
+use App\Exceptions\Institution\CampusVerificationAccountUnverifiedException;
 use App\Exceptions\Institution\CampusVerificationCodeInvalidException;
 use App\Exceptions\Institution\CampusVerificationFullException;
 use App\Exceptions\Institution\CampusVerificationUnavailableException;
@@ -21,13 +24,18 @@ use App\Services\Institution\CampusVerificationCode;
 use App\Services\Institution\CampusVerificationPolicy;
 use App\Support\Institution\InstitutionAudit;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Confirms the account's pending claim with its 6-digit code (ADR-025).
+ * Makes a campus address `verified` for an account: the only place that does
+ * (ADR-025). The proof of the mailbox is either the 6-digit code of the
+ * pending claim, or, for an account that just registered with that address,
+ * the button that verified its login email (ConfirmEmailVerificationAction).
+ * Everything after the proof is the same: activate().
  *
- * A right code makes the claim `verified` for 12 months and attaches the
+ * A right proof makes the claim `verified` for 12 months and attaches the
  * campus profile to the personal workspace, unless an admin's profile is
  * there. The account's previous active claim, if any, becomes `released` in
  * the same transaction, so changing or renewing the address leaves no gap.
@@ -51,6 +59,11 @@ final class ConfirmCampusVerificationAction
 
     private const TAKEN = 'taken';
 
+    /** What proved the mailbox, in the audit event. */
+    private const PROOF_CODE = 'code';
+
+    private const PROOF_LOGIN_EMAIL = 'login_email';
+
     /** The partial unique index on active addresses, as PostgreSQL and SQLite name it in the error. */
     private const ACTIVE_EMAIL_INDEX_MARKERS = ['institution_verifications_active_email_unique', 'institution_verifications.canonical_email'];
 
@@ -72,8 +85,34 @@ final class ConfirmCampusVerificationAction
      */
     public function handle(User $user, string $code): void
     {
+        $this->run(fn (): string => $this->confirm($user, $code));
+    }
+
+    /**
+     * Claims the account's own login email, whose mailbox the caller has just
+     * seen proven. Never call it for an address verified earlier. Does nothing
+     * when the account already holds an active claim.
+     *
+     * @throws CampusVerificationAccountUnverifiedException When $email is not the account's verified email any more.
+     * @throws CampusEmailNotEligibleException
+     * @throws CampusVerificationFullException
+     * @throws CampusEmailTakenException
+     * @throws CampusEmailDomainBlockedException
+     * @throws CampusEmailRevokedException
+     * @throws CampusVerificationUnavailableException
+     */
+    public function handleLoginEmail(User $user, string $email): void
+    {
+        $match = $this->matcher->match($email);
+
+        $this->run(fn (): string => $this->claimLoginEmail($user, $email, $match));
+    }
+
+    /** @param  Closure(): string  $claim */
+    private function run(Closure $claim): void
+    {
         try {
-            $outcome = DB::transaction(fn (): string => $this->confirm($user, $code));
+            $outcome = DB::transaction($claim);
         } catch (UniqueConstraintViolationException $exception) {
             if (! self::isActiveEmailConflict($exception)) {
                 throw $exception;
@@ -122,6 +161,40 @@ final class ConfirmCampusVerificationAction
             return self::INVALID;
         }
 
+        return $this->activate($user, $claim, $profile, $now, self::PROOF_CODE);
+    }
+
+    private function claimLoginEmail(User $user, string $email, CampusEmailData $match): string
+    {
+        $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+        if ($locked->email_verified_at === null || $locked->email !== $email) {
+            throw new CampusVerificationAccountUnverifiedException;
+        }
+
+        $profile = $this->grant->profile() ?? throw new CampusVerificationUnavailableException;
+
+        if (InstitutionVerification::query()->where('user_id', $user->id)->active()->exists()) {
+            return self::OK;
+        }
+
+        // Not saved until activate() accepts it, so a refusal leaves no claim behind.
+        $claim = new InstitutionVerification([
+            'user_id' => $user->id,
+            'kind' => InstitutionVerification::KIND_CAMPUS_EMAIL,
+            'status' => InstitutionVerificationStatus::Pending,
+            'email' => $match->email,
+            'canonical_email' => $match->canonical,
+            'institution_domain' => $match->institutionDomain,
+            'code_attempts' => 0,
+        ]);
+
+        return $this->activate($user, $claim, $profile, CarbonImmutable::now(), self::PROOF_LOGIN_EMAIL);
+    }
+
+    /** Turns a proven claim into the account's active one, under the account's row lock. Changes nothing when it refuses. */
+    private function activate(User $user, InstitutionVerification $claim, LimitProfile $profile, CarbonImmutable $now, string $proof): string
+    {
         $host = substr((string) strrchr((string) $claim->email, '@'), 1);
 
         if ($this->matcher->blocked($host)) {
@@ -177,6 +250,7 @@ final class ConfirmCampusVerificationAction
             'renewal' => $previous !== null,
             'replaced_verification_id' => $previous?->id,
             'profile_applied' => $applied,
+            'proof' => $proof,
         ]);
 
         if ($previous === null) {

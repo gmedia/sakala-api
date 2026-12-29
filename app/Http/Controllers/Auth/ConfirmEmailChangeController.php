@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Auth;
 
-use App\Actions\Auth\ConfirmEmailChangeAction;
+use App\Actions\Auth\OpenEmailLinkAction;
 use App\Http\Controllers\Controller;
 use App\Services\Auth\ConsoleAuthenticationRedirect;
 use Illuminate\Http\Request;
@@ -16,12 +16,12 @@ final class ConfirmEmailChangeController extends Controller
         Request $request,
         string $user,
         string $hash,
-        ConfirmEmailChangeAction $action,
+        OpenEmailLinkAction $action,
         ConsoleAuthenticationRedirect $redirect,
     ): RedirectResponse {
         return redirect()->away(
-            $action->handle($request, (int) $user, $hash)
-                ? $redirect->emailChangeSuccess()
+            $request->hasValidSignature()
+                ? $action->emailChange((int) $user, $hash, $request->integer('expires'))
                 : $redirect->emailChangeError(),
         );
     }

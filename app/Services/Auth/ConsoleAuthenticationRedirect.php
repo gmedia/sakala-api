@@ -140,6 +140,21 @@ final class ConsoleAuthenticationRedirect
         return $this->url('/notifications/unsubscribe').($signedQuery === '' ? '' : '?'.$signedQuery);
     }
 
+    /**
+     * The page whose button verifies the login email. Like the unsubscribe
+     * page, it POSTs this signed query back unchanged (EmailLinkConfirmation).
+     */
+    public function emailVerificationConfirm(string $signedQuery): string
+    {
+        return $this->url('/verify-email').'?'.$signedQuery;
+    }
+
+    /** The page whose button applies an email change, with a signed query of the same kind. */
+    public function emailChangeConfirm(string $signedQuery): string
+    {
+        return $this->url('/confirm-email-change').'?'.$signedQuery;
+    }
+
     public function login(): string
     {
         return $this->url('/login');

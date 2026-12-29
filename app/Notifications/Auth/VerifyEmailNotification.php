@@ -7,6 +7,7 @@ namespace App\Notifications\Auth;
 use App\Models\User;
 use App\Notifications\Messages\SakalaMailMessage;
 use App\Services\Institution\CampusLoginEmailOffer;
+use App\Services\Institution\CampusSignupVerification;
 use App\Support\Institution\CampusLimitsCopy;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Bus\Queueable;
@@ -58,8 +59,18 @@ final class VerifyEmailNotification extends VerifyEmail implements ShouldQueueAf
     /** For a campus address while campus verification can be started (ADR-025). An extra: when it cannot be looked up, the email goes out without it. */
     private function campusSentence(mixed $notifiable): ?string
     {
+        if (! $notifiable instanceof User) {
+            return null;
+        }
+
+        $signup = app(CampusSignupVerification::class)->offerFor($notifiable);
+
+        if ($signup !== null) {
+            return 'Karena ini alamat kampus, tombol di halaman yang terbuka juga menyalakan verifikasi kampus, yang memberi workspace pribadimu '.CampusLimitsCopy::databases($signup).' dan bisa kamu lepas kapan saja di Pengaturan, tab Kampus.';
+        }
+
         try {
-            $offer = $notifiable instanceof User ? app(CampusLoginEmailOffer::class)->forNewAccount($notifiable) : null;
+            $offer = app(CampusLoginEmailOffer::class)->forNewAccount($notifiable);
         } catch (Throwable $exception) {
             report($exception);
 
