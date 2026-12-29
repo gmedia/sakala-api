@@ -18,6 +18,7 @@ use App\Models\Feedback;
 use App\Models\GithubInstallation;
 use App\Models\InstitutionVerification;
 use App\Models\LegalAcceptance;
+use App\Models\ManagedDatabase;
 use App\Models\OAuthAccount;
 use App\Models\PersonalAccessToken;
 use App\Models\Project;
@@ -175,6 +176,16 @@ final class AccountExportResource extends JsonResource
                 'thumbnail_url' => $project->thumbnail_url,
                 'created_at' => $project->created_at?->toAtomString(),
                 'deleted_at' => $project->deleted_at?->toAtomString(),
+            ])->all(),
+            // The contents are not here: an owner downloads them on the database's page.
+            'databases' => $data->databases->map(static fn (ManagedDatabase $database): array => [
+                'id' => $database->id,
+                'name' => $database->name,
+                'engine' => $database->engine->value,
+                'status' => $database->status->value,
+                'size_bytes' => $database->size_bytes,
+                'size_checked_at' => $database->size_checked_at?->toAtomString(),
+                'created_at' => $database->created_at?->toAtomString(),
             ])->all(),
             'deployments' => $data->deployments->map(static fn (Deployment $deployment): array => [
                 'id' => $deployment->id,

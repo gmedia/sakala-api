@@ -15,6 +15,7 @@ use App\Models\AbuseReport;
 use App\Models\AgentNode;
 use App\Models\EdgeToken;
 use App\Models\Project;
+use App\Services\Database\DatabaseExportStorage;
 use App\Support\System\SchedulerHeartbeat;
 use App\Support\Usage\UsageDay;
 use Carbon\CarbonImmutable;
@@ -143,6 +144,7 @@ test('a healthy platform reports ok on every check and exits 0', function (): vo
                 'usage_metering' => ['status' => 'skipped', 'usage_last_metered_day' => null, 'expected_day' => null],
                 'realtime' => ['status' => 'skipped', 'reachable' => null],
                 'abuse_reports' => ['status' => 'skipped', 'open' => 0, 'urgent' => 0, 'urgent_reports' => []],
+                'database_exports' => ['status' => 'skipped', 'readable' => null, 'files' => null, 'overdue' => null],
             ],
         ]);
 });
@@ -470,4 +472,25 @@ test('an older unmetered day is a problem, a day while metering was off is not',
     usageCapacityDay($node, '2026-12-26');
     app(MeterUsageDayAction::class)->handle(UsageDay::fromDate('2026-12-26'));
     expect(platformHealth()[1]['checks']['usage_metering'])->toBe(['status' => 'problem', 'usage_last_metered_day' => '2026-12-26', 'expected_day' => '2026-12-26']);
+});
+
+test('a database export that outlived its time, or a bucket that cannot be read, is a problem', function (): void {
+    expect(platformHealth()[1]['checks']['database_exports'])->toBe(['status' => 'skipped', 'readable' => null, 'files' => null, 'overdue' => null]);
+
+    $bucket = enableDatabaseExports();
+    $bucket->keys[DatabaseExportStorage::newKey(now()->subHour()->toImmutable())] = true;
+    expect(platformHealth()[1]['checks']['database_exports'])->toBe(['status' => 'ok', 'readable' => true, 'files' => 1, 'overdue' => 0]);
+
+    // Also with the feature off: the file is still there.
+    config()->set('sakala.database_exports.enabled', false);
+    $overdue = DatabaseExportStorage::newKey(now()->subHours(3)->toImmutable());
+    $bucket->keys[$overdue] = true;
+    $bucket->keys['something-else'] = true;
+    $report = platformHealth()[1];
+    expect($report['status'])->toBe('problem')
+        ->and($report['checks']['database_exports'])->toBe(['status' => 'problem', 'readable' => true, 'files' => 3, 'overdue' => 2])
+        ->and(json_encode($report))->not->toContain($overdue);
+
+    $bucket->down = true;
+    expect(platformHealth()[1]['checks']['database_exports'])->toBe(['status' => 'problem', 'readable' => false, 'files' => null, 'overdue' => null]);
 });

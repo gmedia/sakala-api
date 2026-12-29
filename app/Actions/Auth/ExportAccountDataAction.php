@@ -9,6 +9,7 @@ use App\Enums\WorkspaceRole;
 use App\Models\AbuseReport;
 use App\Models\Deployment;
 use App\Models\EnvironmentVariable;
+use App\Models\ManagedDatabase;
 use App\Models\PersonalAccessToken;
 use App\Models\Project;
 use App\Models\ProjectUsageDay;
@@ -53,6 +54,10 @@ final class ExportAccountDataAction
             ? new Collection
             : Project::withTrashed()->where('workspace_id', $personalId)->latest('id')->limit($max + 1)->get();
         $projectIds = $projects->pluck('id')->all();
+        // Names and sizes only: what a database holds is downloaded on its own page.
+        $databases = $personalId === null
+            ? new Collection
+            : ManagedDatabase::query()->where('workspace_id', $personalId)->latest('id')->limit($max + 1)->get();
         $deployments = Deployment::query()->whereIn('project_id', $projectIds)->latest('id')->limit($max + 1)->get();
         $variables = EnvironmentVariable::query()->whereIn('project_id', $projectIds)->latest('id')->limit($max + 1)->get();
         $notifications = $user->notifications()->latest()->limit($max + 1)->get();
@@ -79,6 +84,7 @@ final class ExportAccountDataAction
 
         $truncated = array_keys(array_filter([
             'projects' => $projects->count() > $max,
+            'databases' => $databases->count() > $max,
             'deployments' => $deployments->count() > $max,
             'environment_variables' => $variables->count() > $max,
             'notifications' => $notifications->count() > $max,
@@ -93,6 +99,7 @@ final class ExportAccountDataAction
             exportedAt: CarbonImmutable::now(),
             user: $user,
             projects: $projects->take($max),
+            databases: $databases->take($max),
             deployments: $deployments->take($max),
             environmentVariables: $variables->take($max),
             notifications: $notifications->take($max),

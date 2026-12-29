@@ -20,11 +20,14 @@ use App\Models\Project;
 use App\Models\ProjectControlRequest;
 use App\Models\ProjectSchedule;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Notifications\Project\ProjectSuspendedNotification;
 use App\Services\Abuse\DetectorRules;
+use App\Services\Database\DatabaseExportBlock;
 use App\Services\Notification\UserNotifier;
 use App\Services\Schedule\ScheduleRunCanceller;
 use App\Support\Abuse\SuspensionContact;
+use App\Support\Database\RowLock;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -38,6 +41,7 @@ final class SuspendProjectAction
         private readonly RecordUsageSignalAction $recordAction,
         private readonly UserNotifier $notifier,
         private readonly ValkeySuspensionLock $valkeyLocks,
+        private readonly DatabaseExportBlock $databaseExports,
     ) {}
 
     private function findExistingRequest(
@@ -145,6 +149,10 @@ final class SuspendProjectAction
             $data,
             $recorded,
         ): ProjectControlResultData {
+            // The workspace before the project, as every path that takes both
+            // (ContainerSlotLock): its database exports close with this.
+            Workspace::query()->whereKey($project->workspace_id)->lock(RowLock::NO_KEY_UPDATE)->first(['id']);
+
             /** @var Project $lockedProject */
             $lockedProject = Project::query()
                 ->lockForUpdate()
@@ -199,6 +207,7 @@ final class SuspendProjectAction
             $lockedProject->update([
                 'status' => ProjectStatus::Suspended,
             ]);
+            $this->databaseExports->close($lockedProject->workspace_id);
 
             // A suspension sleeps the project, and a sleep leaves running jobs
             // alone (ADR-022), so its open schedule runs are stopped here.

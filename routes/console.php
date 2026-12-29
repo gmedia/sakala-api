@@ -30,6 +30,7 @@ use App\Console\Commands\SettleInspectionHoldsCommand;
 use App\Console\Commands\SleepIdleProjectsCommand;
 use App\Console\Commands\SnapshotStorageUsageCommand;
 use App\Console\Commands\SweepClassroomsCommand;
+use App\Console\Commands\SweepDatabaseExportsCommand;
 use App\Console\Commands\SweepInstitutionVerificationsCommand;
 use App\Console\Commands\TakeAssignmentSnapshotsCommand;
 use App\Console\Commands\UptimeSweepCommand;
@@ -137,6 +138,15 @@ Schedule::command(SweepInstitutionVerificationsCommand::class)
 Schedule::command(TakeAssignmentSnapshotsCommand::class)
     ->everyMinute()
     ->withoutOverlapping()
+    ->onOneServer();
+
+// Files of "Unduh isi database" past their 24 hours, and objects without a
+// live export. A link refuses an expired file by itself, so a quarter of an
+// hour only bounds how long the file outlives its promise. Runs whatever
+// SAKALA_DATABASE_EXPORTS_ENABLED says: turned off, files still have to go.
+Schedule::command(SweepDatabaseExportsCommand::class)
+    ->everyFifteenMinutes()
+    ->withoutOverlapping(30)
     ->onOneServer();
 
 // Recomputes the previous and current hour, so every five minutes keeps the

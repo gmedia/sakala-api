@@ -141,6 +141,18 @@
               }
             }
           }
+        },
+        "database_exports": {
+          "$ref": "#/$defs/check",
+          "if": { "$ref": "#/$defs/ran" },
+          "then": {
+            "required": ["readable", "files", "overdue"],
+            "properties": {
+              "readable": { "type": ["boolean", "null"] },
+              "files": { "type": ["integer", "null"], "minimum": 0 },
+              "overdue": { "type": ["integer", "null"], "minimum": 0 }
+            }
+          }
         }
       }
     }

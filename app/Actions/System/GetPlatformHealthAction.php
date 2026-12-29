@@ -16,6 +16,8 @@ use App\Models\AbuseReport;
 use App\Models\AgentNode;
 use App\Models\EdgeToken;
 use App\Services\Abuse\AbuseReportRules;
+use App\Services\Database\DatabaseExportRules;
+use App\Services\Database\DatabaseExportStorage;
 use App\Services\Realtime\ReverbAvailability;
 use App\Services\Usage\UsageCalendar;
 use App\Services\Usage\UsagePolicy;
@@ -56,6 +58,7 @@ final class GetPlatformHealthAction
         private readonly SchedulerHeartbeat $heartbeat,
         private readonly UsageCalendar $usageCalendar,
         private readonly ReverbAvailability $reverb,
+        private readonly DatabaseExportStorage $databaseExports,
     ) {}
 
     public function handle(): PlatformHealthData
@@ -71,6 +74,7 @@ final class GetPlatformHealthAction
             'usage_metering' => $this->attempt(fn (): PlatformCheckData => $this->usageMetering($now)),
             'realtime' => $this->attempt(fn (): PlatformCheckData => $this->realtime()),
             'abuse_reports' => $this->attempt(fn (): PlatformCheckData => $this->abuseReports()),
+            'database_exports' => $this->attempt(fn (): PlatformCheckData => $this->databaseExports($now)),
         ]);
     }
 
@@ -314,6 +318,33 @@ final class GetPlatformHealthAction
                 'received_at' => $report->created_at?->toIso8601ZuluString(),
             ])->values()->all(),
         ]);
+    }
+
+    /**
+     * Files with the contents of a database must be gone after their
+     * lifetime. One that is not, although three layers delete them, or a
+     * bucket nobody can look into, is a problem also while exports are off.
+     * Skipped until the operator set the bucket up.
+     */
+    private function databaseExports(CarbonImmutable $now): PlatformCheckData
+    {
+        if (! DatabaseExportStorage::isConfigured()) {
+            return new PlatformCheckData(PlatformCheckStatus::Skipped, ['readable' => null, 'files' => null, 'overdue' => null]);
+        }
+
+        try {
+            $keys = $this->databaseExports->keys();
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return new PlatformCheckData(PlatformCheckStatus::Problem, ['readable' => false, 'files' => null, 'overdue' => null]);
+        }
+
+        $deadline = $now->subHours(DatabaseExportRules::OVERDUE_HOURS)->getTimestamp();
+        // A name the API never gives has no lifetime, so it is overdue at once.
+        $overdue = count(array_filter($keys, static fn (string $key): bool => (DatabaseExportStorage::expiryOf($key) ?? 0) < $deadline));
+
+        return PlatformCheckData::found($overdue > 0, ['readable' => true, 'files' => count($keys), 'overdue' => $overdue]);
     }
 
     private function ageInSeconds(CarbonImmutable $moment, CarbonImmutable $now): int
