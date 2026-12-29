@@ -4,6 +4,10 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+### Changed
+
+- **The head of a project's branch is read from the branch itself** (`GET /repos/{owner}/{repo}/branches/{branch}`), and only a branch with exactly the project's branch name counts, for GitHub App and public repositories. A project whose saved name is no branch answers `422` on `branch` and has to choose one in its settings. A branch missing from a repository the GitHub App can still read now answers that `422` too, no longer `409` as if access were lost. Deploying a chosen commit compares it with the SHA of that head, which takes one GitHub request more unless the commit is the head.
+
 ## [0.18.0] - 2026-12-29
 
 ### Added

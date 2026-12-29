@@ -31,9 +31,7 @@ const X36_HEAD = '9e1f0c2b3a4d5e6f708192a3b4c5d6e7f8091a2b';
 beforeEach(function (): void {
     Mail::fake();
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => X36_HEAD, 'commit' => ['message' => 'feat: express server']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead(X36_HEAD, 'feat: express server'),
     ]);
     config(['sakala.deployments.inspection_wait_seconds' => 900]);
 
