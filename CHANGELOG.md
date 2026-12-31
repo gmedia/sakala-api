@@ -4,6 +4,8 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-31
+
 ### Changed
 
 - **The head of a project's branch is read from the branch itself** (`GET /repos/{owner}/{repo}/branches/{branch}`), and only a branch with exactly the project's branch name counts, for GitHub App and public repositories. A project whose saved name is no branch answers `422` on `branch` and has to choose one in its settings. A branch missing from a repository the GitHub App can still read now answers that `422` too, no longer `409` as if access were lost. Deploying a chosen commit compares it with the SHA of that head, which takes one GitHub request more unless the commit is the head.
@@ -644,7 +646,8 @@ All notable changes to Sakala API will be documented in this file. The format fo
 - A correctly signed GitHub webhook whose `X-GitHub-Delivery` is not a UUID gets `422` instead of a 500 from PostgreSQL.
 - A manual deployment of a commit whose first line is longer than 500 characters no longer gets a 500 from PostgreSQL. `commit_message` is now the first line without control characters, cut to 500 characters, for manual and push deployments alike; a push used to keep the whole multi-line message.
 
-[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/gmedia/sakala-api/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/gmedia/sakala-api/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/gmedia/sakala-api/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/gmedia/sakala-api/compare/v0.16.0...v0.16.1
