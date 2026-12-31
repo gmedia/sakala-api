@@ -57,9 +57,7 @@ function tokenApiSetUp(): void
     config()->set('sakala.runtime_log_search.enabled', true);
 
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => '3e91b22a2e560a9f42b9d0921ca9b66c94462e5d', 'commit' => ['message' => 'feat: from the CLI']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('3e91b22a2e560a9f42b9d0921ca9b66c94462e5d', 'feat: from the CLI'),
         '*' => Http::response([], 404),
     ]);
 }

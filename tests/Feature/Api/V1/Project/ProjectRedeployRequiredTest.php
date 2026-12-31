@@ -20,9 +20,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => '5b7c2a9d0e1f23456789abcdef0123456789abcd', 'commit' => ['message' => 'feat: fingerprint']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead('5b7c2a9d0e1f23456789abcdef0123456789abcd', 'feat: fingerprint'),
     ]);
 });
 

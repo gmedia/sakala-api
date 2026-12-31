@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Auth;
 
-use App\Actions\Auth\VerifyEmailAction;
+use App\Actions\Auth\OpenEmailLinkAction;
 use App\Http\Controllers\Controller;
 use App\Services\Auth\ConsoleAuthenticationRedirect;
 use Illuminate\Http\Request;
@@ -16,13 +16,13 @@ final class VerifyEmailController extends Controller
         Request $request,
         string $user,
         string $hash,
-        VerifyEmailAction $action,
+        OpenEmailLinkAction $action,
         ConsoleAuthenticationRedirect $redirect,
     ): RedirectResponse {
-        if (! $action->handle($request, (int) $user, $hash)) {
-            return redirect()->away($redirect->emailVerificationError());
-        }
-
-        return redirect()->away($redirect->emailVerificationSuccess());
+        return redirect()->away(
+            $request->hasValidSignature()
+                ? $action->verification((int) $user, $hash, $request->integer('expires'))
+                : $redirect->emailVerificationError(),
+        );
     }
 }

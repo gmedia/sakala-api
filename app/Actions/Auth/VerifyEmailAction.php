@@ -4,53 +4,39 @@ declare(strict_types=1);
 
 namespace App\Actions\Auth;
 
+use App\Enums\EmailVerificationOutcome;
 use App\Models\User;
 use Illuminate\Auth\Events\Verified;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
+/** Marks the login email as verified. The caller has checked the signature of the link. */
 final class VerifyEmailAction
 {
-    public function handle(Request $request, int $userId, string $hash): bool
+    public function handle(int $userId, string $hash): EmailVerificationOutcome
     {
-        if (! $request->hasValidSignature()) {
-            return false;
-        }
+        $verified = null;
 
-        $user = User::query()->find($userId);
+        $outcome = DB::transaction(function () use ($userId, $hash, &$verified): EmailVerificationOutcome {
+            $user = User::query()->lockForUpdate()->find($userId);
 
-        if (! $user instanceof User
-            || ! hash_equals(sha1($user->getEmailForVerification()), $hash)) {
-            return false;
-        }
-
-        $verificationState = DB::transaction(function () use ($user): ?bool {
-            $lockedUser = User::query()
-                ->lockForUpdate()
-                ->find($user->getKey());
-
-            if (! $lockedUser instanceof User) {
-                return false;
+            if (! $user instanceof User || ! hash_equals(sha1($user->getEmailForVerification()), $hash)) {
+                return EmailVerificationOutcome::Invalid;
             }
 
-            if ($lockedUser->hasVerifiedEmail()) {
-                return null;
+            if ($user->hasVerifiedEmail()) {
+                return EmailVerificationOutcome::AlreadyVerified;
             }
 
-            return $lockedUser->markEmailAsVerified();
+            $user->markEmailAsVerified();
+            $verified = $user;
+
+            return EmailVerificationOutcome::Verified;
         });
 
-        if ($verificationState === null) {
-            return true;
+        if ($verified instanceof User) {
+            event(new Verified($verified));
         }
 
-        if ($verificationState === false) {
-            return false;
-        }
-
-        $verifiedUser = $user->fresh() ?? $user;
-        event(new Verified($verifiedUser));
-
-        return true;
+        return $outcome;
     }
 }

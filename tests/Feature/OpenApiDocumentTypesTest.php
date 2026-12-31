@@ -353,3 +353,30 @@ test('usage and quota answers have their counts typed as numbers', function (): 
         expect(untypedOpenApiProperties($schemas[$schema], $schema))->toBe([]);
     }
 });
+
+test('the campus offer for the account email is typed, always present, and nullable', function (): void {
+    $schema = openApiDocumentForTypes()['components']['schemas']['InstitutionVerificationStatusResource'];
+    $offer = $schema['properties']['account_email_offer'];
+
+    expect($schema['required'])->toContain('account_email_offer')
+        ->and($offer['type'])->toBe(['object', 'null'])
+        ->and($offer['properties']['max_databases']['type'])->toBe('integer')
+        ->and($offer['properties']['max_database_storage_mb']['type'])->toBe('integer')
+        ->and($offer['required'])->toBe(['max_databases', 'max_database_storage_mb']);
+});
+
+test('the buttons after an email link are public, take only the signed query, and declare their answers', function (): void {
+    $document = openApiDocumentForTypes();
+
+    foreach (['verify' => ['user', 'hash', 'campus', 'expires', 'signature'], 'change' => ['user', 'hash', 'expires', 'signature']] as $button => $parameters) {
+        $operation = $document['paths']["/v1/public/email/{$button}"]['post'];
+
+        expect(array_column($operation['parameters'], 'name'))->toEqualCanonicalizing($parameters)
+            ->and($operation)->not->toHaveKey('requestBody')
+            ->and(json_encode($operation['responses']))->toContain('EMAIL_LINK_INVALID');
+    }
+
+    expect($document['components']['schemas']['ConfirmedEmailVerificationResource'])
+        ->required->toBe(['email_verified', 'campus_verification'])
+        ->properties->campus_verification->toMatchArray(['type' => ['string', 'null'], 'enum' => ['verified', 'refused', null]]);
+});

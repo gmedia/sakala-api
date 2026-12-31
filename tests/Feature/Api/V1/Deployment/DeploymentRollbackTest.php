@@ -368,7 +368,7 @@ test('a password rotation redeploy of a live rollback keeps its recorded setting
 });
 
 test('a manual redeploy after a rollback runs the project settings again', function (): void {
-    Http::fake(['api.github.com/repos/*/commits*' => Http::response([['sha' => ROLLBACK_NEW_COMMIT, 'commit' => ['message' => 'feat: head']]], 200)]);
+    Http::fake(['api.github.com/repos/*/branches/*' => githubBranchHead(ROLLBACK_NEW_COMMIT, 'feat: head')]);
     ['team' => $team, 'project' => $project, 'old' => $old] = rollbackTwoVersions();
     rollbackSucceed(Deployment::query()->findOrFail($this->actingAs($team['owner'], 'web')->postJson(rollbackUrl($project, $old))->json('data.id')));
 

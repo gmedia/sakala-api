@@ -414,13 +414,14 @@ Jeda berakhir lewat `PATCH /api/v1/app/projects/{project}` dengan `auto_deploy` 
 | --- | --- | --- |
 | `commit_sha` | string atau `null`, opsional | SHA Git, 7 sampai 40 karakter heksadesimal (`CommitReference::PATTERN`); huruf besar dan spasi di ujung dinormalkan. `null` atau tidak dikirim berarti head branch, seperti sebelumnya. Response `commit_sha` selalu SHA lengkap 40 karakter huruf kecil, satu-satunya bentuk yang di-fetch agent. |
 
-Sebelum deployment dibuat, API bertanya ke GitHub `GET /repos/{owner}/{repo}/compare/{branch}...{commit_sha}` (alur publik lewat `GithubPublicReader` tanpa cache segar, project GitHub App dengan token installation). Commit diterima hanya bila `status` `identical` (head branch) atau `behind` (leluhur head), jadi commit yang ada di repository tetapi tidak pernah masuk branch, misalnya commit pull request dari fork yang tetap bisa di-fetch dengan SHA, ditolak. SHA lengkap dan subjek pesan commit diambil dari `merge_base_commit`.
+Sebelum deployment dibuat, API membaca head branch seperti deploy biasa (lihat [Branch project](#branch-project)), lalu bertanya ke GitHub `GET /repos/{owner}/{repo}/compare/{sha_head}...{commit_sha}` (alur publik lewat `GithubPublicReader`, project GitHub App dengan token installation). `commit_sha` lengkap yang sama dengan head tidak perlu dibandingkan. Commit diterima hanya bila `status` `identical` (head branch) atau `behind` (leluhur head), jadi commit yang ada di repository tetapi tidak pernah masuk branch, misalnya commit pull request dari fork yang tetap bisa di-fetch dengan SHA, ditolak. SHA lengkap dan subjek pesan commit diambil dari `merge_base_commit`.
 
 | Kondisi | Jawaban |
 | --- | --- |
 | Format salah (bukan string, kurang dari 7 atau lebih dari 40 karakter, bukan heksadesimal) | `422` pada `commit_sha`, sebelum GitHub ditanya. |
 | Branch project bukan nama branch Git yang sah (`GitBranchName`, hanya mungkin untuk branch yang disimpan sebelum aturan itu) | `422` pada `branch`, sebelum GitHub ditanya. |
-| GitHub menjawab `404` atau `422` (commit tidak dikenal, atau branch hilang) | `422` pada `commit_sha`: "Commit ... tidak ditemukan di repository." Di project GitHub App, `404` dicek sekali lagi dengan `GET /repos/{owner}/{repo}`: bila repository itu juga `404`, aksesnya dicabut dan jawabannya `409` seperti deploy biasa. |
+| Branch project tidak ada, akses repository dicabut, atau GitHub gagal saat head dibaca | Sama dengan deploy biasa, lihat [Branch project](#branch-project). |
+| GitHub menjawab perbandingan dengan `404` atau `422` (commit tidak dikenal) | `422` pada `commit_sha`: "Commit ... tidak ditemukan di repository." |
 | `status` `ahead` atau `diverged` | `422` pada `commit_sha`: "Commit ... bukan bagian dari branch ...". |
 | GitHub gagal | `503 GITHUB_UNAVAILABLE`. |
 | GitHub membatasi | Di alur publik, jawaban tersimpan `GithubPublicReader` (sampai 24 jam) dipakai bila ada; alur GitHub App tidak punya cache. Tanpa jawaban tersimpan, commit diterima hanya bila sama dengan, atau singkatan unik dari, commit yang pernah di-deploy project ini dari branch yang sama (pesannya diambil dari deployment itu). Selain itu `503 GITHUB_RATE_LIMITED`. |
@@ -511,6 +512,22 @@ Batas build per jam hanya menghitung deployment yang mem-build: deployment yang 
 | `fallback_reason` | enum atau `null` | Hanya terisi bila pakai ulang direncanakan dan agent mem-build: `image_missing` (image tidak ada di node), `image_not_owned` (label image menyebut project atau deployment lain), `image_metadata_missing` (image dibuat agent sebelum rilis ini), `invalid_reference` (referensi yang dikirim tidak valid), atau `image_unavailable` (alasan lain yang tidak dikenal API ini). |
 
 Daftar deployment memuat sumbernya sekaligus (eager load), jadi `build` tidak menambah query per baris.
+
+## Branch project
+
+Setiap pembacaan head branch (inspeksi, deploy manual, deploy setelah database siap, deploy ulang setelah rotasi kredensial bila branch project berubah, dan head untuk [commit tertentu](#deploy-commit-tertentu)) memakai satu panggilan `GET /repos/{owner}/{repo}/branches/{branch}`. SHA dan pesan commit diambil dari jawaban yang sama, jadi commit yang di-deploy adalah head dari branch yang baru diperiksa.
+
+Yang menentukan adalah keberadaan branch, bukan bentuk namanya. GitHub mengikuti rename branch dan mengabaikan awalan `refs/heads/` di endpoint ini, jadi API hanya menerima jawaban yang `name`-nya persis sama dengan branch project. Nama lama dari branch yang di-rename dijawab sebagai branch yang tidak ada.
+
+| Kondisi | Deploy | `inspection_error_code` |
+| --- | --- | --- |
+| Tidak ada branch dengan nama itu | `422` pada `branch`: "Branch yang dipilih tidak ditemukan di repository. ..." | `branch_not_found` |
+| Nama yang disimpan tidak sah untuk Git | `422` pada `branch`, sebelum GitHub ditanya | `branch_not_found` |
+| GitHub App tidak lagi punya akses (`404` untuk branch dan untuk `GET /repos/{owner}/{repo}`) | `409` | `repository_access_denied` |
+| GitHub gagal atau jawabannya tidak bisa dibaca | `503 GITHUB_UNAVAILABLE` | `github_unavailable` |
+| GitHub membatasi | Lihat [Pembacaan GitHub Publik](#pembacaan-github-publik) | `github_rate_limited` |
+
+Membuat project dan mengganti branch di pengaturan tidak menolak nama yang belum ada di GitHub: branch boleh di-push belakangan. Auto-deploy memakai branch dan SHA dari event push `refs/heads/*`, yang hanya dikirim untuk branch repository itu sendiri.
 
 ## Pembacaan GitHub Publik
 

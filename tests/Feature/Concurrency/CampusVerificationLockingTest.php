@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Actions\Auth\ConfirmEmailVerificationAction;
 use App\Actions\Institution\ConfirmCampusVerificationAction;
 use App\Actions\Institution\InstallCampusProfileAction;
 use App\Actions\Institution\RequestCampusVerificationAction;
 use App\Actions\Institution\SweepCampusVerificationsAction;
+use App\Enums\CampusSignupResult;
 use App\Enums\InstitutionVerificationStatus;
 use App\Enums\WorkspaceType;
 use App\Exceptions\Institution\CampusEmailTakenException;
@@ -136,4 +138,67 @@ test('migrating down detaches campus profiles and fills null base fields with th
         ->and((int) $row->max_cpu_millis)->toBe($defaults->max_cpu_millis);
 
     $this->artisan('migrate')->assertSuccessful();
+});
+
+/** A new account whose unverified login email is $email, and the hash its confirmation page carries. */
+function campusLockingSignup(string $email): User
+{
+    config([
+        'sakala.email_link_confirmation_enabled' => true,
+        'sakala.campus_verification.signup_enabled' => true,
+    ]);
+
+    return User::factory()->unverified()->create(['email' => $email]);
+}
+
+test('two new accounts racing for one mailbox: one claims it, and both emails end up verified', function (): void {
+    // The same mailbox under two login emails.
+    $first = campusLockingSignup('rani@kampus.ac.id');
+    $second = campusLockingSignup('rani+dua@kampus.ac.id');
+    $action = app(ConfirmCampusVerificationAction::class);
+    User::query()->update(['email_verified_at' => now()]);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => $action->handleLoginEmail($first, 'rani@kampus.ac.id'),
+        fn () => $action->handleLoginEmail($second, 'rani+dua@kampus.ac.id'),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('limit_profiles');
+
+    User::query()->whereKey($second->id)->update(['email_verified_at' => null]);
+
+    expect(app(ConfirmEmailVerificationAction::class)->handle($second->id, sha1('rani+dua@kampus.ac.id'), true))->toBe(CampusSignupResult::Refused)
+        ->and($second->fresh()->hasVerifiedEmail())->toBeTrue()
+        ->and(InstitutionVerification::query()->active()->sole()->user_id)->toBe($first->id);
+});
+
+test('a code and the registration button racing for the last place: the count runs under the same lock', function (): void {
+    config(['sakala.campus_verification.max_active' => 1]);
+    $code = campusLockingPending('a@kampus.ac.id');
+    $signup = campusLockingSignup('b@kampus.ac.id');
+    $signup->markEmailAsVerified();
+    $action = app(ConfirmCampusVerificationAction::class);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => $action->handle($code, CAMPUS_LOCKING_CODE),
+        fn () => $action->handleLoginEmail($signup, 'b@kampus.ac.id'),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('limit_profiles')
+        ->and(fn () => $action->handleLoginEmail($signup, 'b@kampus.ac.id'))->toThrow(CampusVerificationFullException::class)
+        ->and(InstitutionVerification::query()->active()->count())->toBe(1);
+});
+
+test('two clicks at once verify and claim once: the second waits for the account', function (): void {
+    $user = campusLockingSignup('rani@kampus.ac.id');
+    $action = app(ConfirmEmailVerificationAction::class);
+
+    $blocked = whileTransactionHoldsLocks(
+        fn () => $action->handle($user->id, sha1('rani@kampus.ac.id'), true),
+        fn () => $action->handle($user->id, sha1('rani@kampus.ac.id'), true),
+    );
+
+    expect(lockTimeoutTable($blocked))->toBe('users')
+        ->and($action->handle($user->id, sha1('rani@kampus.ac.id'), true))->toBe(CampusSignupResult::Verified)
+        ->and(InstitutionVerification::query()->count())->toBe(1);
 });

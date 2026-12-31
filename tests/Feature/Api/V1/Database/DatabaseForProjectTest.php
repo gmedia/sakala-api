@@ -31,9 +31,7 @@ const FOR_PROJECT_BRANCH_HEAD = '4e5f60718293a4b5c6d7e8f9012345678a1b2c3d';
 
 beforeEach(function (): void {
     Http::fake([
-        'api.github.com/repos/*/commits*' => Http::response([
-            ['sha' => FOR_PROJECT_BRANCH_HEAD, 'commit' => ['message' => 'feat: buku tamu']],
-        ], 200),
+        'api.github.com/repos/*/branches/*' => githubBranchHead(FOR_PROJECT_BRANCH_HEAD, 'feat: buku tamu'),
     ]);
 });
 

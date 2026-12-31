@@ -1,6 +1,6 @@
 # Verifikasi Email Kampus
 
-Akun yang membuktikan dirinya memegang email kampus mendapat profil batas "Kampus terverifikasi" di workspace pribadinya (ADR-025). Buktinya kode 6 digit yang dikirim ke alamat kampus lalu diketik di Console, bukan tautan, karena pemindai tautan di layanan email kampus bisa membuka tautan tanpa orangnya. Verifikasi berlaku 12 bulan, lalu ada masa tenggang 30 hari. Setelah itu profil dilepas dan database yang tidak muat di batas akun biasa dikunci oleh sapuan kuota yang sudah ada. Tidak ada yang dihapus otomatis.
+Akun yang membuktikan dirinya memegang email kampus mendapat profil batas "Kampus terverifikasi" di workspace pribadinya (ADR-025). Buktinya kode 6 digit yang dikirim ke alamat kampus lalu diketik di Console, bukan tautan, karena pemindai tautan di layanan email kampus bisa membuka tautan tanpa orangnya. Satu pengecualian, di balik flag sendiri: [akun yang mendaftar dengan email kampus](#pendaftaran-dengan-email-kampus). Verifikasi berlaku 12 bulan, lalu ada masa tenggang 30 hari. Setelah itu profil dilepas dan database yang tidak muat di batas akun biasa dikunci oleh sapuan kuota yang sudah ada. Tidak ada yang dihapus otomatis.
 
 Fitur ini hanya aktif bila `SAKALA_CAMPUS_VERIFICATION_ENABLED=true` (default mati). Selama mati, semua endpoint di bawah dijawab `404`, `institutions:sweep-verifications` tidak melakukan apa-apa, dan profil yang sudah terpasang tetap terpasang: pencabutannya menunggu flag menyala lagi atau admin melepasnya. Production menunggu pemberitahuan privasi v4 berlaku.
 
@@ -38,7 +38,7 @@ Bentuk kanonik alamat adalah bagian lokal tanpa `+tag`, lalu `@host`. Satu bentu
 | Status | Arti | Alamat dipegang | Profil |
 | --- | --- | --- | --- |
 | `pending` | Kode sudah diminta, belum dikonfirmasi. Satu per akun; permintaan baru menggantinya | tidak | tidak berubah |
-| `verified` | Kode benar. Berlaku sampai `verified_until` (12 bulan) | ya | dipasang, kecuali ada profil admin |
+| `verified` | Kode benar, atau tombol verifikasi email akun baru ditekan. Berlaku sampai `verified_until` (12 bulan) | ya | dipasang, kecuali ada profil admin |
 | `grace` | Lewat `verified_until`, atau dilepas pengguna. Berlaku sampai `grace_ends_at` (30 hari) | ya | tetap |
 | `expired` | Tenggang habis. Alamat dikosongkan | tidak | dilepas bila dipasang verifikasi |
 | `released` | Diganti klaim baru akun yang sama, di transaction yang sama | tidak | tidak berubah |
@@ -67,6 +67,7 @@ Semua jawaban sukses memakai bentuk status yang sama (`data`):
 | `pending` | `{email, institution, code_sent_at, code_expires_at}` \| null | Kode yang menunggu diketik. Selama ini klaim aktif lama tetap berlaku |
 | `profile_applied` | boolean | Profil kampus berlaku di workspace pribadi sekarang. `false` selama profil admin terpasang |
 | `profile_source` | `admin` \| `institution` \| null | Siapa yang memasang profil workspace pribadi |
+| `account_email_offer` | `{max_databases: integer, max_database_storage_mb: integer}` \| null | Selalu ada. Yang didapat workspace pribadi bila email akun ini sendiri diverifikasi, untuk [ajakan di Console](#ajakan-untuk-email-akun). `max_databases` jumlah database terkelola, `max_database_storage_mb` total ukurannya dalam MB; keduanya lebih dari 0. `null` berarti tidak ada yang perlu ditawarkan |
 
 Aturan tiap endpoint:
 
@@ -74,6 +75,24 @@ Aturan tiap endpoint:
 - **Konfirmasi**. Satu jawaban untuk kode salah, kedaluwarsa, habis percobaan (5 per kode), dan tidak ada klaim `pending`. Percobaan salah tetap tercatat walaupun request gagal. Mengirim kode benar yang sama lagi setelah berhasil dijawab `200` dengan status sekarang, selama kode itu belum kedaluwarsa. `409 CAMPUS_EMAIL_TAKEN` hanya muncul bila akun lain mengonfirmasi alamat yang sama lebih dulu. Klaim aktif sebelumnya (ganti alamat atau perpanjangan) menjadi `released` di transaction yang sama, tanpa celah. Masa berlaku baru dihitung dari tanggal konfirmasi; API tidak membatasi kapan perpanjangan boleh dilakukan.
 - **Setelah dicabut admin**, akun itu tidak bisa meminta atau mengonfirmasi alamat kanonik yang sama (`422 CAMPUS_EMAIL_REVOKED`) sampai admin membukanya. Akun lain dan alamat lain tidak terpengaruh.
 - **Lepas** (`DELETE`). Klaim `verified` langsung masuk `grace` 30 hari; profil tetap berlaku dan alamat tetap dipegang, supaya satu email tidak bisa dipindah-pindah untuk melipatgandakan kuota. Kode yang menunggu dibuang. Melepas lagi tidak mengubah apa pun.
+
+### Ajakan untuk email akun
+
+`account_email_offer` terisi hanya bila kode untuk email akun bisa diminta sekarang (di luar batas pengiriman kode, jadi `POST` masih bisa menjawab `429`) dan ada gunanya: email akun sudah terverifikasi, termasuk alamat kampus yang diterima, tidak diblokir, dan tidak dicabut untuk akun ini; akun tidak punya klaim `verified` atau `grace`; tidak ada profil admin di workspace pribadinya; profil kampus terpasang, memberi ruang database lebih besar dari akun biasa tanpa menurunkan batas lain, dan batas total belum penuh; dan pengiriman email menyala. Angkanya dibaca dari profil yang terpasang. Klaim `pending`, `expired`, dan yang dicabut dari alamat lain tidak mengosongkannya, jadi client yang hanya ingin mengajak akun yang belum pernah verifikasi juga membaca `status: none` dan `pending: null`.
+
+Field ini tidak menyebut kalau alamatnya sedang dipegang akun lain. `POST` juga tidak menyebutnya; pemberitahuannya dikirim ke kotak surat itu.
+
+Email verifikasi pendaftaran menambah satu kalimat tentang verifikasi kampus dengan syarat yang sama, dihitung saat email dibuat. Bedanya, kalimat itu tidak ada kalau alamatnya sedang dipegang akun lain, karena hanya pemilik kotak surat yang membacanya. Tidak ada email tambahan, dan akun yang sudah ada tidak dikirimi apa pun. Bila tombolnya juga menyalakan verifikasi kampus (lihat di bawah), kalimatnya menyebut itu.
+
+### Pendaftaran dengan email kampus
+
+Dengan `SAKALA_CAMPUS_SIGNUP_VERIFICATION_ENABLED=true` (default mati), akun yang mendaftar dengan email dan kata sandi memakai alamat kampus tidak perlu kode. Tombol yang memverifikasi email akunnya ([Tombol Konfirmasi Tautan Email](AUTHENTICATION.md#tombol-konfirmasi-tautan-email)) sekaligus membuat klaim `verified`. Flag ini tidak berpengaruh bila verifikasi kampus atau tombol konfirmasinya mati, karena membuka tautan saja tidak membuktikan apa pun. Di sakala.app flag ini tetap mati sampai privasi-v7 berlaku.
+
+- Halaman tombol dibuka dengan `campus=1` (ikut ditandatangani) bila klaimnya akan dicoba, dan halaman serta emailnya menyebut itu. Tanpa `campus=1`, tombolnya tidak pernah membuat klaim.
+- Klaimnya lewat `ConfirmCampusVerificationAction`, yang juga memproses kode, jadi lock, batas total, keunikan, blokir, pencabutan, aturan profil admin, dan audit sama. Audit `verified` membedakannya di `proof`: `code` atau `login_email`.
+- Verifikasi email di-commit lebih dulu. Bila klaimnya ditolak (penuh, dipakai akun lain, diblokir, dicabut), email akun tetap terverifikasi, jawabannya `campus_verification: "refused"`, dan tidak ada klaim yang tersimpan.
+- Hanya klik yang mengubah email akun dari belum menjadi terverifikasi yang membuat klaim. Klik ulang tidak menghidupkan lagi klaim yang sudah dilepas.
+- Tetap memakai kode: akun dari GitHub atau Google, akun yang emailnya sudah terverifikasi sebelumnya, email yang terverifikasi lewat reset kata sandi, dan ganti email ke alamat kampus.
 
 Batas pengiriman kode (`CampusCodeThrottle`). Batas yang menjawab `429 CAMPUS_VERIFICATION_RATE_LIMITED` dihitung per akun atau per kelompok besar, tidak pernah per alamat orang lain:
 
@@ -115,6 +134,24 @@ Lima field dasar profil (`max_projects`, `max_active_containers`, `max_active_de
 
 Proyek yang memakai database tetap berjalan setelah database dikunci; aplikasinya gagal saat membuka koneksi.
 
+## Mengajak akun yang sudah ada
+
+`institutions:invite-campus-accounts` mengirim satu email ajakan ke akun yang email akunnya alamat kampus. Perintah ini dijalankan maintainer, tidak dijadwalkan. Aturannya mengikuti teks `privasi-v6`:
+
+- Penerima: email akunnya sendiri berada di bawah `.ac.id` dan sudah terverifikasi sebagai email akun, dan akunnya belum pernah memakai verifikasi kampus. Klaim dengan status apa pun dihitung pernah, termasuk `pending` selama barisnya masih ada. Akun yang hanya pernah meminta kode dan klaimnya sudah dihapus penyapu dihitung belum pernah.
+- Dilewati juga: domain institusi yang diblokir, alamat yang sedang dipegang akun lain, akun yang workspace pribadinya memakai profil batas apa pun, dan akun yang proyek pribadinya sedang ditangguhkan.
+- Paling banyak satu email per akun. Barisnya di `campus_invitations` ditulis sebelum email diantrekan (`queued_at`), dan `sent_at` diisi sekali tepat sebelum email diserahkan ke server email. Job yang diulang, juga lewat `queue:retry`, tidak mengirim apa pun bila `sent_at` sudah terisi. Kalau worker atau server email gagal di tengah jalan, akun itu tidak menerima ajakan, bukan menerima dua.
+- Ditolak sebelum 5 Januari 2027 00.00 WIB, dan selama pemberitahuan privasi yang berlaku masih `privasi-v5` atau lebih lama. Ditolak juga saat pengiriman email mati, dan saat verifikasi kampus mati, profilnya tidak terpasang, tidak memberi ruang database lebih besar dari akun biasa, atau menurunkan batas lain, atau batas totalnya penuh. Bila batas itu penuh di tengah jalan, pengiriman berhenti. Email yang ditahan di antrean karena alasan sementara, misalnya batas penuh, menghapus barisnya, jadi perintah berikutnya bisa mengajak akun itu.
+- Email ini tidak termasuk kategori di pengaturan notifikasi. Keberatan dikirim pengguna ke `SAKALA_PRIVACY_EMAIL` dan dicatat dengan `--leave-out`, kapan saja, juga sebelum 5 Januari. Email yang masih di antrean ikut ditahan, karena semua syarat di atas diperiksa lagi tepat sebelum dikirim.
+
+```bash
+php artisan institutions:invite-campus-accounts --leave-out=42   # catat keberatan akun dengan ID 42, tidak mengirim apa pun
+php artisan institutions:invite-campus-accounts --dry-run        # hitung saja, tanpa alamat email
+php artisan institutions:invite-campus-accounts --limit=20       # kirim sebagian, misalnya sebanyak "Places left"
+```
+
+Kolom `Not sent yet` adalah akun yang emailnya sudah diantrekan tetapi belum keluar. Angka yang tidak turun setelah antrean kosong berarti emailnya hilang bersama job-nya, dan akun itu tidak diajak lagi. Kolom `Places left` adalah sisa batas total. Mengajak jauh lebih banyak akun daripada sisa itu membuat sebagian orang mendapat jawaban `CAMPUS_VERIFICATION_FULL`. Baca kotak masuk `SAKALA_PRIVACY_EMAIL` dan catat keberatan yang ada sebelum mengirim.
+
 ## Admin
 
 Semua di bawah `/api/v1/admin` (`can:admin`), `404` selama flag mati. Mutasi wajib `reason` dan tercatat di audit.
@@ -129,11 +166,11 @@ Semua di bawah `/api/v1/admin` (`can:admin`), `404` selama flag mati. Mutasi waj
 
 ## Audit dan privasi
 
-Audit (`institution_verification.*`, subjek `institution_verification`) menyimpan ID akun, domain institusi, dan status, tidak pernah alamat email. Event: `requested` (dengan `delivery`: `code`, `in_use_notice`, atau `nothing`), `verified` (dengan `renewal` dan `profile_applied`), `code_rejected` (percobaan kelima), `released`, `grace_started`, `reminded`, `expired`, `revoked`, `reclaim_allowed` (dengan alasan admin). Perubahan domain oleh admin tercatat sebagai `institution_domain.created` dan `institution_domain.updated`.
+Audit (`institution_verification.*`, subjek `institution_verification`) menyimpan ID akun, domain institusi, dan status, tidak pernah alamat email. Event: `requested` (dengan `delivery`: `code`, `in_use_notice`, atau `nothing`), `verified` (dengan `renewal`, `profile_applied`, dan `proof`: `code` atau `login_email`), `code_rejected` (percobaan kelima), `released`, `grace_started`, `reminded`, `expired`, `revoked`, `reclaim_allowed` (dengan alasan admin). Perubahan domain oleh admin tercatat sebagai `institution_domain.created` dan `institution_domain.updated`.
 
 Penolakan bisnis (semua kode di atas) tidak dilaporkan sebagai error dan tidak masuk log. Image API memasang `zend.exception_ignore_args=On`, jadi trace exception yang tidak terduga juga tidak memuat argumen fungsi seperti alamat email. Satu jalur sengaja menulis alamat ke log: transport `log` di level `debug` saat uji (lihat [Menyalakan](#menyalakan)).
 
-Alamat disimpan selama klaim `pending`, `verified`, atau `grace`, dan dikosongkan saat `expired`, `released`, atau `revoked`. Hash kode disimpan paling lama sampai masa berlaku kodenya lewat. Ekspor akun memuat klaim di `account.institution_verifications`, dan menghapus akun menghapus klaimnya lewat foreign key.
+Alamat disimpan selama klaim `pending`, `verified`, atau `grace`, dan dikosongkan saat `expired`, `released`, atau `revoked`. Hash kode disimpan paling lama sampai masa berlaku kodenya lewat. Ekspor akun memuat klaim di `account.institution_verifications` dan waktu ajakan di `account.campus_invitation_sent_at` (keberatannya di `account.campus_invitation_opted_out_at`), dan menghapus akun menghapus klaimnya lewat foreign key.
 
 ## Konkurensi
 

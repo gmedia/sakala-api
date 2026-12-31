@@ -33,11 +33,6 @@ const HEAD_SHA = '1111111111111111111111111111111111111111';
 const NEW_HEAD_SHA = '2222222222222222222222222222222222222222';
 const STALE_DEPLOY_SHA = '3333333333333333333333333333333333333333';
 
-function commitsBody(string $sha = HEAD_SHA): array
-{
-    return [['sha' => $sha, 'commit' => ['message' => 'feat: head']]];
-}
-
 function rateLimited(int $status = 403, array $headers = ['X-RateLimit-Remaining' => '0']): mixed
 {
     return Http::response(['message' => 'API rate limit exceeded for 203.0.113.1.'], $status, $headers);
@@ -281,7 +276,7 @@ test('without a token public reads stay anonymous', function (): void {
 test('a configured token authenticates reads and goes nowhere else', function (): void {
     config()->set('services.github.public_api_token', 'ghp_servertokenvalue');
     Http::fake([
-        'api.github.com/repos/example/app/commits*' => Http::response(commitsBody()),
+        'api.github.com/repos/example/app/branches/main' => Http::response(githubBranchBody(HEAD_SHA, 'feat: head')),
         'api.github.com/*' => Http::response(REPO_BODY),
     ]);
 
@@ -416,7 +411,6 @@ test('with a token, a private repository stays hidden in the public flow', funct
     config()->set('services.github.public_api_token', 'ghp_servertokenvalue');
     Http::fake([
         'api.github.com/repos/secret/repo/branches*' => Http::response([['name' => 'hidden-branch']]),
-        'api.github.com/repos/secret/repo/commits*' => Http::response(commitsBody()),
         'api.github.com/repos/secret/repo' => Http::response([...REPO_BODY, 'full_name' => 'secret/repo', 'private' => true]),
     ]);
 
@@ -432,15 +426,15 @@ test('with a token, a private repository stays hidden in the public flow', funct
 
     deployProject($this, $project)->assertUnprocessable()->assertJsonValidationErrors(['branch']);
 
-    Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/commits') || str_contains($request->url(), '/branches'));
+    Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/branches'));
 });
 
 // ─── Deploy and inspection fallbacks ─────────────────────────────────────────
 
 test('a deployment asks GitHub again, so a fresh push is deployed', function (): void {
     Http::fakeSequence('api.github.com/*')
-        ->push(commitsBody(HEAD_SHA), 200, ['ETag' => '"one"'])
-        ->push(commitsBody(NEW_HEAD_SHA), 200, ['ETag' => '"two"']);
+        ->push(githubBranchBody(HEAD_SHA, 'feat: head'), 200, ['ETag' => '"one"'])
+        ->push(githubBranchBody(NEW_HEAD_SHA, 'feat: head'), 200, ['ETag' => '"two"']);
 
     $user = publicUser();
     $project = Project::factory()->for($user)->create(['branch' => 'main', 'repository_full_name' => 'example/app']);
@@ -456,7 +450,7 @@ test('a deployment asks GitHub again, so a fresh push is deployed', function ():
 
 test('a redeploy while limited uses the last known head', function (): void {
     Http::fakeSequence('api.github.com/*')
-        ->push(commitsBody(HEAD_SHA), 200, ['ETag' => '"one"'])
+        ->push(githubBranchBody(HEAD_SHA, 'feat: head'), 200, ['ETag' => '"one"'])
         ->push(['message' => 'API rate limit exceeded'], 403, ['X-RateLimit-Remaining' => '0']);
 
     $user = publicUser();

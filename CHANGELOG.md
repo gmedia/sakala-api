@@ -4,6 +4,20 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ## [Unreleased]
 
+### Changed
+
+- **The head of a project's branch is read from the branch itself** (`GET /repos/{owner}/{repo}/branches/{branch}`), and only a branch with exactly the project's branch name counts, for GitHub App and public repositories. A project whose saved name is no branch answers `422` on `branch` and has to choose one in its settings. A branch missing from a repository the GitHub App can still read now answers that `422` too, no longer `409` as if access were lost. Deploying a chosen commit compares it with the SHA of that head, which takes one GitHub request more unless the commit is the head.
+
+### Added
+
+- **Verification and email change links can ask for a click, behind `SAKALA_EMAIL_LINK_CONFIRMATION_ENABLED` (off by default).** Link scanners open every link in an email, so with the switch on, opening one changes nothing: it leads to `/verify-email` or `/confirm-email-change` on the Console, whose button sends the signed query to `POST /api/v1/public/email/verify` or `POST /api/v1/public/email/change`. Links already sent keep working. Turn it on only with a Console that has both pages. `SAKALA_EMAIL_LINK_RATE_LIMIT` (default 60) limits the buttons per minute per IP. The email change emails say "confirm" instead of "open the link", whatever the switch.
+- **Accounts that register with a campus address can be verified without a code, behind `SAKALA_CAMPUS_SIGNUP_VERIFICATION_ENABLED` (off by default).** The same button then also verifies the campus address, through the code path's action, limits, and locks. Needs campus verification and the button above; accounts from GitHub or Google and addresses verified earlier keep the code. The audit event `institution_verification.verified` gains `proof`: `code` or `login_email`.
+- **`institutions:invite-campus-accounts`: one invitation email to accounts whose own email is a campus address** (docs/CAMPUS_VERIFICATION.md, "Mengajak akun yang sudah ada"). Only for a verified account email under `.ac.id` on an account that never used campus verification, at most once per account, and refused before 5 January 2027 00:00 WIB, when `privasi-v6` takes effect. `--dry-run` prints counts only; `--leave-out=<id>` records an objection. Nothing runs it on its own. Migration `2026_12_28_000001` creates `campus_invitations`; the account export gains `account.campus_invitation_sent_at` and `account.campus_invitation_opted_out_at`.
+- **New accounts with a campus address hear about campus verification.** The email that verifies the address at registration gains one sentence, with the numbers of the installed profile, while campus verification is on and has places left. No other email, and nothing for existing accounts.
+- `GET auth/institution-verification` (and the other answers of that endpoint) gains `account_email_offer`: `{max_databases, max_database_storage_mb}` when the account's own login email can be verified as a campus address now, else `null`, so the Console can invite without rules of its own.
+
+## [0.18.0] - 2026-12-29
+
 ### Added
 
 - **A push that arrives while the workspace is at a limit now waits and deploys by itself** (`docs/API_CONVENTIONS.md`, "Push yang menunggu giliran"). It used to be skipped with a notification and an email. This covers the limit of deployments at the same time and the builds per hour; other reasons are skipped as before. At most one push waits per project, a newer one takes its place, and everything is checked again before it starts, so an older commit never deploys over a newer one. After 24 hours it is let go with the known notification and email.
@@ -26,10 +40,12 @@ All notable changes to Sakala API will be documented in this file. The format fo
 
 ### Changed
 
+- The privacy notice default is `privasi-v6`, announced on 29 December 2026 and in force from 5 January 2027 00:00 WIB; until then the API keeps reporting and recording `privasi-v5`. `LegalChangeCatalog` gains the `privasi-v6` summary (API tokens, two-factor authentication, daily usage kept 13 months, quota notices, operational alerts through Telegram, the status page on GitHub, three additions for data already processed: the log of blocked or over-limit outgoing connections, project metrics, and the copy of container logs on the runtime node, and a correction of when the audit trail keeps an IP address), so `legal:announce-change privasi-v6` can announce it, and `mail:preview legal-document-changed` shows it. **Do not release before 29 December 2026 00:00 WIB**: until then `privasi-v4` is in force, and this release would record `privasi-v5` too early.
 - **Creating a database needs the current legal documents accepted**, like a bucket or a Valkey store: `POST app/workspaces/{workspace}/databases` answers `403 LEGAL_ACCEPTANCE_REQUIRED` until then. Existing databases can still be read, renamed, and deleted, and their credentials shown and rotated.
 
 ### Security
 
+- Updated egulias/email-validator from 4.0.5 to 4.0.7 for the two advisories published on 28 December 2026: a line break accepted inside an address (GHSA-gqww-hx7q-rvqm), which Laravel and Symfony Mailer already refuse, and quadratic time on very long domain labels (GHSA-8fc8-4g95-gg3h). Also nette/utils from 4.1.6 to 4.1.7 (GHSA-hccp-p4jh-xqp3).
 - Updated league/commonmark from 2.11.1 to 2.12.0 for the advisory published on 28 December 2026: unlimited fetching in its Embed extension (GHSA-5gh6-chcf-gvwv). Sakala does not enable that extension.
 - The access log of `api-web` leaves out the signed links of emails (verify an address, change it, unsubscribe): whoever could read the log could use a verification or email change link until it expired, and an unsubscribe link at any time.
 - Updated nesbot/carbon from 3.15.2 to 3.17.0 for the two Carbon advisories published on 26 December 2026: quadratic time in `Carbon::translateTimeString()` with a long localized date or duration (GHSA-5cvh-686p-h46c), and in `CarbonInterval::createFromFormat()` with a long format and interval (GHSA-3hfg-7jjg-93f8). The API calls neither.
@@ -628,7 +644,8 @@ All notable changes to Sakala API will be documented in this file. The format fo
 - A correctly signed GitHub webhook whose `X-GitHub-Delivery` is not a UUID gets `422` instead of a 500 from PostgreSQL.
 - A manual deployment of a commit whose first line is longer than 500 characters no longer gets a 500 from PostgreSQL. `commit_message` is now the first line without control characters, cut to 500 characters, for manual and push deployments alike; a push used to keep the whole multi-line message.
 
-[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/gmedia/sakala-api/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/gmedia/sakala-api/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/gmedia/sakala-api/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/gmedia/sakala-api/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/gmedia/sakala-api/compare/v0.15.2...v0.16.0

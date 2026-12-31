@@ -21,6 +21,12 @@ $edgeStaleAfterSeconds = env('SAKALA_EDGE_STALE_AFTER_SECONDS');
 return [
     'console_url' => env('SAKALA_CONSOLE_URL', 'http://localhost:5173'),
 
+    // Opening the link of a verification or email change email leads to a Console
+    // page with a button instead of applying it at once, so a link scanner cannot
+    // verify an address. Turn on only with a Console that has /verify-email and
+    // /confirm-email-change.
+    'email_link_confirmation_enabled' => (bool) env('SAKALA_EMAIL_LINK_CONFIRMATION_ENABLED', false),
+
     // The public site that serves /privasi and /syarat, linked from every email footer.
     'landing_url' => env('SAKALA_LANDING_URL', 'https://sakala.dev'),
 
@@ -66,6 +72,8 @@ return [
         // Per minute per Edge address: GET edge/v1/routes, polled every few
         // seconds by each Edge instance.
         'edge' => (int) env('SAKALA_EDGE_RATE_LIMIT', 120),
+        // Per minute per IP: the button after a verification or email change link.
+        'email_link' => (int) env('SAKALA_EMAIL_LINK_RATE_LIMIT', 60),
         // Per minute per IP: the signed one-click unsubscribe link in alert emails.
         'notification_unsubscribe' => (int) env('SAKALA_NOTIFICATION_UNSUBSCRIBE_RATE_LIMIT', 10),
         // Per hour per IP: the public abuse report form.
@@ -116,15 +124,15 @@ return [
         'versions' => [
             'terms' => env('SAKALA_LEGAL_TERMS_VERSION', 'syarat-v1'),
             'acceptable_use' => env('SAKALA_LEGAL_ACCEPTABLE_USE_VERSION', 'penggunaan-wajar-v1'),
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_VERSION', 'privasi-v5'),
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_VERSION', 'privasi-v6'),
         ],
         'effective_at' => [
-            // privasi-v5 is announced on 22 December 2026 and in force from
-            // 29 December 2026 00:00 WIB; privasi-v4 applies until then.
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_EFFECTIVE_AT', '2026-12-29T00:00:00+07:00'),
+            // privasi-v6 is announced on 29 December 2026 and in force from
+            // 5 January 2027 00:00 WIB; privasi-v5 applies until then.
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_EFFECTIVE_AT', '2027-01-05T00:00:00+07:00'),
         ],
         'previous_versions' => [
-            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_PREVIOUS_VERSION', 'privasi-v4'),
+            'privacy_notice' => env('SAKALA_LEGAL_PRIVACY_NOTICE_PREVIOUS_VERSION', 'privasi-v5'),
         ],
     ],
 
@@ -417,6 +425,11 @@ return [
     // endpoints answer 404 and the sweep does nothing.
     'campus_verification' => [
         'enabled' => (bool) env('SAKALA_CAMPUS_VERIFICATION_ENABLED', false),
+        // An account that registers with email and password under a campus
+        // address is verified by the button that verifies its email, without a
+        // code. Needs `email_link_confirmation_enabled`. On sakala.app it stays
+        // off until the privacy notice that describes it (privasi-v7) is in force.
+        'signup_enabled' => (bool) env('SAKALA_CAMPUS_SIGNUP_VERIFICATION_ENABLED', false),
         // Verified and grace claims allowed at once across the installation.
         // Empty means CampusVerificationPolicy::DEFAULT_MAX_ACTIVE; 0 allows none.
         'max_active' => env('SAKALA_CAMPUS_VERIFICATION_MAX_ACTIVE'),
