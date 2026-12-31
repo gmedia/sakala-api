@@ -10,6 +10,7 @@ enum DeploymentStatus: string
     case Cloning = 'cloning';
     case Analyzing = 'analyzing';
     case Building = 'building';
+    case Releasing = 'releasing';
     case Deploying = 'deploying';
     case Routing = 'routing';
     case HealthChecking = 'health_checking';
@@ -46,12 +47,13 @@ enum DeploymentStatus: string
             self::Cloning => 1,
             self::Analyzing => 2,
             self::Building => 3,
-            self::Deploying => 4,
-            self::HealthChecking => 5,
-            self::Routing => 6,
+            self::Releasing => 4,
+            self::Deploying => 5,
+            self::HealthChecking => 6,
+            self::Routing => 7,
             self::Succeeded,
             self::Failed,
-            self::Cancelled => 7,
+            self::Cancelled => 8,
         };
     }
 
@@ -64,9 +66,9 @@ enum DeploymentStatus: string
      * `deployment.runtime.ready` is such an event: it says the route is live
      * and cleanup finished, not that routing began.
      *
-     * Older agents do not send the analysis, health, and route events, so a
-     * deployment may skip those statuses. Transitions only move forward, and
-     * completion is valid from any active status.
+     * Older agents do not send the analysis, release, health, and route
+     * events, so a deployment may skip those statuses. Transitions only move
+     * forward, and completion is valid from any active status.
      */
     public static function fromAgentEventType(string $type): ?self
     {
@@ -74,6 +76,7 @@ enum DeploymentStatus: string
             'deployment.checkout.started' => self::Cloning,
             'deployment.analysis.started' => self::Analyzing,
             'deployment.build.started' => self::Building,
+            'deployment.release.started' => self::Releasing,
             'deployment.container.started' => self::Deploying,
             'deployment.health.started' => self::HealthChecking,
             'deployment.route.started' => self::Routing,
@@ -89,6 +92,7 @@ enum DeploymentStatus: string
             self::Cloning => 'Menyalin repository',
             self::Analyzing => 'Menganalisis proyek',
             self::Building => 'Build proyek',
+            self::Releasing => 'Menjalankan perintah rilis',
             self::Deploying => 'Deploy proyek',
             self::HealthChecking => 'Mengecek aplikasi',
             self::Routing => 'Menyiapkan routing',
