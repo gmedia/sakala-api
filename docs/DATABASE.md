@@ -19,6 +19,7 @@ Tabel append-only berukuran besar seperti `deployment_events`, `deployment_logs`
 | `github_installations` | Entity global GitHub App installation, metadata akun GitHub, dan status akses repository. |
 | `github_installation_user` | Relasi user Sakala dengan installation GitHub yang telah diverifikasi. |
 | `github_webhook_deliveries` | Delivery ID webhook GitHub untuk pemrosesan lifecycle yang idempoten. |
+| `waiting_pushes` | Push yang menunggu batas deployment atau build ([API_CONVENTIONS.md](API_CONVENTIONS.md#push-yang-menunggu-giliran)): workspace saat push tiba, `delivery_id`, branch, commit, nama yang push, `before_sha` dan `pushed_at` untuk urutan push, `waiting_for`, `waiting_since`, `received_at`, dan `not_before`. Unik `project_id`, jadi paling banyak satu per project. Baris dihapus saat push mulai di-deploy, dibatalkan, atau dilepas, paling lama sekitar 24 jam; riwayatnya di `audit_events`. |
 | `projects` | Metadata repository, generated domain, status runtime, deployment yang sedang melayani atau tidur (`active_deployment_id`), deployment yang image-nya disimpan node sebagai `previous` (`previous_active_deployment_id`), jeda auto-deploy setelah rollback (`auto_deploy_paused_at`, `auto_deploy_paused_by_deployment_id`), kapan router terakhir melayani request (`last_request_at`, dari heartbeat), jumlah replika untuk deployment berikutnya (`replicas`, default 1), dan hasil inspeksi stack terakhir (`inspection`, `inspection_status`, `inspection_error_code`, `inspected_at`). |
 | `environment_variables` | Key dan value terenkripsi per project. |
 | `retired_project_slugs` | Slug project yang sudah di-purge. Hanya slug dan waktunya, dan tidak pernah dihapus, supaya alamat lama tidak bisa dipakai project lain. |
@@ -109,6 +110,7 @@ Index dibuat dari query path yang sudah diketahui:
 - project yang dilayani sebuah deployment, dipakai heartbeat untuk status crash: `(active_deployment_id)` pada `projects`, bersama `(agent_node_id, status)` pada `deployments`;
 - deployment aktif/bermasalah: `(status, created_at)` dan `(failure_code, created_at)`;
 - deployment yang menunggu inspeksi: `(awaiting_inspection_until)` pada `deployments`, untuk `deployments:settle-inspection-holds` tiap menit dan untuk cek "ada yang menunggu?" setiap kali inspeksi selesai. Hampir semua baris `NULL`, jadi index-nya kecil;
+- push yang menunggu: `(workspace_id, waiting_since)` pada `waiting_pushes`, untuk antrean satu workspace dari yang paling lama;
 - cleanup log terminal: `(status, finished_at)` dan `(status, cancelled_at)`;
 - polling command: `(status, available_at, created_at)`;
 - polling node tertentu: `(agent_node_id, status, available_at)`;
@@ -187,6 +189,7 @@ Jangan menambahkan index untuk setiap kolom. Setiap index menambah biaya write d
 - Secret bucket tersimpan terenkripsi di `buckets.secret_access_key` dan di payload `CreateBucket` serta `RotateBucketKey` (key `secret_access_key`). Secret baru disimpan dari payload saat rotasi selesai; setelah bucket dihapus kedua salinannya dihapus. `request_context` `RotateBucketKey` memakai bentuk yang sama dengan rotasi password database (`CredentialRotation`), dan idempotency key deploy ulangnya `bucket-key-rotation:{command}`.
 - Verifikasi kampus (ADR-025) mengunci baris akun, lalu klaim, lalu workspace pribadi, lalu profil kampus (`FOR UPDATE`, untuk menghitung batas klaim aktif). `AssignLimitProfileAction` mengunci workspace lalu profil, jadi urutannya searah. Percobaan kode yang salah di-commit sebelum error dilempar. Penyapu memproses satu klaim per transaction dengan urutan yang sama dan membaca ulang statusnya.
 - `deployment.idempotency_key` untuk push webhook adalah `github-push:{delivery}`, di atas `github_webhook_deliveries` yang sudah mengunci pengiriman ulang.
+- `waiting_pushes` hanya ditulis dan dihapus di bawah row lock project, lock yang juga dipegang pembuatan deployment, jadi push yang sudah dibatalkan tidak pernah mulai dan push yang sudah mulai tidak bisa dibatalkan. Urutannya workspace, kelas, project, lalu baris push. Webhook memproses project menurut workspace lalu ID supaya dua webhook tidak mengunci dalam urutan berbeda. Mengembalikan API ke versi sebelum tabel ini ada membuat push yang sedang menunggu tidak di-deploy tanpa pemberitahuan: lihat isi tabel itu dulu, lalu deploy manual project-nya.
 - Saat `complete` DeployProject membawa `finalization_deferred = true`, API membuat `StopProject` untuk setiap deployment `succeeded` yang lebih lama pada project dan node yang sama dengan `idempotency_key` deterministik (`deferred-finalization:{baru}:{lama}`), sehingga retry completion tidak menggandakan command dan deployment baru tidak pernah menjadi target.
 
 ## Keterangan Kegagalan Deployment

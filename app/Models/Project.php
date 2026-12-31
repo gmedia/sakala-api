@@ -572,6 +572,16 @@ class Project extends Model
         return $this->hasOne(Deployment::class)->orderByDesc('sequence')->limit(1);
     }
 
+    /**
+     * The push that waits for a free deployment or build slot, if any.
+     *
+     * @return HasOne<WaitingPush, $this>
+     */
+    public function waitingPush(): HasOne
+    {
+        return $this->hasOne(WaitingPush::class);
+    }
+
     /** @return HasMany<AgentCommand, $this> */
     public function agentCommands(): HasMany
     {

@@ -606,6 +606,48 @@ class PilotRuntimeLimitService
     }
 
     /**
+     * The limit on deployments at the same time that the project has reached,
+     * its own or its workspace's; null when one more fits. Only a count: who
+     * creates a deployment asks checkActiveDeploymentLimit() under the
+     * workspace lock.
+     */
+    public function activeDeploymentLimitReached(Project $project): ?ActiveDeploymentLimitExceededException
+    {
+        $maxPerProject = (int) config('sakala.pilot_limits.max_active_deployments_per_project', 1);
+        $projectActiveCount = Deployment::where('project_id', $project->id)
+            ->active()
+            ->count();
+
+        if ($projectActiveCount >= $maxPerProject) {
+            return new ActiveDeploymentLimitExceededException(
+                limit: $maxPerProject,
+                current: $projectActiveCount,
+                scope: 'project',
+            );
+        }
+
+        $workspace = $project->workspace;
+
+        if ($workspace === null) {
+            return null;
+        }
+
+        $maxInWorkspace = $this->limitsFor($workspace)->max_active_deployments;
+        $workspaceActiveCount = $this->activeDeploymentsIn($workspace);
+
+        if ($workspaceActiveCount >= $maxInWorkspace) {
+            return new ActiveDeploymentLimitExceededException(
+                limit: $maxInWorkspace,
+                current: $workspaceActiveCount,
+                // `user` is what the console already knows for a personal workspace.
+                scope: $workspace->isPersonal() ? 'user' : 'workspace',
+            );
+        }
+
+        return null;
+    }
+
+    /**
      * Check whether a project deployment can be triggered under the workspace's
      * limits, and for a class seat then under its class's running container
      * limit (ADR-026). The caller holds the workspace row lock, then the
@@ -628,17 +670,10 @@ class PilotRuntimeLimitService
             return;
         }
 
-        $maxPerProject = (int) config('sakala.pilot_limits.max_active_deployments_per_project', 1);
-        $projectActiveCount = Deployment::where('project_id', $project->id)
-            ->active()
-            ->count();
+        $limitReached = $this->activeDeploymentLimitReached($project);
 
-        if ($projectActiveCount >= $maxPerProject) {
-            throw new ActiveDeploymentLimitExceededException(
-                limit: $maxPerProject,
-                current: $projectActiveCount,
-                scope: 'project',
-            );
+        if ($limitReached !== null) {
+            throw $limitReached;
         }
 
         $workspace = $project->workspace;
@@ -648,16 +683,6 @@ class PilotRuntimeLimitService
         }
 
         $limits = $this->limitsFor($workspace);
-        $workspaceActiveCount = $this->activeDeploymentsIn($workspace);
-
-        if ($workspaceActiveCount >= $limits->max_active_deployments) {
-            throw new ActiveDeploymentLimitExceededException(
-                limit: $limits->max_active_deployments,
-                current: $workspaceActiveCount,
-                // `user` is what the console already knows for a personal workspace.
-                scope: $workspace->isPersonal() ? 'user' : 'workspace',
-            );
-        }
 
         // Redeploying a project that already serves replaces its containers, so
         // only containers beyond the ones it runs need a free slot: going from 1

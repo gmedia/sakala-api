@@ -18,6 +18,7 @@ use App\Enums\RuntimeStatus;
 use App\Events\Deployment\DeploymentUpdated;
 use App\Models\Deployment;
 use App\Models\Project;
+use App\Services\Deployment\WaitingPushes;
 use App\Services\Learn\AssignmentCheckDispatcher;
 use App\Services\Notification\UserNotifier;
 use App\Services\Runtime\ProjectWorkloadService;
@@ -35,6 +36,7 @@ final class TransitionDeploymentAction
         private readonly UserNotifier $notifier,
         private readonly ProjectWorkloadService $workloads,
         private readonly AssignmentCheckDispatcher $assignmentChecks,
+        private readonly WaitingPushes $waitingPushes,
     ) {}
 
     /**
@@ -361,6 +363,13 @@ final class TransitionDeploymentAction
             status: $nextStatus,
             failureData: $failureData,
         );
+
+        // Every deployment ends here, however it ended, and leaves room for one that waits.
+        if ($nextStatus->isTerminal()) {
+            $this->waitingPushes->startAfterCommit(
+                Project::withTrashed()->whereKey($deployment->project_id)->value('workspace_id'),
+            );
+        }
 
         return $deployment->refresh();
     }

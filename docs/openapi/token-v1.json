@@ -4859,6 +4859,55 @@
                             "held_push_count"
                         ]
                     },
+                    "waiting_push": {
+                        "type": [
+                            "object",
+                            "null"
+                        ],
+                        "description": "The latest push, while it waits for a limit that passes by itself; null when none waits. It deploys on its\nown once there is room, longest waiting project first, and is let go at `expires_at`. `waiting_for` is\n`active_deployment_limit` (deployments at the same time) or `build_rate_limit` (builds per hour).\n`waiting_since` is when the project began to wait, also when a newer push took the place of an older one.\nSee docs/API_CONVENTIONS.md#push-yang-menunggu-giliran.",
+                        "properties": {
+                            "delivery_id": {
+                                "type": "string"
+                            },
+                            "commit_sha": {
+                                "type": "string"
+                            },
+                            "commit_message": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "branch": {
+                                "type": "string"
+                            },
+                            "pushed_by": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "waiting_for": {
+                                "$ref": "#/components/schemas/WaitingPushReason"
+                            },
+                            "waiting_since": {
+                                "type": "string"
+                            },
+                            "expires_at": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "delivery_id",
+                            "commit_sha",
+                            "commit_message",
+                            "branch",
+                            "pushed_by",
+                            "waiting_for",
+                            "waiting_since",
+                            "expires_at"
+                        ]
+                    },
                     "restart": {
                         "type": [
                             "object",
@@ -5562,6 +5611,7 @@
                     "root_directory",
                     "auto_deploy",
                     "auto_deploy_pause",
+                    "waiting_push",
                     "restart",
                     "redeploy_required",
                     "pending_changes",
@@ -6043,6 +6093,15 @@
                     "build_time_prefix"
                 ],
                 "title": "VariableBuildReason"
+            },
+            "WaitingPushReason": {
+                "type": "string",
+                "description": "What a waiting push (WaitingPush) waits for. Both pass by themselves; whatever needs a person is skipped instead.\n| |\n|---|\n| `active_deployment_limit` <br/> The project or its workspace already runs as many deployments as it may at the same time. |\n| `build_rate_limit` <br/> The workspace, or the class of a class seat, reached its builds per hour. |",
+                "enum": [
+                    "active_deployment_limit",
+                    "build_rate_limit"
+                ],
+                "title": "WaitingPushReason"
             },
             "WorkspaceRole": {
                 "type": "string",

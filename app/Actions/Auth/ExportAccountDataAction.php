@@ -52,7 +52,7 @@ final class ExportAccountDataAction
         // Never `workspace_id IS NULL`: those are other accounts' ownerless rows.
         $projects = $personalId === null
             ? new Collection
-            : Project::withTrashed()->where('workspace_id', $personalId)->latest('id')->limit($max + 1)->get();
+            : Project::withTrashed()->with('waitingPush')->where('workspace_id', $personalId)->latest('id')->limit($max + 1)->get();
         $projectIds = $projects->pluck('id')->all();
         $deployments = Deployment::query()->whereIn('project_id', $projectIds)->latest('id')->limit($max + 1)->get();
         $variables = EnvironmentVariable::query()->whereIn('project_id', $projectIds)->latest('id')->limit($max + 1)->get();

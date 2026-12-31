@@ -20,6 +20,7 @@ use App\Models\ProjectSchedule;
 use App\Models\User;
 use App\Models\ValkeyAttachment;
 use App\Services\Abuse\SuspensionAppeals;
+use App\Services\Deployment\WaitingPushes;
 use App\Services\Runtime\ProjectWorkloadService;
 use App\Services\Schedule\ScheduleRunCanceller;
 use App\Support\Bucket\BucketAudit;
@@ -51,6 +52,7 @@ final class DeleteProjectAction
         private readonly ProjectWorkloadService $workloads,
         private readonly ScheduleRunCanceller $scheduleRuns,
         private readonly SuspensionAppeals $appeals,
+        private readonly WaitingPushes $waitingPushes,
     ) {}
 
     /**
@@ -113,6 +115,8 @@ final class DeleteProjectAction
             $this->detachValkeys($locked, $user);
             $this->deleteSchedules($locked);
             $this->deleteDomains($locked, $user);
+
+            $this->waitingPushes->dropDeleted($locked);
 
             $locked->delete();
             $this->appeals->closeOpenOf($locked->id, AppealDecision::Withdrawn);

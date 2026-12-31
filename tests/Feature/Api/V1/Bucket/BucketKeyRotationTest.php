@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Actions\Attachment\RedeployAfterCredentialRotationAction;
-use App\Actions\GitHub\CreatePushDeploymentsAction;
 use App\Data\Deployment\CreateDeploymentData;
 use App\Enums\AgentCommandStatus;
 use App\Enums\AgentCommandType;
@@ -21,6 +20,7 @@ use App\Models\Project;
 use App\Models\Workspace;
 use App\Services\Attachment\AttachedProjectDeployer;
 use App\Services\Bucket\BucketCommandService;
+use App\Services\GitHub\PushDeployer;
 use App\Support\Attachment\CredentialRotation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
@@ -402,7 +402,7 @@ test('probe A: a push inside the window is skipped with bucket_key_rotating, and
     );
 
     expect($outcome->toArray()['skipped_reason'])->toBe('bucket_key_rotating')
-        ->and(CreatePushDeploymentsAction::SKIP_BUCKET_KEY_ROTATING)->toBe('bucket_key_rotating');
+        ->and(PushDeployer::SKIP_BUCKET_KEY_ROTATING)->toBe('bucket_key_rotating');
 });
 
 test('an unknown rotation is settled by buckets:reconcile, which puts the stored secret back on the node', function (): void {

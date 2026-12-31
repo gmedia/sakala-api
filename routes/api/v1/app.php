@@ -36,6 +36,7 @@ use App\Http\Controllers\Api\V1\Project\ProjectProcessController;
 use App\Http\Controllers\Api\V1\Project\ProjectRuntimeLogController;
 use App\Http\Controllers\Api\V1\Project\SkippedPushController;
 use App\Http\Controllers\Api\V1\Project\SuspensionAppealController;
+use App\Http\Controllers\Api\V1\Project\WaitingPushController;
 use App\Http\Controllers\Api\V1\Runtime\PilotLimitsController;
 use App\Http\Controllers\Api\V1\Runtime\RegionController;
 use App\Http\Controllers\Api\V1\Schedule\ProjectScheduleController;
@@ -94,6 +95,9 @@ Route::prefix('app')->middleware('auth:web')->group(function (): void {
         ->name('api.v1.app.projects.metrics');
     Route::get('projects/{project}/skipped-pushes', SkippedPushController::class)
         ->name('api.v1.app.projects.skipped-pushes.index');
+    Route::delete('projects/{project}/waiting-pushes/{deliveryId}', [WaitingPushController::class, 'destroy'])
+        ->whereUuid('deliveryId')
+        ->name('api.v1.app.projects.waiting-pushes.destroy');
     // Appeals against a suspension (docs/ABUSE.md); 404 while SAKALA_ABUSE_REPORTS_ENABLED is off.
     Route::middleware(EnsureRuntimeFeatureEnabled::class.':'.RuntimeFeatures::ABUSE_REPORTS)->group(function (): void {
         Route::get('projects/{project}/appeals', [SuspensionAppealController::class, 'index'])
